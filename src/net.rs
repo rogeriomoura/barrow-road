@@ -175,6 +175,10 @@ async fn apply_line(
             let _ = commands.send(Command::Sell { player, kind });
             Ok(())
         }
+        Ok(ClientMsg::Take { item }) => {
+            let _ = commands.send(Command::Take { player, item });
+            Ok(())
+        }
         Ok(ClientMsg::Close) => {
             let _ = commands.send(Command::Close { player });
             Ok(())

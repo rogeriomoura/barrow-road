@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use barrow_road::anim::{self, Limb};
 use barrow_road::ground;
 use barrow_road::proto::{
-    xp_until_next, ActorView, Channel, ClientMsg, Dialogue, ItemKind, Message, QuestId,
+    xp_until_next, ActorView, Channel, ClientMsg, Dialogue, GroundItemView, ItemKind, Message, QuestId,
     QuestProgress, QuestStage, SelfView, ServerMsg, SideStage, Skill, SlotState, Snapshot, XpGain,
 };
 use softbuffer::{Context, Surface};
@@ -63,6 +63,7 @@ enum Cmd {
     Use { slot: u8 },
     Buy { kind: ItemKind },
     Sell { kind: ItemKind },
+    Take { item: u64 },
     Close,
 }
 
@@ -156,6 +157,7 @@ struct View {
     npcs: HashMap<u64, Sprite>,
     log: Vec<Message>,
     popups: Vec<Popup>,
+    ground: Vec<GroundItemView>,
 }
 
 struct Popup {
@@ -190,6 +192,7 @@ impl View {
             npcs: HashMap::new(),
             log: Vec::new(),
             popups: Vec::new(),
+            ground: Vec::new(),
         }
     }
 
@@ -252,6 +255,7 @@ impl View {
         self.absorb_xp(&snapshot.xp_gains, now, tick);
         sync_sprites(&mut self.others, &snapshot.others, now, tick);
         sync_sprites(&mut self.npcs, &snapshot.npcs, now, tick);
+        self.ground = snapshot.ground.clone();
         self.note_swings(&snapshot, now);
         self.you = Some(snapshot.you);
     }
@@ -588,6 +592,35 @@ impl App {
         Some(frame_size(size.width, size.height, window.scale_factor(), self.zoom))
     }
 
+    fn take_loot(&mut self, spot: LootSpot) {
+        self.view.you_focus = None;
+        self.view.destination = Some(spot.tile);
+        self.send(Cmd::Take { item: spot.id });
+    }
+
+    fn act(&mut self, action: UiAction) {
+        match action {
+            UiAction::Buy(kind) => self.send(Cmd::Buy { kind }),
+            UiAction::Sell(kind) => self.send(Cmd::Sell { kind }),
+            UiAction::Use(slot) => self.send(Cmd::Use { slot }),
+            UiAction::Close => self.send(Cmd::Close),
+            UiAction::Refuse(kind) => {
+                let shopkeeper = self
+                    .view
+                    .you
+                    .as_ref()
+                    .and_then(|you| you.dialogue.as_ref())
+                    .map_or("The shop", |dialogue| dialogue.name.as_str())
+                    .to_string();
+                self.view.push_log(Message {
+                    channel: Channel::System,
+                    text: format!("{shopkeeper} won't buy the {}.", item_title(kind).to_lowercase()),
+                });
+            }
+            UiAction::Block => {}
+        }
+    }
+
     fn click(&mut self, position: PhysicalPosition<f64>) {
         let Some(size) = self.frame_size() else {
             return;
@@ -601,32 +634,21 @@ impl App {
         let view = scene_viewport(&layout);
         let mouse = scene_mouse(&layout, position);
         let spoken = self.view.you.as_ref().and_then(|you| {
-            you.dialogue.as_ref().map(|dialogue| {
-                dialogue_chrome(&layout, size.height, dialogue, &you.slots).hit(position)
-            })
+            you.dialogue
+                .as_ref()
+                .map(|dialogue| dialogue_chrome(&layout, size.height, dialogue).hit(position))
         });
         match spoken {
             Some(DialogueHit::Close) => {
                 self.send(Cmd::Close);
                 return;
             }
-            Some(DialogueHit::Buy(kind)) => {
-                self.send(Cmd::Buy { kind });
-                return;
-            }
-            Some(DialogueHit::Sell(kind)) => {
-                self.send(Cmd::Sell { kind });
-                return;
-            }
             Some(DialogueHit::Frame) => return,
             Some(DialogueHit::Outside) | None => {}
         }
-        if let Some(slot) = slot_under(
-            layout.panel_x,
-            bag_top(&self.view, layout.panel_x, size.width),
-            position,
-        ) {
-            self.send(Cmd::Use { slot });
+        let top = bag_top(&self.view, layout.panel_x, size.width);
+        if let Some(action) = self.view.you.as_ref().and_then(|you| ui_action(&layout, you, top, position)) {
+            self.act(action);
             return;
         }
         let tick = self.view.tick();
@@ -642,11 +664,20 @@ impl App {
             self.command_actor(id, &kind);
             return;
         }
+        let spots = loot_spots(&self.view.ground);
+        if let Some(spot) = loot_at(&spots, &self.camera, focus, view, mouse) {
+            self.take_loot(spot);
+            return;
+        }
         let Some((x, y)) = ground_tile(&self.camera, focus, view, mouse) else {
             return;
         };
         if let Some((id, kind)) = npc_on_tile(&self.view.npcs, x, y, now, tick) {
             self.command_actor(id, &kind);
+            return;
+        }
+        if let Some(spot) = loot_on_tile(&spots, x, y) {
+            self.take_loot(spot);
             return;
         }
         if self.view.wall_at(x, y) {
@@ -910,7 +941,7 @@ fn paint(
     paint_hover(buffer, width, height, &layout, view, camera, focus, viewport, cursor, now);
     paint_panel(buffer, width, height, view, &layout);
     if let Some(dialogue) = view.you.as_ref().and_then(|you| you.dialogue.as_ref()) {
-        paint_dialogue(buffer, width, height, &layout, dialogue, view.you.as_ref().map_or(&[], |you| &you.slots));
+        paint_dialogue(buffer, width, height, &layout, dialogue);
     }
     let band = HitBox {
         x: 0,
@@ -2106,6 +2137,9 @@ fn render_world(
             draw_marker(&mut p, hx, hy);
         }
     }
+    for spot in loot_spots(&view.ground) {
+        draw_loot(&mut p, &spot);
+    }
     let stage = view.you.as_ref().map(|you| you.quest);
     let player_at = view.you_motion.map(|motion| motion.at(now, tick));
     for sprite in view.npcs.values_mut() {
@@ -2698,6 +2732,195 @@ fn draw_marker(p: &mut Painter, x: i32, y: i32) {
     for (x0, y0, x1, y1) in posts {
         let z = surface_at((x0 + x1) * 0.5, (y0 + y1) * 0.5);
         draw_box(p, (x0, y0, z - 0.04), (x1, y1, z + 0.26), gold);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LootSpot {
+    id: u64,
+    kind: ItemKind,
+    count: u32,
+    tile: (i32, i32),
+    x: f32,
+    y: f32,
+}
+
+const LOOT_SCALE: f32 = 1.7;
+
+const LOOT_PLACES: [(f32, f32); 6] = [
+    (0.5, 0.5),
+    (0.28, 0.34),
+    (0.72, 0.36),
+    (0.32, 0.72),
+    (0.7, 0.7),
+    (0.5, 0.22),
+];
+
+fn loot_spots(items: &[GroundItemView]) -> Vec<LootSpot> {
+    let mut sorted: Vec<&GroundItemView> = items.iter().collect();
+    sorted.sort_by_key(|item| (item.y, item.x, item.id));
+    let mut spots = Vec::with_capacity(sorted.len());
+    let mut rank = 0;
+    let mut last = None;
+    for item in sorted {
+        let tile = (item.x, item.y);
+        rank = if last == Some(tile) { rank + 1 } else { 0 };
+        last = Some(tile);
+        let (ox, oy) = LOOT_PLACES[rank % LOOT_PLACES.len()];
+        spots.push(LootSpot {
+            id: item.id,
+            kind: item.kind,
+            count: item.count,
+            tile,
+            x: item.x as f32 + ox,
+            y: item.y as f32 + oy,
+        });
+    }
+    spots
+}
+
+fn loot_at(
+    spots: &[LootSpot],
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    mouse: (f32, f32),
+) -> Option<LootSpot> {
+    let mut best: Option<(f32, LootSpot)> = None;
+    for spot in spots {
+        let point = (spot.x, spot.y, surface_at(spot.x, spot.y) + 0.05);
+        let Some(screen) = camera.project(point, focus, viewport) else {
+            continue;
+        };
+        let (dx, dy) = (screen.x - mouse.0, screen.y - mouse.1);
+        let dist2 = dx * dx + dy * dy;
+        let radius = (260.0 / screen.z.max(1.0)).clamp(24.0, 52.0);
+        if dist2 <= radius * radius && best.is_none_or(|(near, _)| dist2 < near) {
+            best = Some((dist2, *spot));
+        }
+    }
+    best.map(|(_, spot)| spot)
+}
+
+fn loot_on_tile(spots: &[LootSpot], x: i32, y: i32) -> Option<LootSpot> {
+    spots.iter().find(|spot| spot.tile == (x, y)).copied()
+}
+
+fn hovered_loot(
+    view: &View,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    layout: &Layout,
+    position: PhysicalPosition<f64>,
+) -> Option<LootSpot> {
+    let spots = loot_spots(&view.ground);
+    let mouse = scene_mouse(layout, position);
+    loot_at(&spots, camera, focus, viewport, mouse).or_else(|| {
+        let (x, y) = ground_tile(camera, focus, viewport, mouse)?;
+        loot_on_tile(&spots, x, y)
+    })
+}
+
+fn loot_name(kind: ItemKind, count: u32) -> String {
+    let name = match kind {
+        ItemKind::Coin => return if count == 1 { "1 Coin".into() } else { format!("{count} Coins") },
+        ItemKind::Seal => "Seal",
+        ItemKind::Meat => "Meat",
+        ItemKind::Hide => "Hide",
+        ItemKind::Herb => "Herb",
+        ItemKind::Locket => "Locket",
+        ItemKind::Lantern => "Lantern",
+        ItemKind::Bone => "Bone",
+    };
+    if count > 1 {
+        format!("{name} ({count})")
+    } else {
+        name.into()
+    }
+}
+
+fn loot_label(kind: ItemKind, count: u32) -> HoverLabel {
+    HoverLabel {
+        parts: vec![("Take ".into(), INK), (loot_name(kind, count), 0xe8a95a)],
+    }
+}
+
+fn draw_loot(p: &mut Painter, spot: &LootSpot) {
+    let (cx, cy) = (spot.x, spot.y);
+    let z = surface_at(cx, cy);
+    let (sin, cos) = ((spot.id % 7) as f32 * 0.9).sin_cos();
+    let f = (cos, sin, 0.0);
+    let r = (-sin, cos, 0.0);
+    let axes = [f, r, UP];
+    let at = |along: f32, across: f32, up: f32| {
+        add((cx, cy, z), scale(add(add(scale(f, along), scale(r, across)), (0.0, 0.0, up)), LOOT_SCALE))
+    };
+    let k = |v: f32| v * LOOT_SCALE;
+    let k3 = |v: P3| scale(v, LOOT_SCALE);
+    let flat = |color: u32| Paint::of(Material::Flat(color));
+    let cloth = |color: u32| Paint::of(Material::Cloth(color));
+    soft_shadow(p, cx, cy, k(0.13), k(0.1));
+    match spot.kind {
+        ItemKind::Coin => {
+            let places = [(0.0, 0.0, 0.0), (0.06, 0.035, 0.0), (-0.05, 0.04, 0.0), (0.01, 0.0, 0.02), (0.02, -0.05, 0.0), (0.03, 0.02, 0.04)];
+            for &(a, b, h) in places.iter().take(spot.count.clamp(1, 6) as usize) {
+                let base = at(a, b, h + 0.004);
+                draw_prism(p, base, add(base, (0.0, 0.0, k(0.018))), round(k(0.05)), round(k(0.05)), f, 10, flat(0xe2b340), true);
+            }
+        }
+        ItemKind::Meat => {
+            draw_ellipsoid(p, at(0.0, 0.0, 0.045), axes, k3((0.1, 0.07, 0.045)), 9, 4, FULL_TURN, cloth(0x9c3b2e));
+            draw_ellipsoid(p, at(-0.02, 0.0, 0.07), axes, k3((0.06, 0.045, 0.02)), 8, 3, FULL_TURN, cloth(0xc0705a));
+            draw_prism(p, at(0.08, 0.0, 0.045), at(0.16, 0.0, 0.05), round(k(0.016)), round(k(0.013)), r, 6, flat(0xeee6d0), true);
+            draw_ellipsoid(p, at(0.17, 0.0, 0.05), axes, k3((0.022, 0.026, 0.022)), 6, 3, FULL_TURN, flat(0xeee6d0));
+        }
+        ItemKind::Hide => {
+            draw_block(p, at(0.0, 0.0, 0.012), axes, k3((0.15, 0.11, 0.012)), cloth(0x9a7148));
+            draw_block(p, at(0.04, 0.0, 0.032), axes, k3((0.08, 0.1, 0.01)), cloth(0x7c5636));
+            draw_block(p, at(-0.12, 0.08, 0.01), axes, k3((0.035, 0.03, 0.01)), cloth(0x8a6440));
+        }
+        ItemKind::Herb => {
+            for (a, b) in [(0.0, 0.0), (0.05, 0.04), (-0.04, 0.05)] {
+                let root = at(a * 0.4, b * 0.4, 0.005);
+                let tip = at(a + 0.02, b, 0.15);
+                draw_prism(p, root, tip, round(k(0.008)), round(k(0.005)), f, 4, flat(0x3f7a2e), false);
+                draw_ellipsoid(p, tip, axes, k3((0.035, 0.02, 0.012)), 6, 2, FULL_TURN, cloth(0x5d9a3c));
+            }
+        }
+        ItemKind::Bone => {
+            draw_prism(p, at(-0.12, 0.0, 0.03), at(0.12, 0.0, 0.03), round(k(0.02)), round(k(0.02)), UP, 6, cloth(0xe8e0c8), false);
+            for end in [-0.13, 0.13] {
+                for side in [-0.022, 0.022] {
+                    draw_ellipsoid(p, at(end, side, 0.03), axes, k3((0.03, 0.028, 0.026)), 6, 3, FULL_TURN, cloth(0xe8e0c8));
+                }
+            }
+        }
+        ItemKind::Locket => {
+            draw_ellipsoid(p, at(0.0, 0.0, 0.018), axes, k3((0.055, 0.045, 0.016)), 10, 3, FULL_TURN, flat(0xd8b24a));
+            draw_block(p, at(0.0, 0.0, 0.036), axes, k3((0.016, 0.014, 0.006)), flat(0xa8262a));
+            for i in 0..7 {
+                let (s, c) = (i as f32 / 6.0 * std::f32::consts::PI).sin_cos();
+                draw_block(p, at(0.06 + s * 0.09, c * 0.07, 0.006), axes, k3((0.008, 0.008, 0.005)), flat(0xc9a24a));
+            }
+        }
+        ItemKind::Seal => {
+            draw_block(p, at(0.0, 0.05, 0.004), axes, k3((0.025, 0.1, 0.004)), cloth(0x5a1418));
+            let base = at(0.0, 0.0, 0.004);
+            draw_prism(p, base, add(base, (0.0, 0.0, k(0.026))), round(k(0.07)), round(k(0.066)), f, 12, cloth(0xa8262a), true);
+            let boss = at(0.0, 0.0, 0.03);
+            draw_prism(p, boss, add(boss, (0.0, 0.0, k(0.008))), round(k(0.032)), round(k(0.03)), f, 10, flat(0xc9a24a), true);
+        }
+        ItemKind::Lantern => {
+            let frame = flat(0x2e2a26);
+            draw_block(p, at(0.0, 0.0, 0.012), axes, k3((0.06, 0.06, 0.012)), frame);
+            draw_block(p, at(0.0, 0.0, 0.08), axes, k3((0.045, 0.045, 0.055)), flat(0xffd36a));
+            for (a, b) in [(-0.05, -0.05), (0.05, -0.05), (-0.05, 0.05), (0.05, 0.05)] {
+                draw_block(p, at(a, b, 0.08), axes, k3((0.008, 0.008, 0.06)), frame);
+            }
+            draw_block(p, at(0.0, 0.0, 0.15), axes, k3((0.065, 0.065, 0.012)), frame);
+            draw_prism(p, at(0.0, -0.04, 0.16), at(0.0, 0.04, 0.16), round(k(0.006)), round(k(0.006)), UP, 4, frame, false);
+        }
     }
 }
 
@@ -3882,20 +4105,6 @@ impl HitBox {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Deal {
-    Buy,
-    Sell,
-}
-
-struct ShopRow {
-    hit: HitBox,
-    kind: ItemKind,
-    deal: Deal,
-    label: String,
-    price: String,
-}
-
 struct DialogueChrome {
     frame: HitBox,
     close: HitBox,
@@ -3903,15 +4112,12 @@ struct DialogueChrome {
     text_x: i32,
     text_y: i32,
     lines: Vec<String>,
-    rows: Vec<ShopRow>,
 }
 
 enum DialogueHit {
     Outside,
     Frame,
     Close,
-    Buy(ItemKind),
-    Sell(ItemKind),
 }
 
 impl DialogueChrome {
@@ -3922,116 +4128,26 @@ impl DialogueChrome {
         if self.close.contains(position) {
             return DialogueHit::Close;
         }
-        for row in &self.rows {
-            if row.hit.contains(position) {
-                return match row.deal {
-                    Deal::Buy => DialogueHit::Buy(row.kind),
-                    Deal::Sell => DialogueHit::Sell(row.kind),
-                };
-            }
-        }
         DialogueHit::Frame
     }
 }
 
-fn sell_offers(dialogue: &Dialogue, slots: &[SlotState]) -> Vec<(ItemKind, u32, u32)> {
-    dialogue
-        .buys
-        .iter()
-        .filter_map(|offer| {
-            let carried: u32 = slots
-                .iter()
-                .filter(|slot| slot.kind == offer.kind)
-                .map(|slot| slot.count)
-                .sum();
-            (carried > 0).then_some((offer.kind, offer.price, carried))
-        })
-        .collect()
-}
-
-fn dialogue_chrome(
-    layout: &Layout,
-    win_h: u32,
-    dialogue: &Dialogue,
-    slots: &[SlotState],
-) -> DialogueChrome {
+fn dialogue_chrome(layout: &Layout, win_h: u32, dialogue: &Dialogue) -> DialogueChrome {
     let inset = 8;
     let pad = 8;
     let x = inset;
     let w = (layout.view_w - inset * 2).max(64);
     let mut lines = wrap(&dialogue.text, (w - pad * 2).max(40));
-    let row_h = LINE + 4;
-    let row_gap = 3;
-    let selling = sell_offers(dialogue, slots);
-    let split = !selling.is_empty() && !dialogue.shop.is_empty();
-    let shop_n = if split {
-        dialogue.shop.len().max(selling.len()) as i32
-    } else {
-        (dialogue.shop.len() + selling.len()) as i32
-    };
-    let shop_h = if shop_n == 0 {
-        0
-    } else {
-        shop_n * row_h + (shop_n - 1) * row_gap
-    };
     let close_h = LINE + 4;
     let name_h = LINE + 3;
     let max_h = (layout.view_h * 42 / 100).clamp(88, 260);
-    loop {
-        let text_h = lines.len() as i32 * LINE;
-        let between = if shop_n == 0 { 6 } else { 6 + shop_h + 6 };
-        let h = pad + name_h + text_h + between + close_h + pad;
-        if h <= max_h || lines.len() <= 1 {
-            break;
-        }
+    while lines.len() > 1 && pad + name_h + lines.len() as i32 * LINE + 6 + close_h + pad > max_h {
         lines.truncate(lines.len() - 1);
     }
-    let text_h = lines.len() as i32 * LINE;
-    let between = if shop_n == 0 { 6 } else { 6 + shop_h + 6 };
-    let h = pad + name_h + text_h + between + close_h + pad;
+    let h = pad + name_h + lines.len() as i32 * LINE + 6 + close_h + pad;
     let bottom = win_h as i32 - SAY_BAND - 4;
     let y = bottom - h;
     let name_at = (x + pad, y + pad);
-    let text_x = x + pad;
-    let text_y = name_at.1 + name_h;
-    let inner_w = (w - pad * 2).max(8);
-    let column_gap = 8;
-    let column_w = if split { ((inner_w - column_gap) / 2).max(8) } else { inner_w };
-    let deals = dialogue
-        .shop
-        .iter()
-        .map(|offer| (Deal::Buy, offer.kind, offer.price, None))
-        .chain(selling.iter().map(|&(kind, price, carried)| (Deal::Sell, kind, price, Some(carried))));
-    let mut rows = Vec::with_capacity(dialogue.shop.len() + selling.len());
-    let (mut buy_index, mut sell_index) = (0i32, 0i32);
-    for (deal, kind, price, carried) in deals {
-        let (column, index) = match (deal, split) {
-            (Deal::Buy, _) => (0, buy_index),
-            (Deal::Sell, true) => (1, sell_index),
-            (Deal::Sell, false) => (0, buy_index + sell_index),
-        };
-        match deal {
-            Deal::Buy => buy_index += 1,
-            Deal::Sell => sell_index += 1,
-        }
-        let name = goods_name(kind);
-        let label = match carried {
-            Some(carried) => format!("Sell {name} ({carried})"),
-            None => format!("Buy {name}"),
-        };
-        rows.push(ShopRow {
-            hit: HitBox {
-                x: x + pad + column * (column_w + column_gap),
-                y: text_y + text_h + 6 + index * (row_h + row_gap),
-                w: column_w,
-                h: row_h,
-            },
-            kind,
-            deal,
-            label,
-            price: format!("{price} coins"),
-        });
-    }
     let close_w = text_width("Close") + 16;
     DialogueChrome {
         frame: HitBox { x, y, w, h },
@@ -4042,23 +4158,263 @@ fn dialogue_chrome(
             h: close_h,
         },
         name_at,
-        text_x,
-        text_y,
+        text_x: x + pad,
+        text_y: name_at.1 + name_h,
         lines,
-        rows,
     }
 }
 
-fn goods_name(kind: ItemKind) -> &'static str {
+fn item_title(kind: ItemKind) -> &'static str {
     match kind {
-        ItemKind::Meat => "meat",
-        ItemKind::Lantern => "lantern",
-        ItemKind::Seal => "seal",
-        ItemKind::Coin => "coin",
-        ItemKind::Hide => "hide",
-        ItemKind::Herb => "herb",
-        ItemKind::Locket => "locket",
-        ItemKind::Bone => "bone",
+        ItemKind::Meat => "Meat",
+        ItemKind::Lantern => "Lantern",
+        ItemKind::Seal => "Seal",
+        ItemKind::Coin => "Coins",
+        ItemKind::Hide => "Hide",
+        ItemKind::Herb => "Herb",
+        ItemKind::Locket => "Locket",
+        ItemKind::Bone => "Bone",
+    }
+}
+
+const SHOP_CELL: i32 = 36;
+const SHOP_GAP: i32 = 6;
+const SHOP_COLS: i32 = 5;
+const SHOP_PAD: i32 = 10;
+const SHOP_HINT: &str = "Click to buy. Click your bag to sell.";
+
+struct ShopWindow {
+    frame: HitBox,
+    close: HitBox,
+    title: String,
+    title_at: (i32, i32),
+    hint_at: (i32, i32),
+    slots: Vec<(HitBox, ItemKind, u32)>,
+}
+
+impl ShopWindow {
+    fn stock_at(&self, position: PhysicalPosition<f64>) -> Option<(HitBox, ItemKind, u32)> {
+        self.slots.iter().copied().find(|(cell, _, _)| cell.contains(position))
+    }
+}
+
+fn shop_window(layout: &Layout, dialogue: &Dialogue) -> Option<ShopWindow> {
+    if dialogue.shop.is_empty() {
+        return None;
+    }
+    let count = dialogue.shop.len() as i32;
+    let room = layout.view_w - 8 - SHOP_PAD * 2 + SHOP_GAP;
+    let cols = count.min(SHOP_COLS).min((room / (SHOP_CELL + SHOP_GAP)).max(1));
+    let rows = (count + cols - 1) / cols;
+    let title = format!("{}'s Goods", dialogue.name);
+    let close_w = text_width("Close") + 16;
+    let grid_w = cols * SHOP_CELL + (cols - 1) * SHOP_GAP;
+    let w = (grid_w + SHOP_PAD * 2)
+        .max(text_width_bold(&title) + close_w + SHOP_PAD * 3)
+        .max(text_width(SHOP_HINT) + SHOP_PAD * 2)
+        .min(layout.view_w - 8);
+    let head_h = LINE + 8;
+    let grid_h = rows * SHOP_CELL + (rows - 1) * SHOP_GAP;
+    let h = SHOP_PAD + head_h + grid_h + 8 + LINE + SHOP_PAD;
+    let x = layout.view_x + (layout.view_w - w) / 2;
+    let y = layout.view_y + (layout.view_h / 8).clamp(8, 72);
+    let grid_x = x + (w - grid_w) / 2;
+    let grid_y = y + SHOP_PAD + head_h;
+    let slots = dialogue
+        .shop
+        .iter()
+        .enumerate()
+        .map(|(index, offer)| {
+            let (col, row) = (index as i32 % cols, index as i32 / cols);
+            let cell = HitBox {
+                x: grid_x + col * (SHOP_CELL + SHOP_GAP),
+                y: grid_y + row * (SHOP_CELL + SHOP_GAP),
+                w: SHOP_CELL,
+                h: SHOP_CELL,
+            };
+            (cell, offer.kind, offer.price)
+        })
+        .collect();
+    Some(ShopWindow {
+        frame: HitBox { x, y, w, h },
+        close: HitBox {
+            x: x + w - SHOP_PAD - close_w,
+            y: y + SHOP_PAD - 2,
+            w: close_w,
+            h: LINE + 4,
+        },
+        title,
+        title_at: (x + SHOP_PAD, y + SHOP_PAD),
+        hint_at: (x + SHOP_PAD, grid_y + grid_h + 8),
+        slots,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UiAction {
+    Buy(ItemKind),
+    Sell(ItemKind),
+    Refuse(ItemKind),
+    Use(u8),
+    Close,
+    Block,
+}
+
+fn shopping(you: &SelfView) -> Option<&Dialogue> {
+    you.dialogue.as_ref().filter(|dialogue| !dialogue.shop.is_empty())
+}
+
+fn sell_price(dialogue: &Dialogue, kind: ItemKind) -> Option<u32> {
+    dialogue
+        .buys
+        .iter()
+        .find(|offer| offer.kind == kind)
+        .map(|offer| offer.price)
+}
+
+fn bag_action(you: &SelfView, slot: u8) -> UiAction {
+    let item = you.slots.iter().find(|item| item.index == slot && item.count > 0);
+    match (shopping(you), item) {
+        (None, _) => UiAction::Use(slot),
+        (Some(_), None) => UiAction::Block,
+        (Some(shop), Some(item)) if sell_price(shop, item.kind).is_some() => UiAction::Sell(item.kind),
+        (Some(_), Some(item)) => UiAction::Refuse(item.kind),
+    }
+}
+
+fn ui_action(
+    layout: &Layout,
+    you: &SelfView,
+    bag_top: i32,
+    position: PhysicalPosition<f64>,
+) -> Option<UiAction> {
+    if let Some(window) = shopping(you).and_then(|shop| shop_window(layout, shop)) {
+        if window.close.contains(position) {
+            return Some(UiAction::Close);
+        }
+        if let Some((_, kind, _)) = window.stock_at(position) {
+            return Some(UiAction::Buy(kind));
+        }
+        if window.frame.contains(position) {
+            return Some(UiAction::Block);
+        }
+    }
+    slot_under(layout.panel_x, bag_top, position).map(|slot| bag_action(you, slot))
+}
+
+enum ItemHover {
+    Nothing,
+    Blocked,
+    Label { parts: Vec<(String, u32)>, cell: HitBox },
+}
+
+fn bag_cell(panel_x: i32, top: i32, slot: u8) -> HitBox {
+    let (col, row) = (slot as i32 % INV_COLS, slot as i32 / INV_COLS);
+    HitBox {
+        x: panel_x + col * SLOT_PX,
+        y: top + row * SLOT_PX,
+        w: SLOT_PX - 2,
+        h: SLOT_PX - 2,
+    }
+}
+
+fn item_hover(layout: &Layout, you: &SelfView, bag_top: i32, position: PhysicalPosition<f64>) -> ItemHover {
+    let price = |amount: u32| (format!(" \u{2014} {amount} coins"), 0xe2b340);
+    let shop = shopping(you);
+    if let Some(window) = shop.and_then(|shop| shop_window(layout, shop)) {
+        if let Some((cell, kind, cost)) = window.stock_at(position) {
+            let parts = vec![(format!("Buy {}", item_title(kind)), INK), price(cost)];
+            return ItemHover::Label { parts, cell };
+        }
+        if window.frame.contains(position) {
+            return ItemHover::Blocked;
+        }
+    }
+    let Some(slot) = slot_under(layout.panel_x, bag_top, position) else {
+        return ItemHover::Nothing;
+    };
+    let Some(item) = you.slots.iter().find(|item| item.index == slot && item.count > 0) else {
+        return ItemHover::Blocked;
+    };
+    let cell = bag_cell(layout.panel_x, bag_top, slot);
+    let name = item_title(item.kind);
+    let parts = match shop.map(|shop| (shop, sell_price(shop, item.kind))) {
+        Some((_, Some(value))) => vec![(format!("Sell {name}"), INK), price(value)],
+        Some((shop, None)) => vec![
+            (name.to_string(), INK),
+            (format!(" \u{2014} {} won't buy this", shop.name), DIM),
+        ],
+        None if item.kind == ItemKind::Meat => vec![(format!("Eat {name}"), INK)],
+        None => vec![(name.to_string(), INK)],
+    };
+    ItemHover::Label { parts, cell }
+}
+
+fn ui_hover_box(cursor: (i32, i32), label_w: i32, win_w: u32, win_h: u32) -> HitBox {
+    let w = label_w + 10;
+    let h = LINE + 4;
+    let x = (cursor.0 + 14).min(win_w as i32 - w - 2).max(2);
+    let y = (cursor.1 + 16).min(win_h as i32 - SAY_BAND - h - 2).max(2);
+    HitBox { x, y, w, h }
+}
+
+fn paint_item_hover(
+    layout: &Layout,
+    width: u32,
+    height: u32,
+    view: &View,
+    you: &SelfView,
+    position: PhysicalPosition<f64>,
+) -> bool {
+    let top = bag_top(view, layout.panel_x, width);
+    let (parts, cell) = match item_hover(layout, you, top, position) {
+        ItemHover::Nothing => return false,
+        ItemHover::Blocked => return true,
+        ItemHover::Label { parts, cell } => (parts, cell),
+    };
+    let label_w: i32 = parts.iter().map(|(text, _)| text_width(text)).sum();
+    let frame = ui_hover_box((position.x as i32, position.y as i32), label_w, width, height);
+    overlay(Overlay::Edge(cell, HOVER));
+    overlay(Overlay::Shade(frame, 0x0d0c0a, 0.86));
+    overlay(Overlay::Edge(frame, CHROME_EDGE));
+    let mut x = frame.x + 5;
+    for (text, color) in parts {
+        let advance = text_width(&text);
+        overlay(Overlay::Text(TextRun {
+            x,
+            y: frame.y + (frame.h - 8) / 2,
+            text,
+            color,
+            weight: Weight::Regular,
+        }));
+        x += advance;
+    }
+    true
+}
+
+fn paint_shop_window(buffer: &mut [u32], width: u32, height: u32, window: &ShopWindow) {
+    let frame = window.frame;
+    hide_text_under(frame);
+    fill_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME);
+    stroke_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME_EDGE);
+    draw_text_bold(window.title_at.0, window.title_at.1, &window.title, MARSHAL);
+    let close = window.close;
+    fill_rect(buffer, width, height, close.x, close.y, close.w, close.h, 0x2a261f);
+    draw_text(close.x + 8, close.y + (close.h - 8) / 2, "Close", INK);
+    for &(cell, kind, _) in &window.slots {
+        fill_rect(buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f);
+        stroke_rect(buffer, width, height, cell.x, cell.y, cell.w, cell.h, CHROME_EDGE);
+        paint_item_icon(kind, inset(cell, 3));
+    }
+    draw_text(window.hint_at.0, window.hint_at.1, SHOP_HINT, DIM);
+}
+
+fn inset(rect: HitBox, by: i32) -> HitBox {
+    HitBox {
+        x: rect.x + by,
+        y: rect.y + by,
+        w: (rect.w - by * 2).max(1),
+        h: (rect.h - by * 2).max(1),
     }
 }
 
@@ -4068,9 +4424,8 @@ fn paint_dialogue(
     height: u32,
     layout: &Layout,
     dialogue: &Dialogue,
-    slots: &[SlotState],
 ) {
-    let chrome = dialogue_chrome(layout, height, dialogue, slots);
+    let chrome = dialogue_chrome(layout, height, dialogue);
     let frame = chrome.frame;
     hide_text_under(frame);
     fill_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME);
@@ -4088,25 +4443,6 @@ fn paint_dialogue(
     for (index, line) in chrome.lines.iter().enumerate() {
         draw_text(chrome.text_x, chrome.text_y + index as i32 * LINE, line, INK);
     }
-    for row in &chrome.rows {
-        fill_rect(
-            buffer,
-            width,
-            height,
-            row.hit.x,
-            row.hit.y,
-            row.hit.w,
-            row.hit.h,
-            0x2a261f,
-        );
-        let text_y = row.hit.y + (row.hit.h - 8) / 2;
-        draw_text(row.hit.x + 6, text_y, &row.label, match row.deal {
-                Deal::Buy => INK,
-                Deal::Sell => 0x9fd39a,
-            });
-        let price_w = text_width(&row.price);
-        draw_text(row.hit.x + row.hit.w - price_w - 6, text_y, &row.price, 0xe2b340);
-    }
     let close = chrome.close;
     fill_rect(
         buffer,
@@ -4119,6 +4455,9 @@ fn paint_dialogue(
         0x2a261f,
     );
     draw_text(close.x + 8, close.y + (close.h - 8) / 2, "Close", INK);
+    if let Some(window) = shop_window(layout, dialogue) {
+        paint_shop_window(buffer, width, height, &window);
+    }
 }
 
 struct HoverLabel {
@@ -4206,21 +4545,29 @@ fn paint_hover(
     let (Some(position), Some(you)) = (cursor, view.you.as_ref()) else {
         return;
     };
+    if paint_item_hover(layout, width, height, view, you, position) {
+        return;
+    }
     let px = position.x as i32 - layout.view_x;
     let py = position.y as i32 - layout.view_y;
     if px < 0 || py < 0 || px >= layout.view_w || py >= layout.view_h {
         return;
     }
     if let Some(dialogue) = &you.dialogue {
-        let chrome = dialogue_chrome(layout, height, dialogue, &you.slots);
+        let chrome = dialogue_chrome(layout, height, dialogue);
         if chrome.frame.contains(position) {
             return;
         }
     }
-    let Some(sprite) = hovered_actor(view, camera, focus, viewport, layout, position, now) else {
-        return;
+    let label = match hovered_actor(view, camera, focus, viewport, layout, position, now) {
+        Some(sprite) => hover_label(&sprite.kind, &sprite.name, sprite.level, you.level),
+        None => {
+            let Some(spot) = hovered_loot(view, camera, focus, viewport, layout, position) else {
+                return;
+            };
+            loot_label(spot.kind, spot.count)
+        }
     };
-    let label = hover_label(&sprite.kind, &sprite.name, sprite.level, you.level);
     let frame = hover_box((position.x as i32, position.y as i32), label.text_w(), layout);
     blend_rect(buffer, width, height, frame, 0x0d0c0a, 0.78);
     stroke_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME_EDGE);
@@ -4283,34 +4630,314 @@ fn draw_inventory(
     height: u32,
     panel_x: i32,
     top: i32,
-    slots: &[barrow_road::proto::SlotState],
+    slots: &[SlotState],
 ) {
-    for row in 0..INV_ROWS {
-        for col in 0..INV_COLS {
-            let index = (row * INV_COLS + col) as u8;
-            let x = panel_x + col * SLOT_PX;
-            let y = top + row * SLOT_PX;
-            fill_rect(buffer, width, height, x, y, SLOT_PX - 2, SLOT_PX - 2, 0x2a261f);
-            let Some(slot) = slots.iter().find(|slot| slot.index == index) else {
-                continue;
-            };
-            let (color, mark, ink) = match slot.kind {
-                ItemKind::Meat => (0xc24b3a, "M", 0xfff1ea),
-                ItemKind::Seal => (0xf0c84a, "S", 0x2c1e0a),
-                ItemKind::Coin => (0xe2b340, "C", 0x2c1e0a),
-                ItemKind::Hide => (0x8a5a32, "H", 0xfff1ea),
-                ItemKind::Herb => (0x3f8f45, "E", 0xf3ffe8),
-                ItemKind::Locket => (0xd7c6a1, "L", 0x2c1e0a),
-                ItemKind::Lantern => (0xf0a03a, "N", 0x2c1e0a),
-                ItemKind::Bone => (0xd9d3c7, "B", 0x2c1e0a),
-            };
-            fill_rect(buffer, width, height, x + 3, y + 3, SLOT_PX - 8, SLOT_PX - 8, color);
-            draw_text_bold(x + 5, y + 3, mark, ink);
-            if slot.count > 1 {
-                draw_text(x + 5, y + 12, &slot.count.to_string(), INK);
+    for slot in 0..(INV_ROWS * INV_COLS) as u8 {
+        let cell = bag_cell(panel_x, top, slot);
+        fill_rect(buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f);
+        let Some(item) = slots.iter().find(|item| item.index == slot && item.count > 0) else {
+            continue;
+        };
+        let counted = item.count > 1 || item.kind == ItemKind::Coin;
+        let icon = inset(cell, 2);
+        if counted {
+            paint_item_icon(item.kind, HitBox { y: icon.y + 4, h: icon.h - 3, ..icon });
+            draw_text(cell.x + 2, cell.y + 1, &stack_label(item.count), stack_color(item.count));
+        } else {
+            paint_item_icon(item.kind, icon);
+        }
+    }
+}
+
+fn stack_label(count: u32) -> String {
+    match count {
+        0..=99_999 => count.to_string(),
+        100_000..=9_999_999 => format!("{}K", count / 1000),
+        _ => format!("{}M", count / 1_000_000),
+    }
+}
+
+fn stack_color(count: u32) -> u32 {
+    match count {
+        0..=99_999 => 0xf3d34a,
+        100_000..=9_999_999 => 0xf2f2f2,
+        _ => 0x5ee08a,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Circle((f32, f32), f32),
+    Ellipse((f32, f32), (f32, f32), f32),
+    Ring((f32, f32), f32, f32),
+    Rect((f32, f32), (f32, f32), f32),
+    Capsule((f32, f32), (f32, f32), f32),
+}
+
+impl Shape {
+    fn distance(self, (px, py): (f32, f32)) -> f32 {
+        match self {
+            Shape::Circle((cx, cy), r) => ((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - r,
+            Shape::Ellipse((cx, cy), (rx, ry), turn) => {
+                let (sin, cos) = turn.sin_cos();
+                let (dx, dy) = (px - cx, py - cy);
+                let (lx, ly) = (dx * cos + dy * sin, -dx * sin + dy * cos);
+                ((lx / rx).powi(2) + (ly / ry).powi(2)).sqrt().mul_add(rx.min(ry), -rx.min(ry))
+            }
+            Shape::Ring((cx, cy), r, w) => {
+                (((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - r).abs() - w * 0.5
+            }
+            Shape::Rect((cx, cy), (hx, hy), round) => {
+                let qx = (px - cx).abs() - hx + round;
+                let qy = (py - cy).abs() - hy + round;
+                (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - round
+            }
+            Shape::Capsule((ax, ay), (bx, by), r) => {
+                let (pax, pay) = (px - ax, py - ay);
+                let (bax, bay) = (bx - ax, by - ay);
+                let t = ((pax * bax + pay * bay) / (bax * bax + bay * bay)).clamp(0.0, 1.0);
+                ((pax - bax * t).powi(2) + (pay - bay * t).powi(2)).sqrt() - r
             }
         }
     }
+}
+
+const ICON_OUTLINE: u32 = 0x15110d;
+const ALL_ITEMS: [ItemKind; 8] = [
+    ItemKind::Coin,
+    ItemKind::Meat,
+    ItemKind::Hide,
+    ItemKind::Herb,
+    ItemKind::Bone,
+    ItemKind::Locket,
+    ItemKind::Lantern,
+    ItemKind::Seal,
+];
+
+fn item_index(kind: ItemKind) -> u8 {
+    ALL_ITEMS.iter().position(|item| *item == kind).unwrap_or(0) as u8
+}
+
+fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    match kind {
+        ItemKind::Coin => {
+            let mut layers = Vec::new();
+            for (cx, cy) in [(0.5, 0.76), (0.45, 0.6), (0.53, 0.44)] {
+                layers.push((Ellipse((cx, cy + 0.05), (0.32, 0.13), 0.0), 0xa8761c));
+                layers.push((Ellipse((cx, cy), (0.32, 0.13), 0.0), 0xf0c54a));
+                layers.push((Ellipse((cx, cy), (0.22, 0.08), 0.0), 0xd9a632));
+            }
+            layers.push((Ellipse((0.47, 0.41), (0.09, 0.03), 0.0), 0xfff1b0));
+            layers
+        }
+        ItemKind::Meat => vec![
+            (Capsule((0.58, 0.58), (0.8, 0.8), 0.07), 0xeee4cc),
+            (Circle((0.86, 0.79), 0.075), 0xeee4cc),
+            (Circle((0.79, 0.86), 0.075), 0xeee4cc),
+            (Ellipse((0.42, 0.42), (0.31, 0.24), 0.785), 0x8f3422),
+            (Ellipse((0.39, 0.39), (0.22, 0.15), 0.785), 0xc0553a),
+            (Ellipse((0.32, 0.3), (0.09, 0.04), 0.785), 0xe98c6c),
+        ],
+        ItemKind::Hide => vec![
+            (Ellipse((0.25, 0.27), (0.13, 0.08), 0.6), 0x80522d),
+            (Ellipse((0.75, 0.27), (0.13, 0.08), -0.6), 0x80522d),
+            (Ellipse((0.25, 0.79), (0.13, 0.08), -0.6), 0x80522d),
+            (Ellipse((0.75, 0.79), (0.13, 0.08), 0.6), 0x80522d),
+            (Ellipse((0.5, 0.88), (0.05, 0.09), 0.0), 0x80522d),
+            (Ellipse((0.5, 0.52), (0.29, 0.34), 0.0), 0x8d5c33),
+            (Ellipse((0.5, 0.5), (0.17, 0.22), 0.0), 0xab7848),
+        ],
+        ItemKind::Herb => vec![
+            (Capsule((0.5, 0.9), (0.5, 0.36), 0.028), 0x3b6328),
+            (Ellipse((0.35, 0.72), (0.15, 0.06), -0.5), 0x47893a),
+            (Ellipse((0.65, 0.64), (0.15, 0.06), 0.5), 0x47893a),
+            (Ellipse((0.33, 0.48), (0.17, 0.07), -0.7), 0x56a443),
+            (Ellipse((0.67, 0.4), (0.17, 0.07), 0.7), 0x56a443),
+            (Ellipse((0.5, 0.22), (0.07, 0.16), 0.0), 0x6cbc52),
+        ],
+        ItemKind::Bone => vec![
+            (Capsule((0.27, 0.73), (0.73, 0.27), 0.085), 0xe7dfc8),
+            (Circle((0.2, 0.71), 0.095), 0xe7dfc8),
+            (Circle((0.29, 0.8), 0.095), 0xe7dfc8),
+            (Circle((0.71, 0.2), 0.095), 0xe7dfc8),
+            (Circle((0.8, 0.29), 0.095), 0xe7dfc8),
+        ],
+        ItemKind::Locket => vec![
+            (Ring((0.5, 0.33), 0.21, 0.035), 0xc99a2e),
+            (Ellipse((0.5, 0.63), (0.2, 0.24), 0.0), 0xd8a93a),
+            (Ellipse((0.5, 0.63), (0.13, 0.17), 0.0), 0xb3842a),
+            (Circle((0.5, 0.63), 0.065), 0xb3263a),
+            (Circle((0.47, 0.6), 0.022), 0xffd6dc),
+        ],
+        ItemKind::Lantern => vec![
+            (Ring((0.5, 0.19), 0.11, 0.035), 0x3a3530),
+            (Rect((0.5, 0.33), (0.2, 0.05), 0.02), 0x4a443d),
+            (Rect((0.5, 0.59), (0.17, 0.22), 0.04), 0xffc54a),
+            (Ellipse((0.5, 0.62), (0.06, 0.11), 0.0), 0xfff4c6),
+            (Rect((0.5, 0.59), (0.016, 0.22), 0.0), 0x4a443d),
+            (Rect((0.35, 0.59), (0.026, 0.22), 0.0), 0x4a443d),
+            (Rect((0.65, 0.59), (0.026, 0.22), 0.0), 0x4a443d),
+            (Rect((0.5, 0.84), (0.22, 0.05), 0.02), 0x4a443d),
+        ],
+        ItemKind::Seal => {
+            let mut layers = vec![(Circle((0.5, 0.5), 0.3), 0xa52a22)];
+            for step in 0..8 {
+                let angle = step as f32 * std::f32::consts::FRAC_PI_4;
+                let at = (0.5 + angle.cos() * 0.29, 0.5 + angle.sin() * 0.29);
+                layers.push((Circle(at, 0.085), 0xa52a22));
+            }
+            layers.push((Ring((0.5, 0.5), 0.17, 0.045), 0x7a1c16));
+            layers.push((Circle((0.5, 0.5), 0.06), 0x7a1c16));
+            layers.push((Ellipse((0.39, 0.37), (0.08, 0.035), -0.5), 0xd8604f));
+            layers
+        }
+    }
+}
+
+fn shade_by_height(color: u32, v: f32) -> u32 {
+    if v < 0.45 {
+        mix_color(color, 0xffffff, (0.45 - v) * 0.4)
+    } else {
+        mix_color(color, 0x000000, (v - 0.45) * 0.45)
+    }
+}
+
+struct IconBitmap {
+    side: usize,
+    pixels: Vec<(u32, u8)>,
+}
+
+fn rasterize_icon(kind: ItemKind, side: usize) -> IconBitmap {
+    let layers = icon_layers(kind);
+    let texel = 1.0 / side.max(1) as f32;
+    let outline = (texel * 1.3).max(0.03);
+    let cover = |distance: f32| (0.5 - distance / texel).clamp(0.0, 1.0);
+    let mut pixels = Vec::with_capacity(side * side);
+    for y in 0..side {
+        for x in 0..side {
+            let point = ((x as f32 + 0.5) * texel, (y as f32 + 0.5) * texel);
+            let mut nearest = f32::MAX;
+            let mut color = ICON_OUTLINE;
+            let mut paint = 0.0f32;
+            for &(shape, base) in &layers {
+                let distance = shape.distance(point);
+                nearest = nearest.min(distance);
+                let alpha = cover(distance);
+                if alpha > 0.0 {
+                    color = mix_color(color, shade_by_height(base, point.1), alpha);
+                    paint = paint + alpha * (1.0 - paint);
+                }
+            }
+            let alpha = cover(nearest - outline).max(paint);
+            pixels.push((color, (alpha * 255.0).round() as u8));
+        }
+    }
+    IconBitmap { side, pixels }
+}
+
+struct IconRun {
+    kind: ItemKind,
+    rect: HitBox,
+}
+
+enum Overlay {
+    Shade(HitBox, u32, f32),
+    Edge(HitBox, u32),
+    Text(TextRun),
+}
+
+thread_local! {
+    static ICON_RUNS: std::cell::RefCell<Vec<IconRun>> = const { std::cell::RefCell::new(Vec::new()) };
+    static OVERLAYS: std::cell::RefCell<Vec<Overlay>> = const { std::cell::RefCell::new(Vec::new()) };
+    static ICONS: std::cell::RefCell<HashMap<(u8, usize), IconBitmap>> = std::cell::RefCell::new(HashMap::new());
+}
+
+fn paint_item_icon(kind: ItemKind, rect: HitBox) {
+    ICON_RUNS.with(|runs| runs.borrow_mut().push(IconRun { kind, rect }));
+}
+
+fn overlay(item: Overlay) {
+    OVERLAYS.with(|items| items.borrow_mut().push(item));
+}
+
+fn overlaps(a: HitBox, b: HitBox) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+fn flush_icons(screen: &mut [u32], size: FrameSize) {
+    let runs = ICON_RUNS.with(|runs| std::mem::take(&mut *runs.borrow_mut()));
+    let scale = size.scale.max(1) as i32;
+    ICONS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() > 64 {
+            cache.clear();
+        }
+        for run in &runs {
+            let side = (run.rect.w.min(run.rect.h) * scale).max(1) as usize;
+            let bitmap = cache
+                .entry((item_index(run.kind), side))
+                .or_insert_with(|| rasterize_icon(run.kind, side));
+            let x0 = run.rect.x * scale + (run.rect.w * scale - side as i32) / 2;
+            let y0 = run.rect.y * scale + (run.rect.h * scale - side as i32) / 2;
+            blit_icon(screen, size, (x0, y0), bitmap);
+        }
+    });
+}
+
+fn blit_icon(screen: &mut [u32], size: FrameSize, (x0, y0): (i32, i32), bitmap: &IconBitmap) {
+    let (sw, sh) = (size.screen_w as i32, size.screen_h as i32);
+    for row in 0..bitmap.side {
+        let y = y0 + row as i32;
+        if y < 0 || y >= sh {
+            continue;
+        }
+        for col in 0..bitmap.side {
+            let x = x0 + col as i32;
+            let (color, alpha) = bitmap.pixels[row * bitmap.side + col];
+            if alpha == 0 || x < 0 || x >= sw {
+                continue;
+            }
+            let pixel = &mut screen[(y * sw + x) as usize];
+            *pixel = mix_color(*pixel, color, alpha as f32 / 255.0);
+        }
+    }
+}
+
+fn flush_overlays(screen: &mut [u32], size: FrameSize) {
+    let items = OVERLAYS.with(|items| std::mem::take(&mut *items.borrow_mut()));
+    let scale = size.scale.max(1) as i32;
+    let physical = |rect: HitBox| HitBox {
+        x: rect.x * scale,
+        y: rect.y * scale,
+        w: rect.w * scale,
+        h: rect.h * scale,
+    };
+    let mut texts = Vec::new();
+    for item in items {
+        match item {
+            Overlay::Shade(rect, color, alpha) => {
+                blend_rect(screen, size.screen_w, size.screen_h, physical(rect), color, alpha);
+            }
+            Overlay::Edge(rect, color) => {
+                let rect = physical(rect);
+                for ring in 0..scale {
+                    stroke_rect(
+                        screen,
+                        size.screen_w,
+                        size.screen_h,
+                        rect.x + ring,
+                        rect.y + ring,
+                        rect.w - ring * 2,
+                        rect.h - ring * 2,
+                        color,
+                    );
+                }
+            }
+            Overlay::Text(run) => texts.push(run),
+        }
+    }
+    draw_runs(screen, size, &texts);
 }
 
 fn chebyshev(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
@@ -4426,9 +5053,12 @@ fn draw_text_bold(x: i32, y: i32, text: &str, color: u32) {
 
 fn clear_text() {
     TEXT_RUNS.with(|runs| runs.borrow_mut().clear());
+    ICON_RUNS.with(|runs| runs.borrow_mut().clear());
+    OVERLAYS.with(|items| items.borrow_mut().clear());
 }
 
 fn hide_text_under(cover: HitBox) {
+    ICON_RUNS.with(|runs| runs.borrow_mut().retain(|run| !overlaps(run.rect, cover)));
     TEXT_RUNS.with(|runs| {
         runs.borrow_mut().retain(|run| {
             let w = measure(&run.text, run.weight);
@@ -4517,7 +5147,13 @@ fn coverage_curve() -> &'static [u16; 256] {
 }
 
 fn flush_text(screen: &mut [u32], size: FrameSize) {
+    flush_icons(screen, size);
     let runs = TEXT_RUNS.with(|runs| std::mem::take(&mut *runs.borrow_mut()));
+    draw_runs(screen, size, &runs);
+    flush_overlays(screen, size);
+}
+
+fn draw_runs(screen: &mut [u32], size: FrameSize, runs: &[TextRun]) {
     let scale = size.scale.max(1) as f32;
     let key = (TEXT_PX * scale * 4.0).round() as u32;
     let px = key as f32 / 4.0;
@@ -4528,7 +5164,7 @@ fn flush_text(screen: &mut [u32], size: FrameSize) {
         if cache.len() > GLYPH_CACHE_LIMIT {
             cache.clear();
         }
-        for run in &runs {
+        for run in runs {
             let mut pen = run.x as f32 * scale;
             let baseline = run.y * size.scale as i32 + rise;
             for ch in run.text.chars() {
@@ -4665,6 +5301,7 @@ async fn net_loop(
                     Cmd::Use { slot } => ClientMsg::Use { slot },
                     Cmd::Buy { kind } => ClientMsg::Buy { kind },
                     Cmd::Sell { kind } => ClientMsg::Sell { kind },
+                    Cmd::Take { item } => ClientMsg::Take { item },
                     Cmd::Close => ClientMsg::Close,
                 };
                 if write_msg(&mut write, &message).await.is_err() {
@@ -4941,7 +5578,7 @@ mod tests {
             quest: QuestStage::Accepted, skills: vec![], slots: vec![], journal: vec![], dialogue: None,
         };
         view.apply(
-            Incoming::Packet(ServerMsg::Snapshot(Snapshot { tick: 1, you, others: vec![], npcs: vec![], messages: vec![], hits: vec![], xp_gains: vec![] })),
+            Incoming::Packet(ServerMsg::Snapshot(Snapshot { tick: 1, you, others: vec![], npcs: vec![], messages: vec![], hits: vec![], xp_gains: vec![], ground: vec![] })),
             Instant::now(),
         );
         view
@@ -4951,6 +5588,101 @@ mod tests {
         scene.fit(160, 120);
         let focus = focus_point(view, now);
         render_world(scene, view, camera, focus, None, now, 0.0);
+    }
+
+    #[test]
+    fn loot_is_drawn_on_top_of_the_cached_static_layer() {
+        let mut view = tiny_world();
+        let camera = Camera::new();
+        let now = Instant::now();
+        let mut scene = SceneBuffer::new();
+        for _ in 0..3 {
+            render_tiny(&mut scene, &mut view, &camera, now);
+        }
+        let key = scene.base_key;
+        assert!(key.is_some());
+        let bare = scene.color[..160 * 120].to_vec();
+        view.ground = vec![GroundItemView { id: 1, kind: ItemKind::Coin, count: 4, x: 6, y: 4 }];
+        render_tiny(&mut scene, &mut view, &camera, now);
+        assert!(scene.base_key == key);
+        assert_ne!(scene.color[..160 * 120], bare[..]);
+        view.ground.clear();
+        render_tiny(&mut scene, &mut view, &camera, now);
+        assert_eq!(scene.color[..160 * 120], bare[..]);
+    }
+
+    #[test]
+    fn every_loot_kind_has_a_model_in_the_dynamic_layer() {
+        let lens = Camera::new().lens((10.0, 10.0, 0.0), Viewport { x: 0.0, y: 0.0, w: 200.0, h: 150.0 });
+        for kind in [
+            ItemKind::Coin,
+            ItemKind::Meat,
+            ItemKind::Hide,
+            ItemKind::Herb,
+            ItemKind::Bone,
+            ItemKind::Locket,
+            ItemKind::Seal,
+            ItemKind::Lantern,
+        ] {
+            let mut p = Painter { lens, width: 200, height: 150, tris: Vec::new(), dynamic: Vec::new(), live: true };
+            let spot = loot_spots(&[GroundItemView { id: 3, kind, count: 2, x: 10, y: 10 }])[0];
+            draw_loot(&mut p, &spot);
+            assert!(p.dynamic.len() > 8, "{kind:?}");
+            assert!(p.tris.is_empty(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn loot_on_one_tile_spreads_out_and_stays_inside_it() {
+        let items = [
+            GroundItemView { id: 9, kind: ItemKind::Hide, count: 1, x: 4, y: 4 },
+            GroundItemView { id: 2, kind: ItemKind::Coin, count: 3, x: 4, y: 4 },
+            GroundItemView { id: 5, kind: ItemKind::Bone, count: 1, x: 4, y: 4 },
+            GroundItemView { id: 7, kind: ItemKind::Meat, count: 1, x: 8, y: 2 },
+        ];
+        let spots = loot_spots(&items);
+        let lone = spots.iter().find(|spot| spot.id == 7).unwrap();
+        assert_eq!((lone.x, lone.y), (8.5, 2.5));
+        let shared: Vec<&LootSpot> = spots.iter().filter(|spot| spot.tile == (4, 4)).collect();
+        assert_eq!(shared.len(), 3);
+        for spot in &shared {
+            assert!(spot.x > 4.0 && spot.x < 5.0 && spot.y > 4.0 && spot.y < 5.0);
+        }
+        for (i, a) in shared.iter().enumerate() {
+            for b in &shared[i + 1..] {
+                assert!((a.x - b.x).abs() + (a.y - b.y).abs() > 0.2);
+            }
+        }
+        assert_eq!(loot_spots(&items), loot_spots(&items));
+    }
+
+    #[test]
+    fn clicking_loot_picks_the_item_under_the_mouse() {
+        let camera = Camera::new();
+        let viewport = Viewport { x: 0.0, y: 0.0, w: 400.0, h: 300.0 };
+        let focus = (20.5, 20.5, 0.45);
+        let spots = loot_spots(&[
+            GroundItemView { id: 4, kind: ItemKind::Hide, count: 1, x: 20, y: 20 },
+            GroundItemView { id: 6, kind: ItemKind::Bone, count: 1, x: 23, y: 20 },
+        ]);
+        let target = spots.iter().find(|spot| spot.id == 6).unwrap();
+        let screen = camera
+            .project((target.x, target.y, surface_at(target.x, target.y) + 0.05), focus, viewport)
+            .unwrap();
+        let picked = loot_at(&spots, &camera, focus, viewport, (screen.x, screen.y)).unwrap();
+        assert_eq!(picked.id, 6);
+        assert!(loot_at(&spots, &camera, focus, viewport, (screen.x + 150.0, screen.y - 120.0)).is_none());
+        assert_eq!(loot_on_tile(&spots, 20, 20).map(|spot| spot.id), Some(4));
+        assert!(loot_on_tile(&spots, 21, 20).is_none());
+    }
+
+    #[test]
+    fn hovering_loot_offers_to_take_it() {
+        let text = |label: HoverLabel| label.parts.into_iter().map(|(text, _)| text).collect::<String>();
+        assert_eq!(text(loot_label(ItemKind::Coin, 5)), "Take 5 Coins");
+        assert_eq!(text(loot_label(ItemKind::Coin, 1)), "Take 1 Coin");
+        assert_eq!(text(loot_label(ItemKind::Hide, 1)), "Take Hide");
+        assert_eq!(text(loot_label(ItemKind::Bone, 2)), "Take Bone (2)");
     }
 
     #[test]
@@ -5262,34 +5994,9 @@ mod tests {
     }
 
     #[test]
-    fn shop_rows_buy_and_the_box_stays_low() {
+    fn the_dialogue_box_stays_low_and_only_closes() {
         let layout = layout(1100, 760);
-        let dialogue = Dialogue {
-            npc: 3,
-            name: "Miller".into(),
-            text: "Fresh meat, and a lantern if the road is dark.".into(),
-            shop: vec![
-                barrow_road::proto::Offer {
-                    kind: ItemKind::Meat,
-                    price: 12,
-                },
-                barrow_road::proto::Offer {
-                    kind: ItemKind::Lantern,
-                    price: 40,
-                },
-            ],
-            buys: vec![],
-        };
-        let chrome = dialogue_chrome(&layout, 760, &dialogue, &[]);
-        assert_eq!(chrome.rows[0].label, "Buy meat");
-        assert_eq!(chrome.rows[0].price, "12 coins");
-        assert_eq!(chrome.rows[1].label, "Buy lantern");
-        let row = chrome.rows[0].hit;
-        let on_row = PhysicalPosition {
-            x: (row.x + 4) as f64,
-            y: (row.y + 4) as f64,
-        };
-        assert!(matches!(chrome.hit(on_row), DialogueHit::Buy(ItemKind::Meat)));
+        let chrome = dialogue_chrome(&layout, 760, &ned_dialogue());
         let close = chrome.close;
         let on_close = PhysicalPosition {
             x: (close.x + 2) as f64,
@@ -5321,31 +6028,161 @@ mod tests {
         }
     }
 
+    fn shopper(dialogue: Option<Dialogue>) -> SelfView {
+        SelfView {
+            id: 1,
+            name: "Ada".into(),
+            x: 4,
+            y: 7,
+            hp: 15,
+            max_hp: 15,
+            quest: QuestStage::Accepted,
+            skills: vec![],
+            slots: vec![
+                SlotState { index: 0, kind: ItemKind::Coin, count: 15 },
+                SlotState { index: 1, kind: ItemKind::Hide, count: 3 },
+                SlotState { index: 2, kind: ItemKind::Seal, count: 1 },
+            ],
+            journal: vec![],
+            dialogue,
+            level: 4,
+        }
+    }
+
+    fn center(rect: HitBox) -> PhysicalPosition<f64> {
+        PhysicalPosition {
+            x: (rect.x + rect.w / 2) as f64,
+            y: (rect.y + rect.h / 2) as f64,
+        }
+    }
+
+    fn hover_text(hover: ItemHover) -> String {
+        match hover {
+            ItemHover::Label { parts, .. } => parts.into_iter().map(|(text, _)| text).collect(),
+            ItemHover::Blocked => "blocked".into(),
+            ItemHover::Nothing => "nothing".into(),
+        }
+    }
+
     #[test]
-    fn sell_rows_list_only_what_you_carry_and_sit_beside_the_buy_rows() {
+    fn shop_slots_map_to_the_goods_they_show() {
         let layout = layout(1100, 760);
-        let slots = vec![
-            SlotState { index: 0, kind: ItemKind::Coin, count: 15 },
-            SlotState { index: 1, kind: ItemKind::Hide, count: 3 },
-            SlotState { index: 2, kind: ItemKind::Bone, count: 1 },
-        ];
-        let chrome = dialogue_chrome(&layout, 760, &ned_dialogue(), &slots);
-        let sells: Vec<&ShopRow> = chrome.rows.iter().filter(|row| row.deal == Deal::Sell).collect();
-        assert_eq!(sells.len(), 2);
-        assert_eq!(sells[0].label, "Sell hide (3)");
-        assert_eq!(sells[0].price, "3 coins");
-        let buy = chrome.rows.iter().find(|row| row.deal == Deal::Buy).unwrap();
-        assert_eq!(buy.hit.y, sells[0].hit.y);
-        assert!(sells[0].hit.x > buy.hit.x + buy.hit.w);
-        let on_sell = PhysicalPosition {
-            x: (sells[0].hit.x + 4) as f64,
-            y: (sells[0].hit.y + 4) as f64,
+        let window = shop_window(&layout, &ned_dialogue()).expect("ned has a shop");
+        assert_eq!(window.title, "Ned's Goods");
+        let kinds: Vec<ItemKind> = window.slots.iter().map(|(_, kind, _)| *kind).collect();
+        assert_eq!(kinds, vec![ItemKind::Meat, ItemKind::Lantern]);
+        let you = shopper(Some(ned_dialogue()));
+        let bag = 200;
+        for &(cell, kind, _) in &window.slots {
+            assert_eq!(ui_action(&layout, &you, bag, center(cell)), Some(UiAction::Buy(kind)));
+        }
+        assert_eq!(ui_action(&layout, &you, bag, center(window.close)), Some(UiAction::Close));
+        let frame_only = PhysicalPosition {
+            x: (window.frame.x + 2) as f64,
+            y: (window.frame.y + window.frame.h - 3) as f64,
         };
-        assert!(matches!(chrome.hit(on_sell), DialogueHit::Sell(ItemKind::Hide)));
-        assert!(chrome.frame.y + chrome.frame.h <= 760 - SAY_BAND);
-        assert!(chrome.frame.h * 2 < layout.view_h);
-        let empty = dialogue_chrome(&layout, 760, &ned_dialogue(), &slots[..1]);
-        assert!(empty.rows.iter().all(|row| row.deal == Deal::Buy));
+        assert_eq!(ui_action(&layout, &you, bag, frame_only), Some(UiAction::Block));
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        assert!(shop_window(&layout, &talk).is_none());
+    }
+
+    #[test]
+    fn a_bag_click_sells_while_shopping_and_uses_otherwise() {
+        let layout = layout(1100, 760);
+        let bag = 200;
+        let hide = center(bag_cell(layout.panel_x, bag, 1));
+        let seal = center(bag_cell(layout.panel_x, bag, 2));
+        let empty = center(bag_cell(layout.panel_x, bag, 9));
+        let shopping = shopper(Some(ned_dialogue()));
+        assert_eq!(ui_action(&layout, &shopping, bag, hide), Some(UiAction::Sell(ItemKind::Hide)));
+        assert_eq!(ui_action(&layout, &shopping, bag, seal), Some(UiAction::Refuse(ItemKind::Seal)));
+        assert_eq!(ui_action(&layout, &shopping, bag, empty), Some(UiAction::Block));
+        let walking = shopper(None);
+        assert_eq!(ui_action(&layout, &walking, bag, hide), Some(UiAction::Use(1)));
+        assert_eq!(ui_action(&layout, &walking, bag, empty), Some(UiAction::Use(9)));
+        assert_eq!(ui_action(&layout, &walking, bag, PhysicalPosition { x: 4.0, y: 4.0 }), None);
+    }
+
+    #[test]
+    fn hovering_an_item_names_it_with_its_price() {
+        let layout = layout(1100, 760);
+        let bag = 200;
+        let shopping = shopper(Some(ned_dialogue()));
+        let window = shop_window(&layout, &ned_dialogue()).unwrap();
+        let lantern = window.slots[1].0;
+        assert_eq!(
+            hover_text(item_hover(&layout, &shopping, bag, center(lantern))),
+            "Buy Lantern \u{2014} 30 coins"
+        );
+        let hide = center(bag_cell(layout.panel_x, bag, 1));
+        assert_eq!(hover_text(item_hover(&layout, &shopping, bag, hide)), "Sell Hide \u{2014} 3 coins");
+        let seal = center(bag_cell(layout.panel_x, bag, 2));
+        assert_eq!(
+            hover_text(item_hover(&layout, &shopping, bag, seal)),
+            "Seal \u{2014} Ned won't buy this"
+        );
+        let walking = shopper(None);
+        assert_eq!(hover_text(item_hover(&layout, &walking, bag, hide)), "Hide");
+        let mut hungry = shopper(None);
+        hungry.slots.push(SlotState { index: 3, kind: ItemKind::Meat, count: 2 });
+        let meat = center(bag_cell(layout.panel_x, bag, 3));
+        assert_eq!(hover_text(item_hover(&layout, &hungry, bag, meat)), "Eat Meat");
+        let empty = center(bag_cell(layout.panel_x, bag, 9));
+        assert_eq!(hover_text(item_hover(&layout, &walking, bag, empty)), "blocked");
+        assert_eq!(
+            hover_text(item_hover(&layout, &walking, bag, PhysicalPosition { x: 300.0, y: 300.0 })),
+            "nothing"
+        );
+    }
+
+    #[test]
+    fn the_shop_window_stays_inside_the_view_at_any_scale() {
+        let mut ned = ned_dialogue();
+        for kind in ALL_ITEMS {
+            ned.shop.push(barrow_road::proto::Offer { kind, price: 9 });
+        }
+        for (sw, sh, factor, zoom) in [(2200, 1520, 2.0, 0), (2200, 1520, 2.0, 1), (1100, 760, 1.0, 0), (1440, 900, 1.0, 0)] {
+            let size = frame_size(sw, sh, factor, zoom);
+            let layout = layout(size.width, size.height);
+            let window = shop_window(&layout, &ned).unwrap();
+            let chrome = dialogue_chrome(&layout, size.height, &ned);
+            let frame = window.frame;
+            assert!(frame.x >= layout.view_x && frame.x + frame.w <= layout.view_x + layout.view_w);
+            assert!(frame.y >= layout.view_y && frame.y + frame.h <= chrome.frame.y, "{sw}x{sh} z{zoom}");
+            for (cell, _, _) in &window.slots {
+                assert!(cell.x >= frame.x && cell.x + cell.w <= frame.x + frame.w);
+                assert!(cell.y + cell.h <= frame.y + frame.h);
+            }
+        }
+    }
+
+    #[test]
+    fn every_item_has_its_own_picture() {
+        let mut seen = std::collections::HashSet::new();
+        for kind in ALL_ITEMS {
+            let icon = rasterize_icon(kind, 32);
+            let painted = icon.pixels.iter().filter(|(_, alpha)| *alpha > 128).count();
+            assert!(painted > 32 * 32 / 8, "{kind:?} paints only {painted} pixels");
+            assert!(icon.pixels.iter().any(|(_, alpha)| *alpha == 0), "{kind:?} fills its whole box");
+            let signature: Vec<u32> = icon.pixels.iter().map(|(color, alpha)| color ^ *alpha as u32).collect();
+            assert!(seen.insert(signature), "{kind:?} looks like another item");
+        }
+    }
+
+    #[test]
+    fn icons_land_at_screen_resolution_under_the_text() {
+        clear_text();
+        let size = FrameSize { width: 100, height: 60, scale: 2, screen_w: 200, screen_h: 120 };
+        let mut screen = vec![0x202020u32; 200 * 120];
+        paint_item_icon(ItemKind::Coin, HitBox { x: 10, y: 10, w: 24, h: 24 });
+        paint_item_icon(ItemKind::Bone, HitBox { x: 60, y: 10, w: 24, h: 24 });
+        hide_text_under(HitBox { x: 55, y: 5, w: 40, h: 40 });
+        flush_text(&mut screen, size);
+        let inside = |x0: usize, y0: usize| (y0..y0 + 48).any(|y| (x0..x0 + 48).any(|x| screen[y * 200 + x] != 0x202020));
+        assert!(inside(20, 20));
+        assert!(!inside(120, 20));
+        assert!(screen[5 * 200 + 5] == 0x202020);
     }
 
     #[test]

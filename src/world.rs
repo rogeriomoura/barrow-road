@@ -14,7 +14,7 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
-    combat_level, level_for_xp, xp_for_level, ActorView, Channel, Dialogue, Hitsplat, ItemKind, Message, Offer,
+    combat_level, level_for_xp, xp_for_level, ActorView, Channel, Dialogue, GroundItemView, Hitsplat, ItemKind, Message, Offer,
     QuestId, QuestProgress, QuestStage, SelfView, SideStage, Skill, SkillState, SlotState,
     Snapshot, XpGain,
 };
@@ -52,6 +52,8 @@ const SIDE_QUESTS: [QuestId; 5] = [
 ];
 
 const PLAYER_HP: i32 = 15;
+const LOOT_PRIVATE_TICKS: u32 = 100;
+const LOOT_DESPAWN_TICKS: u32 = 300;
 const SLOTS: usize = 20;
 const ATTACK_SPEED: u32 = 4;
 const MELEE: i32 = 1;
@@ -185,6 +187,24 @@ enum Intent {
     Walk,
     Attack(u64),
     Talk(u64),
+    Take(u64),
+}
+
+struct GroundItem {
+    id: u64,
+    kind: ItemKind,
+    count: u32,
+    x: i32,
+    y: i32,
+    owner: Option<u64>,
+    private_ticks: u32,
+    despawn_ticks: u32,
+}
+
+impl GroundItem {
+    fn visible_to(&self, player: u64) -> bool {
+        self.owner.is_none_or(|owner| owner == player)
+    }
 }
 
 struct Player {
@@ -272,6 +292,8 @@ pub struct World {
     world_rng: u32,
     hits: Vec<Hitsplat>,
     saved: HashMap<u64, String>,
+    ground: Vec<GroundItem>,
+    next_item_id: u64,
 }
 
 impl World {
@@ -310,6 +332,8 @@ impl World {
             world_rng: 0xA341_316C,
             hits: Vec::new(),
             saved: HashMap::new(),
+            ground: Vec::new(),
+            next_item_id: 1,
         }
     }
 
@@ -326,6 +350,7 @@ impl World {
             Command::Use { player, slot } => self.use_slot(player, slot),
             Command::Buy { player, kind } => self.buy(player, kind),
             Command::Sell { player, kind } => self.sell(player, kind),
+            Command::Take { player, item } => self.take(player, item),
             Command::Close { player } => self.close_talk(player),
             Command::Disconnect { player } => self.disconnect(player),
         }
@@ -471,6 +496,20 @@ impl World {
         player.path.clear();
     }
 
+    pub fn take(&mut self, id: u64, item: u64) {
+        self.clear_dialogue(id);
+        if !self.players.contains_key(&id) {
+            return;
+        }
+        if !self.ground.iter().any(|ground| ground.id == item && ground.visible_to(id)) {
+            self.log(id, Channel::System, "Nothing there.");
+            return;
+        }
+        let player = self.players.get_mut(&id).unwrap();
+        player.intent = Intent::Take(item);
+        player.path.clear();
+    }
+
     pub fn say(&mut self, id: u64, text: String) {
         let Some(speaker) = self.players.get(&id) else {
             return;
@@ -500,6 +539,7 @@ impl World {
         self.note_waystones();
         self.npcs_act();
         self.respawn();
+        self.age_ground();
         if self.tick.is_multiple_of(100) {
             self.save_all();
         }
@@ -583,6 +623,18 @@ impl World {
             .filter(|hit| hit_visible(self, id, x, y, hit))
             .cloned()
             .collect();
+        let ground = self
+            .ground
+            .iter()
+            .filter(|item| item.visible_to(id) && map::in_view(x, y, item.x, item.y))
+            .map(|item| GroundItemView {
+                id: item.id,
+                kind: item.kind,
+                count: item.count,
+                x: item.x,
+                y: item.y,
+            })
+            .collect();
         Some(Snapshot {
             tick: self.tick,
             you,
@@ -591,6 +643,7 @@ impl World {
             messages,
             hits,
             xp_gains,
+            ground,
         })
     }
 
@@ -621,6 +674,7 @@ impl World {
             Intent::Walk => self.follow_path(id),
             Intent::Attack(npc_id) => self.pursue_attack(id, pos, npc_id, cooldown),
             Intent::Talk(npc_id) => self.pursue_talk(id, pos, npc_id),
+            Intent::Take(item) => self.pursue_take(id, pos, item),
         }
     }
 
@@ -679,6 +733,97 @@ impl World {
             self.log(id, Channel::System, "You can't reach them.");
             self.clear_intent(id);
         }
+    }
+
+    fn pursue_take(&mut self, id: u64, pos: (i32, i32), item: u64) {
+        let Some(tile) = self
+            .ground
+            .iter()
+            .find(|ground| ground.id == item && ground.visible_to(id))
+            .map(|ground| (ground.x, ground.y))
+        else {
+            self.log(id, Channel::System, "It's gone.");
+            self.clear_intent(id);
+            return;
+        };
+        if pos != tile {
+            match map::first_step(pos, tile, 0) {
+                Some(step) => self.move_player(id, step),
+                None => {
+                    self.log(id, Channel::System, "You can't reach that.");
+                    self.clear_intent(id);
+                    return;
+                }
+            }
+        }
+        if self.players.get(&id).map(|player| (player.x, player.y)) == Some(tile) {
+            self.pick_up(id, item);
+        }
+    }
+
+    fn pick_up(&mut self, id: u64, item: u64) {
+        self.clear_intent(id);
+        let Some(index) = self.ground.iter().position(|ground| ground.id == item) else {
+            return;
+        };
+        let (kind, count) = (self.ground[index].kind, self.ground[index].count);
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if !can_hold(&player.slots, kind, count) {
+            self.log(id, Channel::System, "Your pack is full.");
+            return;
+        }
+        add_stack(&mut player.slots, kind, count);
+        self.ground.remove(index);
+        self.log(id, Channel::Loot, format!("You pick up {}.", item_phrase(kind, count)));
+    }
+
+    fn drop_loot(&mut self, owner: u64, tile: (i32, i32), noun: &str, kind: ItemKind, count: u32) {
+        if count == 0 {
+            return;
+        }
+        let id = self.next_item_id;
+        self.next_item_id += 1;
+        self.ground.push(GroundItem {
+            id,
+            kind,
+            count,
+            x: tile.0,
+            y: tile.1,
+            owner: Some(owner),
+            private_ticks: LOOT_PRIVATE_TICKS,
+            despawn_ticks: LOOT_DESPAWN_TICKS,
+        });
+        self.log(
+            owner,
+            Channel::Loot,
+            format!("The {noun} drops {}.", item_phrase(kind, count)),
+        );
+    }
+
+    fn drop_coins(&mut self, owner: u64, tile: (i32, i32), noun: &str, low: u32, high: u32) {
+        let amount = low + self.roll_world(high - low + 1);
+        self.drop_loot(owner, tile, noun, ItemKind::Coin, amount);
+    }
+
+    fn age_ground(&mut self) {
+        for item in &mut self.ground {
+            item.despawn_ticks = item.despawn_ticks.saturating_sub(1);
+            if item.private_ticks > 0 {
+                item.private_ticks -= 1;
+                if item.private_ticks == 0 {
+                    item.owner = None;
+                }
+            }
+        }
+        self.ground.retain(|item| item.despawn_ticks > 0);
+    }
+
+    fn owns_on_ground(&self, id: u64, kind: ItemKind) -> bool {
+        self.ground
+            .iter()
+            .any(|item| item.kind == kind && item.owner == Some(id))
     }
 
     fn pursue_talk(&mut self, id: u64, pos: (i32, i32), npc_id: u64) {
@@ -1102,6 +1247,7 @@ impl World {
         let Some(npc) = self.npcs.iter_mut().find(|npc| npc.id == npc_id) else {
             return;
         };
+        let tile = (npc.x, npc.y);
         npc.hp -= damage;
         let dead = npc.hp <= 0;
         if dead {
@@ -1122,7 +1268,7 @@ impl World {
         if dead {
             self.log(id, Channel::Combat, format!("The {} dies.", kind.noun()));
             self.report_kill_xp(npc_id, kind);
-            self.on_kill(id, kind);
+            self.on_kill(id, kind, tile);
         } else {
             self.provoke(npc_id, id);
         }
@@ -1134,7 +1280,8 @@ impl World {
         }
     }
 
-    fn on_kill(&mut self, id: u64, kind: NpcKind) {
+    fn on_kill(&mut self, id: u64, kind: NpcKind, tile: (i32, i32)) {
+        let noun = kind.noun();
         match kind {
             NpcKind::Bandit => {
                 let award = self
@@ -1143,18 +1290,15 @@ impl World {
                     .map(|player| player.quest == QuestStage::Accepted)
                     .unwrap_or(false);
                 if award {
-                    let had_seal = self.items(id, ItemKind::Seal) > 0;
                     if let Some(player) = self.players.get_mut(&id) {
                         player.quest = QuestStage::SealFound;
                     }
-                    if had_seal || self.give(id, ItemKind::Seal, 1) {
-                        self.log(id, Channel::Loot, "You take the bandit's seal.");
-                    } else {
-                        self.log(id, Channel::System, "You leave the seal. The marshal will take your word.");
+                    if self.items(id, ItemKind::Seal) == 0 && !self.owns_on_ground(id, ItemKind::Seal) {
+                        self.drop_loot(id, tile, noun, ItemKind::Seal, 1);
                     }
                 }
-                self.grant_one(id, ItemKind::Meat, "You find a piece of meat.");
-                self.grant_coins(id, 2, 5);
+                self.drop_loot(id, tile, noun, ItemKind::Meat, 1);
+                self.drop_coins(id, tile, noun, 2, 5);
             }
             NpcKind::Captain => {
                 let award = self
@@ -1168,35 +1312,36 @@ impl World {
                     }
                     self.log(id, Channel::System, "The captain falls. Tell the marshal.");
                 }
-                self.grant_coins(id, 4, 8);
-                self.grant_one(id, ItemKind::Bone, "You find a bone.");
+                self.drop_coins(id, tile, noun, 4, 8);
+                self.drop_loot(id, tile, noun, ItemKind::Bone, 1);
             }
             NpcKind::Wolf => {
-                self.grant_coins(id, 1, 3);
+                self.drop_coins(id, tile, noun, 1, 3);
                 if self.world_chance(50) {
-                    self.grant_one(id, ItemKind::Hide, "You find a hide.");
+                    self.drop_loot(id, tile, noun, ItemKind::Hide, 1);
                 }
             }
             NpcKind::Boar => {
-                self.grant_one(id, ItemKind::Hide, "You find a hide.");
-                self.grant_coins(id, 1, 4);
+                self.drop_loot(id, tile, noun, ItemKind::Hide, 1);
+                self.drop_coins(id, tile, noun, 1, 4);
                 if self.world_chance(50) {
-                    self.grant_one(id, ItemKind::Meat, "You find a piece of meat.");
+                    self.drop_loot(id, tile, noun, ItemKind::Meat, 1);
                 }
             }
             NpcKind::Rat => {
-                self.grant_coins(id, 1, 2);
+                self.drop_coins(id, tile, noun, 1, 2);
                 if self.world_chance(70) {
-                    self.grant_one(id, ItemKind::Herb, "You find a herb.");
+                    self.drop_loot(id, tile, noun, ItemKind::Herb, 1);
                 }
             }
             NpcKind::Skeleton => {
-                self.grant_one(id, ItemKind::Bone, "You find a bone.");
-                self.grant_coins(id, 2, 6);
+                self.drop_loot(id, tile, noun, ItemKind::Bone, 1);
+                self.drop_coins(id, tile, noun, 2, 6);
                 let guaranteed = self.side(id, QuestId::Locket) == SideStage::Accepted
-                    && self.items(id, ItemKind::Locket) == 0;
+                    && self.items(id, ItemKind::Locket) == 0
+                    && !self.owns_on_ground(id, ItemKind::Locket);
                 if guaranteed || self.world_chance(30) {
-                    self.grant_one(id, ItemKind::Locket, "You find a locket.");
+                    self.drop_loot(id, tile, noun, ItemKind::Locket, 1);
                 }
             }
             NpcKind::Marshal
@@ -1569,19 +1714,6 @@ impl World {
         }
     }
 
-    fn grant_coins(&mut self, id: u64, low: u32, high: u32) {
-        let amount = low + self.roll_world(high - low + 1);
-        if self.give(id, ItemKind::Coin, amount) {
-            self.log(id, Channel::Loot, format!("You find {amount} coins."));
-        }
-    }
-
-    fn grant_one(&mut self, id: u64, kind: ItemKind, line: &str) {
-        if self.give(id, kind, 1) {
-            self.log(id, Channel::Loot, line);
-        }
-    }
-
     fn world_chance(&mut self, percent: u32) -> bool {
         self.roll_world(100) < percent
     }
@@ -1939,6 +2071,17 @@ fn item_name(kind: ItemKind) -> &'static str {
     }
 }
 
+fn item_phrase(kind: ItemKind, count: u32) -> String {
+    match (kind, count) {
+        (ItemKind::Coin, 1) => "1 coin".into(),
+        (ItemKind::Coin, n) => format!("{n} coins"),
+        (ItemKind::Meat, 1) => "a piece of meat".into(),
+        (ItemKind::Seal, 1) => "the bandit's seal".into(),
+        (kind, 1) => format!("a {}", item_name(kind)),
+        (kind, n) => format!("{n} {}s", item_name(kind)),
+    }
+}
+
 fn stack_limit(kind: ItemKind) -> u32 {
     match kind {
         ItemKind::Seal | ItemKind::Locket | ItemKind::Lantern => 1,
@@ -2191,6 +2334,22 @@ mod tests {
             .sum()
     }
 
+    fn dropped(world: &World, kind: ItemKind) -> Option<&GroundItem> {
+        world.ground.iter().find(|item| item.kind == kind)
+    }
+
+    fn take_all(world: &mut World, id: u64, kind: ItemKind) {
+        let item = dropped(world, kind).expect("on the ground").id;
+        world.take(id, item);
+        for _ in 0..40 {
+            if !world.ground.iter().any(|ground| ground.id == item) {
+                return;
+            }
+            world.step();
+        }
+        panic!("never picked up");
+    }
+
     fn boost(world: &mut World, id: u64) {
         let strong = xp_for_level(40);
         let player = world.players.get_mut(&id).unwrap();
@@ -2215,7 +2374,9 @@ mod tests {
         world.attack(id, ID_BANDIT);
         world.step();
         assert_eq!(world.players[&id].quest, QuestStage::SealFound);
-        assert!(count(&world, id, ItemKind::Seal) >= 1);
+        assert_eq!(count(&world, id, ItemKind::Seal), 0);
+        take_all(&mut world, id, ItemKind::Seal);
+        assert_eq!(count(&world, id, ItemKind::Seal), 1);
 
         world.players.get_mut(&id).unwrap().x = MARSHAL_TILE.0;
         world.players.get_mut(&id).unwrap().y = MARSHAL_TILE.1 + 1;
@@ -2235,8 +2396,8 @@ mod tests {
         world.attack(id, ID_BANDIT);
         world.step();
         assert_eq!(world.players[&id].quest, QuestStage::NotStarted);
-        assert_eq!(count(&world, id, ItemKind::Seal), 0);
-        assert!(count(&world, id, ItemKind::Meat) >= 1);
+        assert!(dropped(&world, ItemKind::Seal).is_none());
+        assert!(dropped(&world, ItemKind::Meat).is_some());
     }
 
     #[test]
@@ -2516,7 +2677,116 @@ mod tests {
     }
 
     #[test]
-    fn a_full_pack_finds_nothing() {
+    fn a_kill_drops_loot_on_the_death_tile() {
+        let mut world = world("drop");
+        let id = world.connect("Ada").unwrap().id;
+        world.on_kill(id, NpcKind::Boar, (22, 46));
+        let hide = dropped(&world, ItemKind::Hide).expect("a hide");
+        assert_eq!((hide.x, hide.y), (22, 46));
+        assert_eq!(hide.owner, Some(id));
+        let coins = dropped(&world, ItemKind::Coin).expect("coins");
+        assert_eq!((coins.x, coins.y), (22, 46));
+        assert!(coins.count >= 1);
+        assert_eq!(count(&world, id, ItemKind::Hide), 0);
+        let snap = world.snapshot_for(id).unwrap();
+        assert!(snap
+            .messages
+            .iter()
+            .any(|line| line.channel == Channel::Loot && line.text == "The boar drops a hide."));
+    }
+
+    #[test]
+    fn loot_is_the_killers_for_a_while_then_anyones() {
+        let mut world = world("private");
+        let ada = world.connect("Ada").unwrap().id;
+        let bob = world.connect("Bob").unwrap().id;
+        for id in [ada, bob] {
+            let player = world.players.get_mut(&id).unwrap();
+            player.x = 21;
+            player.y = 46;
+        }
+        world.on_kill(ada, NpcKind::Boar, (22, 46));
+        let ground_for = |world: &mut World, id: u64| world.snapshot_for(id).unwrap().ground.len();
+        assert!(ground_for(&mut world, ada) >= 2);
+        assert_eq!(ground_for(&mut world, bob), 0);
+        for _ in 0..LOOT_PRIVATE_TICKS {
+            world.step();
+            let player = world.players.get_mut(&bob).unwrap();
+            player.x = 21;
+            player.y = 46;
+            player.intent = Intent::None;
+        }
+        assert!(ground_for(&mut world, bob) >= 2);
+        assert!(world.ground.iter().all(|item| item.owner.is_none()));
+    }
+
+    #[test]
+    fn someone_elses_private_loot_is_refused() {
+        let mut world = world("refused");
+        let ada = world.connect("Ada").unwrap().id;
+        let bob = world.connect("Bob").unwrap().id;
+        world.on_kill(ada, NpcKind::Boar, (22, 46));
+        let hide = dropped(&world, ItemKind::Hide).unwrap().id;
+        {
+            let player = world.players.get_mut(&bob).unwrap();
+            player.x = 22;
+            player.y = 46;
+        }
+        world.snapshot_for(bob);
+        world.take(bob, hide);
+        world.step();
+        assert_eq!(count(&world, bob, ItemKind::Hide), 0);
+        assert!(world.ground.iter().any(|item| item.id == hide));
+        let snap = world.snapshot_for(bob).unwrap();
+        assert!(snap.messages.iter().any(|line| line.text == "Nothing there."));
+    }
+
+    #[test]
+    fn loot_left_lying_despawns() {
+        let mut world = world("despawn");
+        let id = world.connect("Ada").unwrap().id;
+        world.on_kill(id, NpcKind::Rat, (20, 40));
+        assert!(!world.ground.is_empty());
+        for _ in 0..LOOT_DESPAWN_TICKS - 1 {
+            world.step();
+        }
+        assert!(!world.ground.is_empty());
+        world.step();
+        assert!(world.ground.is_empty());
+    }
+
+    #[test]
+    fn taking_walks_to_the_item_then_picks_it_up() {
+        let mut world = world("take");
+        let id = world.connect("Ada").unwrap().id;
+        {
+            let player = world.players.get_mut(&id).unwrap();
+            player.x = 4;
+            player.y = 7;
+        }
+        world.on_kill(id, NpcKind::Wolf, (8, 7));
+        let coins = dropped(&world, ItemKind::Coin).unwrap();
+        let (item, amount) = (coins.id, coins.count);
+        let before = count(&world, id, ItemKind::Coin);
+        world.take(id, item);
+        world.step();
+        assert_eq!(pos(&world, id), (5, 7));
+        assert_eq!(count(&world, id, ItemKind::Coin), before);
+        for _ in 0..3 {
+            world.step();
+        }
+        assert_eq!(pos(&world, id), (8, 7));
+        assert_eq!(count(&world, id, ItemKind::Coin), before + amount);
+        assert!(world.ground.iter().all(|ground| ground.id != item));
+        let snap = world.snapshot_for(id).unwrap();
+        assert!(snap.messages.iter().any(|line| {
+            line.channel == Channel::Loot && line.text == format!("You pick up {amount} coins.")
+                || amount == 1 && line.text == "You pick up 1 coin."
+        }));
+    }
+
+    #[test]
+    fn a_full_pack_leaves_the_item_on_the_ground() {
         let mut world = world("full");
         let id = world.connect("Ada").unwrap().id;
         {
@@ -2527,12 +2797,22 @@ mod tests {
                     count: 1,
                 })
             });
+            player.x = 22;
+            player.y = 46;
         }
         world.snapshot_for(id);
-        world.on_kill(id, NpcKind::Boar);
+        world.on_kill(id, NpcKind::Boar, (22, 46));
+        let hide = dropped(&world, ItemKind::Hide).unwrap().id;
+        world.take(id, hide);
+        world.step();
+        assert!(world.ground.iter().any(|item| item.id == hide));
+        assert_eq!(count(&world, id, ItemKind::Hide), 0);
         let snap = world.snapshot_for(id).unwrap();
-        assert!(snap.messages.iter().all(|line| !line.text.contains("You find")));
-        assert!(snap.messages.iter().any(|line| line.text.contains("full")));
+        assert!(snap
+            .messages
+            .iter()
+            .any(|line| line.channel == Channel::System && line.text == "Your pack is full."));
+        assert!(snap.messages.iter().all(|line| !line.text.starts_with("You pick up")));
     }
 
     #[test]
@@ -2569,7 +2849,7 @@ mod tests {
         assert!(snap
             .messages
             .iter()
-            .any(|line| line.channel == Channel::Loot && line.text.contains("You find")));
+            .any(|line| line.channel == Channel::Loot && line.text.contains("The bandit drops")));
     }
 
     fn stand(world: &mut World, id: u64, npc_id: u64) {
@@ -2800,7 +3080,41 @@ mod tests {
                 .unwrap()
                 .alive
         );
-        assert!(count(&world, id, ItemKind::Locket) >= 1);
+        assert_eq!(count(&world, id, ItemKind::Locket), 0);
+        assert!(dropped(&world, ItemKind::Locket).is_some());
+        take_all(&mut world, id, ItemKind::Locket);
+        assert_eq!(count(&world, id, ItemKind::Locket), 1);
+
+        stand(&mut world, id, ID_OSS);
+        world.talk(id, ID_OSS);
+        world.step();
+        assert_eq!(side(&world, id, QuestId::Locket), SideStage::Done);
+        assert_eq!(count(&world, id, ItemKind::Locket), 0);
+    }
+
+    #[test]
+    fn a_second_skeleton_keeps_the_locket_while_yours_is_still_lying_there() {
+        let mut world = world("one-locket");
+        let id = world.connect("Ada").unwrap().id;
+        world.set_side(id, QuestId::Locket, SideStage::Accepted);
+        let lockets = |world: &World| {
+            world
+                .ground
+                .iter()
+                .filter(|item| item.kind == ItemKind::Locket)
+                .count()
+        };
+        world.on_kill(id, NpcKind::Skeleton, (54, 28));
+        assert_eq!(lockets(&world), 1);
+        let mut extra = 0;
+        for _ in 0..20 {
+            let before = lockets(&world);
+            world.on_kill(id, NpcKind::Skeleton, (56, 30));
+            if lockets(&world) > before {
+                extra += 1;
+            }
+        }
+        assert!(extra < 20, "every kill dropped another locket");
     }
 
     #[test]

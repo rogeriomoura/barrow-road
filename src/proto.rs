@@ -146,6 +146,8 @@ pub enum ClientMsg {
     Buy { kind: ItemKind },
     #[serde(rename = "sell")]
     Sell { kind: ItemKind },
+    #[serde(rename = "take")]
+    Take { item: u64 },
     #[serde(rename = "close")]
     Close,
 }
@@ -178,6 +180,17 @@ pub struct Snapshot {
     pub messages: Vec<Message>,
     pub hits: Vec<Hitsplat>,
     pub xp_gains: Vec<XpGain>,
+    #[serde(default)]
+    pub ground: Vec<GroundItemView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroundItemView {
+    pub id: u64,
+    pub kind: ItemKind,
+    pub count: u32,
+    pub x: i32,
+    pub y: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +304,7 @@ mod tests {
             }],
             hits: vec![],
             xp_gains: vec![],
+            ground: vec![],
         });
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -328,5 +342,44 @@ mod tests {
             serde_json::to_string(&msg).unwrap(),
             r#"{"op":"sell","kind":"hide"}"#
         );
+    }
+
+    #[test]
+    fn take_matches_the_server_line() {
+        let msg = ClientMsg::Take { item: 7 };
+        assert_eq!(serde_json::to_string(&msg).unwrap(), r#"{"op":"take","item":7}"#);
+    }
+
+    #[test]
+    fn a_snapshot_without_ground_items_still_reads() {
+        let mut value = serde_json::to_value(ServerMsg::Snapshot(Snapshot {
+            tick: 1,
+            you: SelfView {
+                id: 1,
+                name: "Ada".into(),
+                x: 0,
+                y: 0,
+                hp: 1,
+                max_hp: 1,
+                quest: QuestStage::NotStarted,
+                skills: vec![],
+                slots: vec![],
+                journal: vec![],
+                dialogue: None,
+                level: 3,
+            },
+            others: vec![],
+            npcs: vec![],
+            messages: vec![],
+            hits: vec![],
+            xp_gains: vec![],
+            ground: vec![GroundItemView { id: 2, kind: ItemKind::Hide, count: 1, x: 3, y: 4 }],
+        }))
+        .unwrap();
+        value.as_object_mut().unwrap().remove("ground");
+        let ServerMsg::Snapshot(back) = serde_json::from_value(value).unwrap() else {
+            panic!("expected snapshot");
+        };
+        assert!(back.ground.is_empty());
     }
 }
