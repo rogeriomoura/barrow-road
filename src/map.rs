@@ -10,7 +10,9 @@
 //! Paths are computed here so a client cannot offer a route through a wall.
 //! It names a destination. The server walks the tiles itself.
 
-use std::collections::{HashMap, VecDeque};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::OnceLock;
 
 pub const WIDTH: i32 = 72;
 pub const HEIGHT: i32 = 56;
@@ -21,6 +23,8 @@ pub const MARSHAL_TILE: (i32, i32) = (4, 4);
 pub const WOLF_TILE: (i32, i32) = (16, 14);
 pub const BANDIT_TILE: (i32, i32) = (28, 26);
 pub const CAPTAIN_TILE: (i32, i32) = (32, 8);
+
+const CELLS: usize = (WIDTH * HEIGHT) as usize;
 
 const DIRS: [(i32, i32); 8] = [
     (1, 0),
@@ -84,7 +88,39 @@ const TREES: [(i32, i32); 17] = [
     (36, 48),
 ];
 
+struct Grid {
+    tiles: Vec<char>,
+    walls: Vec<bool>,
+}
+
+fn grid() -> &'static Grid {
+    static GRID: OnceLock<Grid> = OnceLock::new();
+    GRID.get_or_init(|| {
+        let tiles: Vec<char> = (0..CELLS as i32)
+            .map(|i| compute_tile(i % WIDTH, i / WIDTH))
+            .collect();
+        let walls = tiles.iter().map(|&ch| crate::ground::blocks(ch)).collect();
+        Grid { tiles, walls }
+    })
+}
+
+fn cell(x: i32, y: i32) -> Option<usize> {
+    if x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT {
+        None
+    } else {
+        Some((y * WIDTH + x) as usize)
+    }
+}
+
 pub fn tile_at(x: i32, y: i32) -> char {
+    cell(x, y).map_or('#', |index| grid().tiles[index])
+}
+
+pub fn is_wall(x: i32, y: i32) -> bool {
+    cell(x, y).is_none_or(|index| grid().walls[index])
+}
+
+fn compute_tile(x: i32, y: i32) -> char {
     if x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT {
         return '#';
     }
@@ -133,17 +169,6 @@ pub fn tile_at(x: i32, y: i32) -> char {
     '.'
 }
 
-pub fn is_wall(x: i32, y: i32) -> bool {
-    if x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT {
-        return true;
-    }
-    x == 0
-        || y == 0
-        || x == WIDTH - 1
-        || y == HEIGHT - 1
-        || crate::ground::blocks(tile_at(x, y))
-}
-
 pub fn chebyshev(a: (i32, i32), b: (i32, i32)) -> i32 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
 }
@@ -155,12 +180,10 @@ pub fn in_view(ax: i32, ay: i32, bx: i32, by: i32) -> bool {
 pub fn encoded() -> String {
     let mut tiles = String::with_capacity(((WIDTH + 1) * HEIGHT) as usize);
     for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            tiles.push(tile_at(x, y));
-        }
-        if y + 1 < HEIGHT {
+        if y > 0 {
             tiles.push('\n');
         }
+        tiles.extend((0..WIDTH).map(|x| tile_at(x, y)));
     }
     tiles
 }
@@ -179,62 +202,88 @@ pub fn first_step(start: (i32, i32), goal: (i32, i32), range: i32) -> Option<(i3
     path.into_iter().next()
 }
 
+struct Scratch {
+    parent: Vec<u32>,
+    seen: Vec<u32>,
+    stamp: u32,
+    queue: VecDeque<u32>,
+}
+
+thread_local! {
+    static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch {
+        parent: vec![0; CELLS],
+        seen: vec![0; CELLS],
+        stamp: 0,
+        queue: VecDeque::with_capacity(CELLS),
+    });
+}
+
+/// Breadth-first in [`DIRS`] order, so ties always resolve the same way.
+/// Diagonal steps need both shoulder tiles open: a wall corner cannot be cut.
 fn route(start: (i32, i32), mut is_goal: impl FnMut((i32, i32)) -> bool) -> Option<Vec<(i32, i32)>> {
-    if is_wall(start.0, start.1) {
+    let start_index = cell(start.0, start.1)?;
+    let walls = &grid().walls;
+    if walls[start_index] {
         return None;
     }
     if is_goal(start) {
         return Some(Vec::new());
     }
-
-    let mut queue = VecDeque::from([start]);
-    let mut parent = HashMap::from([(start, start)]);
-    while let Some(node) = queue.pop_front() {
-        for next in neighbors(node) {
-            if parent.contains_key(&next) || !can_step(node, next) {
+    SCRATCH.with(|scratch| {
+        let mut scratch = scratch.borrow_mut();
+        let Scratch {
+            parent,
+            seen,
+            stamp,
+            queue,
+        } = &mut *scratch;
+        *stamp = stamp.wrapping_add(1);
+        if *stamp == 0 {
+            seen.fill(0);
+            *stamp = 1;
+        }
+        let stamp = *stamp;
+        seen[start_index] = stamp;
+        parent[start_index] = start_index as u32;
+        queue.clear();
+        queue.push_back(start_index as u32);
+        while let Some(node) = queue.pop_front() {
+            let node = node as usize;
+            let x = node as i32 % WIDTH;
+            let y = node as i32 / WIDTH;
+            if x == 0 || y == 0 || x == WIDTH - 1 || y == HEIGHT - 1 {
                 continue;
             }
-            parent.insert(next, node);
-            if is_goal(next) {
-                return Some(reconstruct(&parent, start, next));
+            for (dx, dy) in DIRS {
+                let side = node.wrapping_add_signed(dx as isize);
+                let next = side.wrapping_add_signed((dy * WIDTH) as isize);
+                if seen[next] == stamp || walls[next] {
+                    continue;
+                }
+                if dx != 0 && dy != 0 && (walls[side] || walls[next.wrapping_add_signed(-dx as isize)]) {
+                    continue;
+                }
+                seen[next] = stamp;
+                parent[next] = node as u32;
+                if is_goal((x + dx, y + dy)) {
+                    return Some(reconstruct(parent, start_index, next));
+                }
+                queue.push_back(next as u32);
             }
-            queue.push_back(next);
         }
-    }
-    None
+        None
+    })
 }
 
-fn neighbors(tile: (i32, i32)) -> [(i32, i32); 8] {
-    DIRS.map(|(dx, dy)| (tile.0 + dx, tile.1 + dy))
-}
-
-/// Diagonal steps are one tick, and both shoulder tiles have to be open.
-/// A wall corner cannot be cut.
-fn can_step(from: (i32, i32), to: (i32, i32)) -> bool {
-    if is_wall(to.0, to.1) {
-        return false;
-    }
-    let dx = to.0 - from.0;
-    let dy = to.1 - from.1;
-    if dx != 0 && dy != 0 {
-        return !is_wall(from.0 + dx, from.1) && !is_wall(from.0, from.1 + dy);
-    }
-    true
-}
-
-fn reconstruct(
-    parent: &HashMap<(i32, i32), (i32, i32)>,
-    start: (i32, i32),
-    end: (i32, i32),
-) -> Vec<(i32, i32)> {
+fn reconstruct(parent: &[u32], start: usize, end: usize) -> Vec<(i32, i32)> {
     let mut path = Vec::new();
     let mut cursor = end;
-    for _ in 0..(WIDTH * HEIGHT) {
+    for _ in 0..CELLS {
         if cursor == start {
             break;
         }
-        path.push(cursor);
-        cursor = parent[&cursor];
+        path.push((cursor as i32 % WIDTH, cursor as i32 / WIDTH));
+        cursor = parent[cursor] as usize;
     }
     path.reverse();
     path
@@ -373,7 +422,111 @@ fn ridge(x: i32, y: i32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
+
+    fn original_is_wall(x: i32, y: i32) -> bool {
+        if x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT {
+            return true;
+        }
+        x == 0
+            || y == 0
+            || x == WIDTH - 1
+            || y == HEIGHT - 1
+            || crate::ground::blocks(compute_tile(x, y))
+    }
+
+    fn original_can_step(from: (i32, i32), to: (i32, i32)) -> bool {
+        if original_is_wall(to.0, to.1) {
+            return false;
+        }
+        let dx = to.0 - from.0;
+        let dy = to.1 - from.1;
+        if dx != 0 && dy != 0 {
+            return !original_is_wall(from.0 + dx, from.1) && !original_is_wall(from.0, from.1 + dy);
+        }
+        true
+    }
+
+    fn original_route(
+        start: (i32, i32),
+        mut is_goal: impl FnMut((i32, i32)) -> bool,
+    ) -> Option<Vec<(i32, i32)>> {
+        if original_is_wall(start.0, start.1) {
+            return None;
+        }
+        if is_goal(start) {
+            return Some(Vec::new());
+        }
+        let mut queue = VecDeque::from([start]);
+        let mut parent = HashMap::from([(start, start)]);
+        while let Some(node) = queue.pop_front() {
+            for (dx, dy) in DIRS {
+                let next = (node.0 + dx, node.1 + dy);
+                if parent.contains_key(&next) || !original_can_step(node, next) {
+                    continue;
+                }
+                parent.insert(next, node);
+                if is_goal(next) {
+                    let mut path = Vec::new();
+                    let mut cursor = next;
+                    while cursor != start {
+                        path.push(cursor);
+                        cursor = parent[&cursor];
+                    }
+                    path.reverse();
+                    return Some(path);
+                }
+                queue.push_back(next);
+            }
+        }
+        None
+    }
+
+    fn sample_tiles() -> Vec<(i32, i32)> {
+        let mut tiles = vec![
+            SPAWN_TILE, MARSHAL_TILE, WOLF_TILE, BANDIT_TILE, CAPTAIN_TILE, (58, 24), (18, 44),
+            (60, 22), (54, 28), (22, 26), (10, 7), (9, 6), (0, 0), (-3, 4), (71, 55), (39, 24),
+            (17, 31), (65, 50), (2, 2),
+        ];
+        for y in (3..HEIGHT).step_by(14) {
+            for x in (5..WIDTH).step_by(18) {
+                tiles.push((x, y));
+            }
+        }
+        tiles
+    }
+
+    #[test]
+    fn the_cached_grid_matches_the_tile_rules_everywhere() {
+        for y in -2..HEIGHT + 2 {
+            for x in -2..WIDTH + 2 {
+                assert_eq!(tile_at(x, y), compute_tile(x, y), "{x},{y}");
+                assert_eq!(is_wall(x, y), original_is_wall(x, y), "{x},{y}");
+            }
+        }
+    }
+
+    #[test]
+    fn routes_match_the_original_search_tile_for_tile() {
+        let tiles = sample_tiles();
+        for &start in &tiles {
+            for &goal in &tiles {
+                let expected = if original_is_wall(goal.0, goal.1) {
+                    None
+                } else {
+                    original_route(start, |tile| tile == goal)
+                };
+                assert_eq!(path_to(start, goal), expected, "{start:?} -> {goal:?}");
+                for range in [1, 4] {
+                    let expected = original_route(start, |tile| chebyshev(tile, goal) <= range)
+                        .and_then(|path| path.into_iter().next());
+                    assert_eq!(first_step(start, goal, range), expected, "{start:?} -> {goal:?} r{range}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn door_is_the_only_way_into_the_barrow() {

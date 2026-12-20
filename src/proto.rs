@@ -63,6 +63,8 @@ pub struct Dialogue {
     pub name: String,
     pub text: String,
     pub shop: Vec<Offer>,
+    #[serde(default)]
+    pub buys: Vec<Offer>,
 }
 
 pub const SKILL_NAMES: [&str; 4] = ["Attack", "Strength", "Defence", "Hitpoints"];
@@ -85,6 +87,11 @@ pub fn level_for_xp(xp: u32) -> u32 {
         level += 1;
     }
     level
+}
+
+pub fn combat_level(attack: u32, strength: u32, defence: u32, hitpoints: u32) -> u32 {
+    let weighted = 250 * (defence + hitpoints) + 325 * (attack + strength);
+    (weighted / 1000).max(3)
 }
 
 pub fn xp_until_next(level: u32, xp: u32) -> u32 {
@@ -137,6 +144,8 @@ pub enum ClientMsg {
     Use { slot: u8 },
     #[serde(rename = "buy")]
     Buy { kind: ItemKind },
+    #[serde(rename = "sell")]
+    Sell { kind: ItemKind },
     #[serde(rename = "close")]
     Close,
 }
@@ -166,9 +175,25 @@ pub struct Snapshot {
     pub you: SelfView,
     pub others: Vec<ActorView>,
     pub npcs: Vec<ActorView>,
-    pub messages: Vec<String>,
+    pub messages: Vec<Message>,
     pub hits: Vec<Hitsplat>,
     pub xp_gains: Vec<XpGain>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Channel {
+    System,
+    Combat,
+    Loot,
+    Dialogue,
+    Chat,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    pub channel: Channel,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -199,6 +224,8 @@ pub struct SelfView {
     pub journal: Vec<QuestProgress>,
     #[serde(default)]
     pub dialogue: Option<Dialogue>,
+    #[serde(default)]
+    pub level: u32,
 }
 
 /// Another player or an NPC inside the view window.
@@ -212,6 +239,8 @@ pub struct ActorView {
     pub y: i32,
     pub hp: i32,
     pub max_hp: i32,
+    #[serde(default)]
+    pub level: u32,
 }
 
 #[cfg(test)]
@@ -243,6 +272,7 @@ mod tests {
                 slots: vec![],
                 journal: vec![],
                 dialogue: None,
+                level: 4,
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -253,8 +283,12 @@ mod tests {
                 y: 4,
                 hp: 1,
                 max_hp: 1,
+                level: 2,
             }],
-            messages: vec!["hi".into()],
+            messages: vec![Message {
+                channel: Channel::Chat,
+                text: "hi".into(),
+            }],
             hits: vec![],
             xp_gains: vec![],
         });
@@ -265,6 +299,34 @@ mod tests {
         assert_eq!(back.tick, 3);
         assert_eq!(back.you.quest, QuestStage::Accepted);
         assert_eq!(back.npcs[0].kind, "marshal");
-        assert_eq!(back.messages, vec!["hi".to_string()]);
+        assert_eq!(back.npcs[0].level, 2);
+        assert_eq!(back.you.level, 4);
+        assert_eq!(back.messages[0].channel, Channel::Chat);
+        assert_eq!(back.messages[0].text, "hi");
+        assert!(json.contains(r#""channel":"chat""#));
+    }
+
+    #[test]
+    fn combat_level_weighs_a_quarter_of_defence_and_hitpoints_and_a_third_of_attack_and_strength() {
+        assert_eq!(combat_level(1, 1, 1, 15), 4);
+        assert_eq!(combat_level(1, 1, 1, 1), 3);
+        assert_eq!(combat_level(10, 10, 10, 20), 14);
+        assert_eq!(combat_level(99, 99, 99, 99), 113);
+    }
+
+    #[test]
+    fn an_old_snapshot_without_levels_still_reads() {
+        let line = r#"{"id":2,"name":"Wolf","kind":"wolf","x":1,"y":2,"hp":8,"max_hp":8}"#;
+        let actor: ActorView = serde_json::from_str(line).unwrap();
+        assert_eq!(actor.level, 0);
+    }
+
+    #[test]
+    fn sell_matches_the_server_line() {
+        let msg = ClientMsg::Sell { kind: ItemKind::Hide };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"sell","kind":"hide"}"#
+        );
     }
 }

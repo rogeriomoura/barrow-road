@@ -35,6 +35,10 @@ pub enum Command {
         player: u64,
         kind: ItemKind,
     },
+    Sell {
+        player: u64,
+        kind: ItemKind,
+    },
     Close {
         player: u64,
     },

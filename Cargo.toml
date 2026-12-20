@@ -6,7 +6,7 @@ description = "Tick-based multiplayer server for The Barrow Road"
 default-run = "barrow-road"
 
 [profile.dev.package.barrow-road]
-opt-level = 1
+opt-level = 3
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -14,4 +14,4 @@ serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 winit = "0.30"
 softbuffer = "0.4"
-font8x8 = "0.3"
+fontdue = "0.9.5"

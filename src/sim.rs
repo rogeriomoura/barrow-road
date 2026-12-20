@@ -58,14 +58,14 @@ pub fn launch(saves: PathBuf) -> Sim {
 fn world_loop(rx: Receiver<Command>, saves: PathBuf, running: Arc<AtomicBool>) {
     let mut world = World::new(saves);
     let tick = Duration::from_millis(TICK_MS);
+    let mut deadline = Instant::now() + tick;
     while running.load(Ordering::SeqCst) {
-        let started = Instant::now();
-        while started.elapsed() < tick && running.load(Ordering::SeqCst) {
-            let slice = tick.saturating_sub(started.elapsed()).min(SLICE);
-            if slice.is_zero() {
+        loop {
+            let now = Instant::now();
+            if now >= deadline || !running.load(Ordering::SeqCst) {
                 break;
             }
-            match rx.recv_timeout(slice) {
+            match rx.recv_timeout((deadline - now).min(SLICE)) {
                 Ok(command) => world.handle(command),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
@@ -79,6 +79,39 @@ fn world_loop(rx: Receiver<Command>, saves: PathBuf, running: Arc<AtomicBool>) {
         }
         world.step();
         world.publish();
+        deadline = next_deadline(deadline, Instant::now(), tick);
     }
     world.save_all();
+}
+
+/// Ticks keep a fixed cadence from the previous deadline. A world that falls
+/// more than a tick behind skips ahead instead of running a burst of catch-up ticks.
+fn next_deadline(deadline: Instant, now: Instant, tick: Duration) -> Instant {
+    let next = deadline + tick;
+    if now > next {
+        now + tick
+    } else {
+        next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ticks_hold_their_cadence_when_the_step_takes_time() {
+        let tick = Duration::from_millis(600);
+        let start = Instant::now();
+        let after_slow_step = start + Duration::from_millis(40);
+        assert_eq!(next_deadline(start, after_slow_step, tick), start + tick);
+    }
+
+    #[test]
+    fn a_stalled_world_skips_ahead_instead_of_bursting() {
+        let tick = Duration::from_millis(600);
+        let start = Instant::now();
+        let stalled = start + Duration::from_millis(2000);
+        assert_eq!(next_deadline(start, stalled, tick), stalled + tick);
+    }
 }

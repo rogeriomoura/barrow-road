@@ -14,8 +14,9 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
-    level_for_xp, xp_for_level, ActorView, Dialogue, Hitsplat, ItemKind, Offer, QuestId,
-    QuestProgress, QuestStage, SelfView, SideStage, Skill, SkillState, SlotState, Snapshot, XpGain,
+    combat_level, level_for_xp, xp_for_level, ActorView, Channel, Dialogue, Hitsplat, ItemKind, Message, Offer,
+    QuestId, QuestProgress, QuestStage, SelfView, SideStage, Skill, SkillState, SlotState,
+    Snapshot, XpGain,
 };
 
 pub const ID_MARSHAL: u64 = 1;
@@ -157,6 +158,19 @@ impl NpcKind {
         }
     }
 
+    fn level(self) -> u32 {
+        match self {
+            Self::Rat => 2,
+            Self::Wolf => 3,
+            Self::Boar => 5,
+            Self::Bandit => 8,
+            Self::Skeleton => 11,
+            Self::Captain => 16,
+            Self::Marshal | Self::Townsfolk | Self::Miller | Self::Shop | Self::Apothecary
+            | Self::Hermit | Self::Scout | Self::Priest => 3,
+        }
+    }
+
     fn legacy_wander(self) -> bool {
         matches!(
             self,
@@ -191,8 +205,8 @@ struct Player {
     intent: Intent,
     path: VecDeque<(i32, i32)>,
     attack_cooldown: u32,
-    inbox: Vec<String>,
-    held_messages: Vec<String>,
+    inbox: Vec<Message>,
+    held_messages: Vec<Message>,
     outbound: mpsc::Sender<Snapshot>,
 }
 
@@ -257,6 +271,7 @@ pub struct World {
     rng: u32,
     world_rng: u32,
     hits: Vec<Hitsplat>,
+    saved: HashMap<u64, String>,
 }
 
 impl World {
@@ -294,6 +309,7 @@ impl World {
             rng: 0x5eed_1234,
             world_rng: 0xA341_316C,
             hits: Vec::new(),
+            saved: HashMap::new(),
         }
     }
 
@@ -309,6 +325,7 @@ impl World {
             Command::Eat { player } => self.eat(player),
             Command::Use { player, slot } => self.use_slot(player, slot),
             Command::Buy { player, kind } => self.buy(player, kind),
+            Command::Sell { player, kind } => self.sell(player, kind),
             Command::Close { player } => self.close_talk(player),
             Command::Disconnect { player } => self.disconnect(player),
         }
@@ -391,9 +408,9 @@ impl World {
             let player = self.players.get_mut(&id).unwrap();
             add_stack(&mut player.slots, ItemKind::Coin, STARTING_COINS);
         }
-        self.log(id, "You are in town. Talk to the marshal.");
+        self.log(id, Channel::System, "You are in town. Talk to the marshal.");
         if loaded {
-            self.log(id, "Your pack is as you left it.");
+            self.log(id, Channel::System, "Your pack is as you left it.");
         }
         self.publish_player(id);
         println!("join {name} ({id})");
@@ -405,6 +422,7 @@ impl World {
             return;
         }
         self.save_player(id);
+        self.saved.remove(&id);
         if let Some(player) = self.players.remove(&id) {
             println!("left {} ({id})", player.name);
         }
@@ -422,17 +440,17 @@ impl World {
                 player.path = VecDeque::from(path);
                 player.intent = Intent::Walk;
             }
-            None => self.log(id, "You can't walk there."),
+            None => self.log(id, Channel::System, "You can't walk there."),
         }
     }
 
     pub fn attack(&mut self, id: u64, npc_id: u64) {
         self.clear_dialogue(id);
-        if self.players.get(&id).is_none() {
+        if !self.players.contains_key(&id) {
             return;
         };
         if self.npcs.iter().all(|npc| npc.id != npc_id) {
-            self.log(id, "Nobody there.");
+            self.log(id, Channel::System, "Nobody there.");
             return;
         }
         let player = self.players.get_mut(&id).unwrap();
@@ -441,11 +459,11 @@ impl World {
     }
 
     pub fn talk(&mut self, id: u64, npc_id: u64) {
-        if self.players.get(&id).is_none() {
+        if !self.players.contains_key(&id) {
             return;
         }
         if self.npcs.iter().all(|npc| npc.id != npc_id) {
-            self.log(id, "Nobody there.");
+            self.log(id, Channel::System, "Nobody there.");
             return;
         }
         let player = self.players.get_mut(&id).unwrap();
@@ -470,7 +488,7 @@ impl World {
             .map(|player| player.id)
             .collect();
         for hearer in hearers {
-            self.log(hearer, line.clone());
+            self.log(hearer, Channel::Chat, line.clone());
         }
     }
 
@@ -482,7 +500,7 @@ impl World {
         self.note_waystones();
         self.npcs_act();
         self.respawn();
-        if self.tick % 100 == 0 {
+        if self.tick.is_multiple_of(100) {
             self.save_all();
         }
     }
@@ -495,7 +513,7 @@ impl World {
         }
     }
 
-    pub fn save_all(&self) {
+    pub fn save_all(&mut self) {
         let ids: Vec<u64> = self.players.keys().copied().collect();
         for id in ids {
             self.save_player(id);
@@ -505,7 +523,7 @@ impl World {
     pub fn snapshot_for(&mut self, id: u64) -> Option<Snapshot> {
         let (x, y, you, messages, xp_gains) = {
             let player = self.players.get_mut(&id)?;
-            let messages: Vec<String> = player.inbox.drain(..).collect();
+            let messages: Vec<Message> = std::mem::take(&mut player.inbox);
             let you = SelfView {
                 id: player.id,
                 name: player.name.clone(),
@@ -518,8 +536,9 @@ impl World {
                 slots: slot_states(&player.slots),
                 journal: shown_journal(&player.journal),
                 dialogue: player.dialogue.clone(),
+                level: player_level(&player.xp),
             };
-            let xp_gains: Vec<XpGain> = player.xp_gains.drain(..).collect();
+            let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
         };
         let mut others: Vec<ActorView> = self
@@ -534,6 +553,7 @@ impl World {
                 y: other.y,
                 hp: other.hp,
                 max_hp: other.max_hp,
+                level: player_level(&other.xp),
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
@@ -553,13 +573,15 @@ impl World {
                 y: npc.y,
                 hp: npc.hp,
                 max_hp: npc.max_hp,
+                level: npc.kind.level(),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);
-        let pending = self.hits.clone();
-        let hits = pending
-            .into_iter()
+        let hits = self
+            .hits
+            .iter()
             .filter(|hit| hit_visible(self, id, x, y, hit))
+            .cloned()
             .collect();
         Some(Snapshot {
             tick: self.tick,
@@ -612,7 +634,7 @@ impl World {
                 }
             }
             Some(_) => {
-                self.log(id, "You can't walk there.");
+                self.log(id, Channel::System, "You can't walk there.");
                 self.clear_intent(id);
             }
             None => self.clear_intent(id),
@@ -621,12 +643,12 @@ impl World {
 
     fn pursue_attack(&mut self, id: u64, pos: (i32, i32), npc_id: u64, cooldown: u32) {
         let Some((kind, alive, npc_pos)) = self.npc_brief(npc_id) else {
-            self.log(id, "Nobody there.");
+            self.log(id, Channel::System, "Nobody there.");
             self.clear_intent(id);
             return;
         };
         if !kind.hostile() {
-            self.log(id, format!("The {} won't fight.", kind.noun()));
+            self.log(id, Channel::System, format!("The {} won't fight.", kind.noun()));
             self.clear_intent(id);
             return;
         }
@@ -637,13 +659,13 @@ impl World {
                 .map(|player| player.quest == QuestStage::KeepAccepted)
                 .unwrap_or(false);
             if !allowed {
-                self.log(id, "The captain is not yours to fight yet.");
+                self.log(id, Channel::System, "The captain is not yours to fight yet.");
                 self.clear_intent(id);
                 return;
             }
         }
         if !alive {
-            self.log(id, format!("The {} is already dead.", kind.noun()));
+            self.log(id, Channel::System, format!("The {} is already dead.", kind.noun()));
             self.clear_intent(id);
             return;
         }
@@ -654,19 +676,19 @@ impl World {
         } else if let Some(step) = map::first_step(pos, npc_pos, MELEE) {
             self.move_player(id, step);
         } else {
-            self.log(id, "You can't reach them.");
+            self.log(id, Channel::System, "You can't reach them.");
             self.clear_intent(id);
         }
     }
 
     fn pursue_talk(&mut self, id: u64, pos: (i32, i32), npc_id: u64) {
         let Some((kind, alive, npc_pos)) = self.npc_brief(npc_id) else {
-            self.log(id, "Nobody there.");
+            self.log(id, Channel::System, "Nobody there.");
             self.clear_intent(id);
             return;
         };
         if !alive {
-            self.log(id, format!("The {} is already dead.", kind.noun()));
+            self.log(id, Channel::System, format!("The {} is already dead.", kind.noun()));
             self.clear_intent(id);
             return;
         }
@@ -675,7 +697,7 @@ impl World {
         } else if let Some(step) = map::first_step(pos, npc_pos, TALK_RANGE) {
             self.move_player(id, step);
         } else {
-            self.log(id, "You can't reach them.");
+            self.log(id, Channel::System, "You can't reach them.");
             self.clear_intent(id);
         }
     }
@@ -684,7 +706,7 @@ impl World {
         if kind.hostile() {
             self.clear_dialogue(id);
             self.clear_intent(id);
-            self.log(id, format!("The {} has nothing to say.", kind.noun()));
+            self.log(id, Channel::System, format!("The {} has nothing to say.", kind.noun()));
             return;
         }
         match kind {
@@ -914,11 +936,14 @@ impl World {
         let pointing = self.side(id, QuestId::Lantern) == SideStage::Accepted
             && self.items(id, ItemKind::Lantern) == 0;
         let text = if pointing {
-            "Bram needs a lantern. Thirty coins. Meat is five."
+            "Bram's after a lantern? I've got one. Have a look, and I'll buy what you're carrying."
         } else {
-            "Meat is five coins. A lantern is thirty."
+            "Hey there! Got some good goods to sell, and I'll buy what you're carrying."
         };
         self.set_dialogue(id, npc_id, "Ned", text, ned_offers());
+        if let Some(dialogue) = self.players.get_mut(&id).and_then(|player| player.dialogue.as_mut()) {
+            dialogue.buys = ned_buys();
+        }
     }
 
     pub fn eat(&mut self, id: u64) {
@@ -937,16 +962,18 @@ impl World {
                 "You have nothing to eat.".to_string()
             }
         };
-        self.log(id, message);
+        self.log(id, Channel::System, message);
     }
 
-    fn give(&mut self, id: u64, item: ItemKind, count: u32) {
+    fn give(&mut self, id: u64, item: ItemKind, count: u32) -> bool {
         let Some(player) = self.players.get_mut(&id) else {
-            return;
+            return false;
         };
-        if !add_stack(&mut player.slots, item, count) {
-            self.log(id, "Your inventory is full.");
+        if add_stack(&mut player.slots, item, count) {
+            return true;
         }
+        self.log(id, Channel::System, "Your inventory is full.");
+        false
     }
 
     pub fn buy(&mut self, id: u64, kind: ItemKind) {
@@ -963,7 +990,6 @@ impl World {
                 } else {
                     take_items(&mut player.slots, ItemKind::Coin, price);
                     add_stack(&mut player.slots, kind, 1);
-                    player.dialogue = None;
                     None
                 }
             } else {
@@ -971,9 +997,39 @@ impl World {
             }
         };
         if let Some(line) = rejection {
-            self.log(id, line);
+            self.log(id, Channel::System, line);
         } else {
-            self.log(id, format!("You buy the {}.", item_name(kind)));
+            self.log(id, Channel::Loot, format!("You buy the {}.", item_name(kind)));
+        }
+    }
+
+    pub fn sell(&mut self, id: u64, kind: ItemKind) {
+        let outcome = {
+            let Some(player) = self.players.get_mut(&id) else {
+                return;
+            };
+            match ned_buy_price(player.dialogue.as_ref(), kind) {
+                None => Err("Ned won't buy that."),
+                Some(_) if count_items(&player.slots, kind) == 0 => Err("You don't have any."),
+                Some(price) => {
+                    take_items(&mut player.slots, kind, 1);
+                    if can_hold(&player.slots, ItemKind::Coin, price) {
+                        add_stack(&mut player.slots, ItemKind::Coin, price);
+                        Ok(price)
+                    } else {
+                        add_stack(&mut player.slots, kind, 1);
+                        Err("Your pack is full.")
+                    }
+                }
+            }
+        };
+        match outcome {
+            Ok(price) => self.log(
+                id,
+                Channel::Loot,
+                format!("You sell the {} for {price} coins.", item_name(kind)),
+            ),
+            Err(line) => self.log(id, Channel::System, line),
         }
     }
 
@@ -992,10 +1048,10 @@ impl World {
             .and_then(|player| player.slots[index].as_ref().map(|stack| stack.kind));
         match kind {
             Some(ItemKind::Meat) => self.eat_at(id, index),
-            Some(ItemKind::Seal) => self.log(id, "The marshal is the one who wants this seal."),
-            Some(ItemKind::Coin) => self.log(id, "Coins are for spending."),
-            Some(ItemKind::Lantern) => self.log(id, "The lantern is already lit."),
-            Some(_) => self.log(id, "Nothing happens."),
+            Some(ItemKind::Seal) => self.log(id, Channel::System, "The marshal is the one who wants this seal."),
+            Some(ItemKind::Coin) => self.log(id, Channel::System, "Coins are for spending."),
+            Some(ItemKind::Lantern) => self.log(id, Channel::System, "The lantern is already lit."),
+            Some(_) => self.log(id, Channel::System, "Nothing happens."),
             None => {}
         }
     }
@@ -1016,7 +1072,7 @@ impl World {
                 format!("You eat the meat. HP is now {}.", player.hp)
             }
         };
-        self.log(id, message);
+        self.log(id, Channel::System, message);
     }
 
     fn hit_npc(&mut self, id: u64, npc_id: u64) {
@@ -1034,10 +1090,11 @@ impl World {
                 player: None,
                 amount: 0,
             });
-            self.log(id, format!("You miss the {}.", kind.noun()));
+            self.log(id, Channel::Combat, format!("You miss the {}.", kind.noun()));
             if let Some(player) = self.players.get_mut(&id) {
                 player.attack_cooldown = ATTACK_SPEED;
             }
+            self.provoke(npc_id, id);
             return;
         }
         let max_hit = (3 + (strength - 1) / 2).max(1);
@@ -1058,14 +1115,16 @@ impl World {
             player: None,
             amount: damage,
         });
-        self.log(id, format!("You hit the {} for {damage}.", kind.noun()));
+        self.log(id, Channel::Combat, format!("You hit the {} for {damage}.", kind.noun()));
         self.grant_xp(id, 0, damage as u32 * 8, Some(npc_id));
         self.grant_xp(id, 1, damage as u32 * 8, Some(npc_id));
         self.grant_xp(id, 3, damage as u32 * 3, Some(npc_id));
         if dead {
-            self.log(id, format!("The {} dies.", kind.noun()));
+            self.log(id, Channel::Combat, format!("The {} dies.", kind.noun()));
             self.report_kill_xp(npc_id, kind);
             self.on_kill(id, kind);
+        } else {
+            self.provoke(npc_id, id);
         }
         if let Some(player) = self.players.get_mut(&id) {
             player.attack_cooldown = ATTACK_SPEED;
@@ -1084,17 +1143,17 @@ impl World {
                     .map(|player| player.quest == QuestStage::Accepted)
                     .unwrap_or(false);
                 if award {
+                    let had_seal = self.items(id, ItemKind::Seal) > 0;
                     if let Some(player) = self.players.get_mut(&id) {
                         player.quest = QuestStage::SealFound;
-                        if !holds(&player.slots, ItemKind::Seal) {
-                            let slots = &mut player.slots;
-                            add_stack(slots, ItemKind::Seal, 1);
-                        }
                     }
-                    self.log(id, "You take the bandit's seal.");
+                    if had_seal || self.give(id, ItemKind::Seal, 1) {
+                        self.log(id, Channel::Loot, "You take the bandit's seal.");
+                    } else {
+                        self.log(id, Channel::System, "You leave the seal. The marshal will take your word.");
+                    }
                 }
-                self.give(id, ItemKind::Meat, 1);
-                self.log(id, "You find a piece of meat.");
+                self.grant_one(id, ItemKind::Meat, "You find a piece of meat.");
                 self.grant_coins(id, 2, 5);
             }
             NpcKind::Captain => {
@@ -1107,7 +1166,7 @@ impl World {
                     if let Some(player) = self.players.get_mut(&id) {
                         player.quest = QuestStage::CaptainDown;
                     }
-                    self.log(id, "The captain falls. Tell the marshal.");
+                    self.log(id, Channel::System, "The captain falls. Tell the marshal.");
                 }
                 self.grant_coins(id, 4, 8);
                 self.grant_one(id, ItemKind::Bone, "You find a bone.");
@@ -1122,8 +1181,7 @@ impl World {
                 self.grant_one(id, ItemKind::Hide, "You find a hide.");
                 self.grant_coins(id, 1, 4);
                 if self.world_chance(50) {
-                    self.give(id, ItemKind::Meat, 1);
-                    self.log(id, "You find a piece of meat.");
+                    self.grant_one(id, ItemKind::Meat, "You find a piece of meat.");
                 }
             }
             NpcKind::Rat => {
@@ -1277,7 +1335,7 @@ impl World {
 
     /// Aggro only after the same player has stood in range for several ticks.
     fn notice_player(&mut self, index: usize, pos: (i32, i32), kind: NpcKind) -> Option<u64> {
-        let Some(id) = self.nearest_player(pos, AGGRO, kind) else {
+        let Some(id) = self.nearest_player(index, pos, AGGRO, kind) else {
             self.npcs[index].watch = None;
             self.npcs[index].watch_ticks = 0;
             return None;
@@ -1317,7 +1375,7 @@ impl World {
                 player: Some(player_id),
                 amount: 0,
             });
-            self.log(player_id, format!("The {} misses you.", kind.noun()));
+            self.log(player_id, Channel::Combat, format!("The {} misses you.", kind.noun()));
             self.npcs[index].attack_cooldown = ATTACK_SPEED;
             return;
         }
@@ -1335,6 +1393,7 @@ impl World {
         });
         self.log(
             player_id,
+            Channel::Combat,
             format!("The {} hits you for {damage}.", kind.noun()),
         );
         self.grant_xp(player_id, 2, damage as u32 * 8, None);
@@ -1354,7 +1413,7 @@ impl World {
             player.path.clear();
             player.dialogue = None;
         }
-        self.log(id, "You wake up in town.");
+        self.log(id, Channel::Combat, "You wake up in town.");
     }
 
     fn respawn(&mut self) {
@@ -1381,14 +1440,20 @@ impl World {
         }
     }
 
-    fn nearest_player(&self, pos: (i32, i32), radius: i32, kind: NpcKind) -> Option<u64> {
+    fn nearest_player(
+        &self,
+        index: usize,
+        pos: (i32, i32),
+        radius: i32,
+        kind: NpcKind,
+    ) -> Option<u64> {
         let mut best: Option<(i32, u64)> = None;
         for player in self.players.values() {
             if kind == NpcKind::Captain && player.quest != QuestStage::KeepAccepted {
                 continue;
             }
             let dist = map::chebyshev(pos, (player.x, player.y));
-            if dist > radius {
+            if dist > radius || self.engaged_elsewhere(index, player.id) {
                 continue;
             }
             if best.map(|(best_dist, best_id)| (dist, player.id) < (best_dist, best_id))
@@ -1398,6 +1463,31 @@ impl World {
             }
         }
         best.map(|(_, id)| id)
+    }
+
+    fn engaged_elsewhere(&self, index: usize, player_id: u64) -> bool {
+        self.npcs
+            .iter()
+            .enumerate()
+            .any(|(other, npc)| other != index && npc.alive && npc.target == Some(player_id))
+    }
+
+    fn provoke(&mut self, npc_id: u64, player_id: u64) {
+        let Some(index) = self.npcs.iter().position(|npc| npc.id == npc_id) else {
+            return;
+        };
+        let busy = self.npcs[index]
+            .target
+            .is_some_and(|target| self.players.contains_key(&target));
+        let npc = &mut self.npcs[index];
+        if busy || !npc.alive {
+            return;
+        }
+        npc.target = Some(player_id);
+        npc.wander = None;
+        npc.wander_wait = 0;
+        npc.watch = None;
+        npc.watch_ticks = 0;
     }
 
     fn npc_brief(&self, id: u64) -> Option<(NpcKind, bool, (i32, i32))> {
@@ -1428,12 +1518,14 @@ impl World {
     }
 
     fn set_dialogue(&mut self, id: u64, npc: u64, name: &str, text: &str, shop: Vec<Offer>) {
+        self.log(id, Channel::Dialogue, format!("{name}: {text}"));
         if let Some(player) = self.players.get_mut(&id) {
             player.dialogue = Some(Dialogue {
                 npc,
                 name: name.to_string(),
                 text: text.to_string(),
                 shop,
+                buys: Vec::new(),
             });
             player.intent = Intent::None;
             player.path.clear();
@@ -1479,22 +1571,27 @@ impl World {
 
     fn grant_coins(&mut self, id: u64, low: u32, high: u32) {
         let amount = low + self.roll_world(high - low + 1);
-        self.give(id, ItemKind::Coin, amount);
-        self.log(id, format!("You find {amount} coins."));
+        if self.give(id, ItemKind::Coin, amount) {
+            self.log(id, Channel::Loot, format!("You find {amount} coins."));
+        }
     }
 
     fn grant_one(&mut self, id: u64, kind: ItemKind, line: &str) {
-        self.give(id, kind, 1);
-        self.log(id, line);
+        if self.give(id, kind, 1) {
+            self.log(id, Channel::Loot, line);
+        }
     }
 
     fn world_chance(&mut self, percent: u32) -> bool {
         self.roll_world(100) < percent
     }
 
-    fn log(&mut self, id: u64, message: impl Into<String>) {
+    fn log(&mut self, id: u64, channel: Channel, text: impl Into<String>) {
         if let Some(player) = self.players.get_mut(&id) {
-            player.inbox.push(message.into());
+            player.inbox.push(Message {
+                channel,
+                text: text.into(),
+            });
         }
     }
 
@@ -1587,7 +1684,7 @@ impl World {
         };
         if after > before {
             let name = crate::proto::SKILL_NAMES[index];
-            self.log(id, format!("Your {name} level is now {after}."));
+            self.log(id, Channel::Combat, format!("Your {name} level is now {after}."));
         }
     }
 
@@ -1610,13 +1707,14 @@ impl World {
             if !parts.is_empty() {
                 self.log(
                     id,
+                    Channel::Combat,
                     format!("The {} granted {}.", kind.noun(), parts.join(", ")),
                 );
             }
         }
     }
 
-    fn save_player(&self, id: u64) {
+    fn save_player(&mut self, id: u64) {
         let Some(player) = self.players.get(&id) else {
             return;
         };
@@ -1641,8 +1739,21 @@ impl World {
                 .collect(),
             skills: player.xp.to_vec(),
         };
-        if let Err(err) = write_save(&self.saves_dir, &player.name, &save) {
-            eprintln!("save {} failed: {err}", player.name);
+        let body = match serde_json::to_string_pretty(&save) {
+            Ok(body) => body,
+            Err(err) => {
+                eprintln!("save {} failed: {err}", player.name);
+                return;
+            }
+        };
+        if self.saved.get(&id) == Some(&body) {
+            return;
+        }
+        match write_save(&self.saves_dir, &player.name, &body) {
+            Ok(()) => {
+                self.saved.insert(id, body);
+            }
+            Err(err) => eprintln!("save {} failed: {err}", player.name),
         }
     }
 }
@@ -1774,6 +1885,35 @@ fn ned_offers() -> Vec<Offer> {
     ]
 }
 
+fn ned_buys() -> Vec<Offer> {
+    [
+        (ItemKind::Hide, 3),
+        (ItemKind::Bone, 1),
+        (ItemKind::Herb, 2),
+        (ItemKind::Meat, 2),
+    ]
+    .into_iter()
+    .map(|(kind, price)| Offer { kind, price })
+    .collect()
+}
+
+fn ned_buy_price(dialogue: Option<&Dialogue>, kind: ItemKind) -> Option<u32> {
+    let dialogue = dialogue?;
+    if dialogue.npc != ID_NED {
+        return None;
+    }
+    dialogue
+        .buys
+        .iter()
+        .find(|offer| offer.kind == kind)
+        .map(|offer| offer.price)
+}
+
+fn player_level(xp: &[u32; 4]) -> u32 {
+    let [attack, strength, defence, hitpoints] = xp.map(level_for_xp);
+    combat_level(attack, strength, defence, hitpoints)
+}
+
 fn ned_price(dialogue: Option<&Dialogue>, kind: ItemKind) -> Option<u32> {
     let dialogue = dialogue?;
     if dialogue.npc != ID_NED {
@@ -1825,13 +1965,6 @@ fn add_stack(slots: &mut [Option<Stack>; SLOTS], kind: ItemKind, mut count: u32)
         return true;
     }
     false
-}
-
-fn holds(slots: &[Option<Stack>; SLOTS], kind: ItemKind) -> bool {
-    slots
-        .iter()
-        .flatten()
-        .any(|stack| stack.kind == kind && stack.count > 0)
 }
 
 fn count_items(slots: &[Option<Stack>; SLOTS], kind: ItemKind) -> u32 {
@@ -2018,18 +2151,12 @@ fn read_save(dir: &Path, name: &str) -> Option<SaveFile> {
     }
 }
 
-fn write_save(dir: &Path, name: &str, save: &SaveFile) -> io::Result<()> {
+fn write_save(dir: &Path, name: &str, body: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let path = dir.join(format!("{name}.json"));
     let tmp = dir.join(format!("{name}.json.tmp"));
-    let body = serde_json::to_string_pretty(save)
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     fs::write(&tmp, body)?;
-    if path.exists() {
-        fs::remove_file(&path)?;
-    }
-    fs::rename(&tmp, &path)?;
-    Ok(())
+    fs::rename(&tmp, &path)
 }
 
 #[cfg(test)]
@@ -2135,7 +2262,7 @@ mod tests {
         world.attack(id, ID_MARSHAL);
         world.step();
         let snap = world.snapshot_for(id).unwrap();
-        assert!(snap.messages.iter().any(|line| line.contains("won't fight")));
+        assert!(snap.messages.iter().any(|line| line.text.contains("won't fight")));
         assert!(world.npcs.iter().find(|npc| npc.id == ID_MARSHAL).unwrap().alive);
     }
 
@@ -2147,7 +2274,7 @@ mod tests {
         world.step();
         assert_eq!(pos(&world, id), SPAWN_TILE);
         let snap = world.snapshot_for(id).unwrap();
-        assert!(snap.messages.iter().any(|line| line.contains("can't walk")));
+        assert!(snap.messages.iter().any(|line| line.text.contains("can't walk")));
     }
 
     #[test]
@@ -2183,11 +2310,11 @@ mod tests {
         assert!(!world.npcs.iter().find(|npc| npc.id == ID_BANDIT).unwrap().alive);
         let first_snap = world.snapshot_for(first).unwrap();
         let second_snap = world.snapshot_for(second).unwrap();
-        assert!(first_snap.messages.iter().any(|line| line.contains("You hit")));
+        assert!(first_snap.messages.iter().any(|line| line.text.contains("You hit")));
         assert!(second_snap
             .messages
             .iter()
-            .any(|line| line.contains("already dead")));
+            .any(|line| line.text.contains("already dead")));
     }
 
     #[test]
@@ -2212,7 +2339,7 @@ mod tests {
         let player = &world.players[&id];
         assert_eq!((player.x, player.y), (6, 8));
         assert_eq!(player.quest, QuestStage::SealFound);
-        assert!(holds(&player.slots, ItemKind::Seal));
+        assert!(count_items(&player.slots, ItemKind::Seal) > 0);
         assert_eq!(player.hp, 9);
     }
 
@@ -2323,6 +2450,128 @@ mod tests {
         assert!(map::chebyshev((wolf.x, wolf.y), home) <= 1);
     }
 
+    fn wolves_on(world: &World, id: u64) -> Vec<u64> {
+        world
+            .npcs
+            .iter()
+            .filter(|npc| npc.kind == NpcKind::Wolf && npc.alive && npc.target == Some(id))
+            .map(|npc| npc.id)
+            .collect()
+    }
+
+    #[test]
+    fn only_one_wolf_hunts_you_at_a_time() {
+        let mut world = world("pack");
+        let id = world.connect("Ada").unwrap().id;
+        for npc in world.npcs.iter_mut().filter(|npc| npc.kind == NpcKind::Wolf) {
+            npc.wander_wait = 60;
+        }
+        {
+            let player = world.players.get_mut(&id).unwrap();
+            player.x = 15;
+            player.y = 14;
+        }
+        for _ in 0..(AGGRO_TICKS + 4) {
+            world.step();
+        }
+        assert_eq!(wolves_on(&world, id), vec![ID_WOLF]);
+
+        {
+            let wolf = world.npcs.iter_mut().find(|npc| npc.id == ID_WOLF).unwrap();
+            wolf.alive = false;
+            wolf.target = None;
+            wolf.respawn_in = 1000;
+        }
+        for _ in 0..(AGGRO_TICKS - 1) {
+            world.step();
+        }
+        assert!(wolves_on(&world, id).is_empty());
+        world.step();
+        assert_eq!(wolves_on(&world, id).len(), 1);
+    }
+
+    #[test]
+    fn a_wolf_you_strike_fights_back_at_once() {
+        let mut world = world("strike");
+        let id = world.connect("Ada").unwrap().id;
+        for npc in world.npcs.iter_mut().filter(|npc| npc.kind == NpcKind::Wolf) {
+            npc.wander_wait = 60;
+        }
+        world.npcs.iter_mut().find(|npc| npc.id == ID_WOLF_SOUTH).unwrap().target = Some(id);
+        {
+            let wolf = world.npcs.iter_mut().find(|npc| npc.id == ID_WOLF).unwrap();
+            wolf.hp = 500;
+            wolf.max_hp = 500;
+        }
+        {
+            let player = world.players.get_mut(&id).unwrap();
+            player.x = 17;
+            player.y = 14;
+        }
+        world.attack(id, ID_WOLF);
+        world.step();
+        let mut hunting = wolves_on(&world, id);
+        hunting.sort_unstable();
+        assert_eq!(hunting, vec![ID_WOLF, ID_WOLF_SOUTH]);
+    }
+
+    #[test]
+    fn a_full_pack_finds_nothing() {
+        let mut world = world("full");
+        let id = world.connect("Ada").unwrap().id;
+        {
+            let player = world.players.get_mut(&id).unwrap();
+            player.slots = std::array::from_fn(|_| {
+                Some(Stack {
+                    kind: ItemKind::Lantern,
+                    count: 1,
+                })
+            });
+        }
+        world.snapshot_for(id);
+        world.on_kill(id, NpcKind::Boar);
+        let snap = world.snapshot_for(id).unwrap();
+        assert!(snap.messages.iter().all(|line| !line.text.contains("You find")));
+        assert!(snap.messages.iter().any(|line| line.text.contains("full")));
+    }
+
+    #[test]
+    fn messages_carry_their_channel() {
+        let mut world = world("channels");
+        let id = world.connect("Ada").unwrap().id;
+        world.players.get_mut(&id).unwrap().x = MARSHAL_TILE.0;
+        world.players.get_mut(&id).unwrap().y = MARSHAL_TILE.1 + 1;
+        world.talk(id, ID_MARSHAL);
+        world.step();
+        world.say(id, "hello".into());
+        world.walk(id, 0, 0);
+        let snap = world.snapshot_for(id).unwrap();
+        let on = |channel: Channel, text: &str| {
+            snap.messages
+                .iter()
+                .any(|line| line.channel == channel && line.text.contains(text))
+        };
+        assert!(on(Channel::Dialogue, "Marshal: The carts stopped"));
+        assert!(on(Channel::Chat, "Ada: hello"));
+        assert!(on(Channel::System, "can't walk"));
+
+        world.players.get_mut(&id).unwrap().x = BANDIT_TILE.0 - 1;
+        world.players.get_mut(&id).unwrap().y = BANDIT_TILE.1;
+        world.npcs.iter_mut().find(|npc| npc.id == ID_BANDIT).unwrap().hp = 3;
+        boost(&mut world, id);
+        world.attack(id, ID_BANDIT);
+        world.step();
+        let snap = world.snapshot_for(id).unwrap();
+        assert!(snap
+            .messages
+            .iter()
+            .any(|line| line.channel == Channel::Combat && line.text.contains("You hit")));
+        assert!(snap
+            .messages
+            .iter()
+            .any(|line| line.channel == Channel::Loot && line.text.contains("You find")));
+    }
+
     fn stand(world: &mut World, id: u64, npc_id: u64) {
         let (x, y) = {
             let npc = world.npcs.iter().find(|npc| npc.id == npc_id).unwrap();
@@ -2361,6 +2610,106 @@ mod tests {
         world.buy(id, ItemKind::Lantern);
         assert_eq!(count(&world, id, ItemKind::Coin), 0);
         assert_eq!(count(&world, id, ItemKind::Lantern), 1);
+    }
+
+    fn open_ned(world: &mut World, id: u64) {
+        stand(world, id, ID_NED);
+        world.talk(id, ID_NED);
+        world.step();
+        assert_eq!(world.players[&id].dialogue.as_ref().map(|d| d.npc), Some(ID_NED));
+    }
+
+    #[test]
+    fn ned_greets_without_reciting_prices() {
+        let mut world = world("ned_greets");
+        let id = world.connect("Ada").unwrap().id;
+        open_ned(&mut world, id);
+        let dialogue = world.players[&id].dialogue.clone().unwrap();
+        assert!(!dialogue.text.chars().any(|ch| ch.is_ascii_digit()));
+        assert!(!dialogue.text.to_lowercase().contains("coin"));
+        assert!(!dialogue.shop.is_empty());
+        assert!(!dialogue.buys.is_empty());
+    }
+
+    #[test]
+    fn buying_keeps_the_shop_open() {
+        let mut world = world("buy_open");
+        let id = world.connect("Ada").unwrap().id;
+        open_ned(&mut world, id);
+        world.buy(id, ItemKind::Meat);
+        assert_eq!(count(&world, id, ItemKind::Meat), 1);
+        assert!(world.players[&id].dialogue.is_some());
+    }
+
+    #[test]
+    fn selling_a_hide_to_ned_pays_coins_and_keeps_the_shop_open() {
+        let mut world = world("sell_hide");
+        let id = world.connect("Ada").unwrap().id;
+        world.give(id, ItemKind::Hide, 2);
+        open_ned(&mut world, id);
+        let before = count(&world, id, ItemKind::Coin);
+        world.sell(id, ItemKind::Hide);
+        assert_eq!(count(&world, id, ItemKind::Hide), 1);
+        assert_eq!(count(&world, id, ItemKind::Coin), before + 3);
+        assert!(world.players[&id].dialogue.is_some());
+        let snap = world.snapshot_for(id).unwrap();
+        assert!(snap
+            .messages
+            .iter()
+            .any(|line| line.channel == Channel::Loot && line.text.contains("sell the hide")));
+    }
+
+    #[test]
+    fn ned_refuses_quest_items_and_coins() {
+        let mut world = world("sell_quest");
+        let id = world.connect("Ada").unwrap().id;
+        world.give(id, ItemKind::Seal, 1);
+        world.give(id, ItemKind::Lantern, 1);
+        world.give(id, ItemKind::Locket, 1);
+        open_ned(&mut world, id);
+        let coins = count(&world, id, ItemKind::Coin);
+        for kind in [ItemKind::Seal, ItemKind::Lantern, ItemKind::Locket, ItemKind::Coin] {
+            world.sell(id, kind);
+        }
+        assert_eq!(count(&world, id, ItemKind::Seal), 1);
+        assert_eq!(count(&world, id, ItemKind::Lantern), 1);
+        assert_eq!(count(&world, id, ItemKind::Locket), 1);
+        assert_eq!(count(&world, id, ItemKind::Coin), coins);
+    }
+
+    #[test]
+    fn selling_only_works_while_talking_to_ned() {
+        let mut world = world("sell_closed");
+        let id = world.connect("Ada").unwrap().id;
+        world.give(id, ItemKind::Bone, 1);
+        let coins = count(&world, id, ItemKind::Coin);
+        world.sell(id, ItemKind::Bone);
+        assert_eq!(count(&world, id, ItemKind::Bone), 1);
+        stand(&mut world, id, ID_HOB);
+        world.talk(id, ID_HOB);
+        world.step();
+        world.sell(id, ItemKind::Bone);
+        assert_eq!(count(&world, id, ItemKind::Bone), 1);
+        assert_eq!(count(&world, id, ItemKind::Coin), coins);
+    }
+
+    #[test]
+    fn snapshots_carry_levels_that_rise_with_the_monster() {
+        let order = [
+            NpcKind::Rat,
+            NpcKind::Wolf,
+            NpcKind::Boar,
+            NpcKind::Bandit,
+            NpcKind::Skeleton,
+            NpcKind::Captain,
+        ];
+        assert!(order.windows(2).all(|pair| pair[0].level() < pair[1].level()));
+        let mut world = world("levels");
+        let id = world.connect("Ada").unwrap().id;
+        let snap = world.snapshot_for(id).unwrap();
+        assert_eq!(snap.you.level, 4);
+        let marshal = snap.npcs.iter().find(|npc| npc.id == ID_MARSHAL).unwrap();
+        assert_eq!(marshal.level, NpcKind::Marshal.level());
     }
 
     #[test]
@@ -2452,5 +2801,21 @@ mod tests {
                 .alive
         );
         assert!(count(&world, id, ItemKind::Locket) >= 1);
+    }
+
+    #[test]
+    fn an_unchanged_player_is_not_written_again() {
+        let mut world = world("dirty");
+        let id = world.connect("Ada").unwrap().id;
+        world.save_all();
+        let path = world.saves_dir.join("Ada.json");
+        fs::write(&path, "sentinel").unwrap();
+        world.save_all();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "sentinel");
+        world.players.get_mut(&id).unwrap().x += 1;
+        world.save_all();
+        let save: SaveFile = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(save.x, SPAWN_TILE.0 + 1);
+        assert!(!world.saves_dir.join("Ada.json.tmp").exists());
     }
 }
