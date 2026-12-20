@@ -1,0 +1,75 @@
+//! The Barrow Road server.
+//!
+//! One thread owns the world and advances it every 600ms. Connections only
+//! enqueue what a player asked to do. Combat, quests, and movement resolve
+//! on that thread, which is what makes the tick authoritative.
+
+#![forbid(unsafe_code)]
+
+mod command;
+mod map;
+mod net;
+pub mod proto;
+mod sim;
+mod world;
+
+use std::io;
+use std::net::SocketAddr;
+
+use tokio::net::TcpListener;
+
+use crate::command::Command;
+
+pub async fn run() -> io::Result<()> {
+    let sim = sim::launch(std::path::PathBuf::from("saves"));
+    let listener = TcpListener::bind("127.0.0.1:7070").await?;
+    print_banner(listener.local_addr()?);
+
+    let commands = sim.sender();
+    tokio::select! {
+        result = accept_loop(listener, commands) => result?,
+        _ = tokio::signal::ctrl_c() => {
+            println!("stopping");
+        }
+    }
+    drop(sim);
+    Ok(())
+}
+
+fn print_banner(addr: SocketAddr) {
+    println!("Barrow Road");
+    println!("listening on {addr}");
+    println!(
+        "tick {}ms — clients send intents, the world thread decides what happens",
+        proto::TICK_MS
+    );
+    println!();
+    println!("  {{\"op\":\"join\",\"name\":\"Ada\"}}");
+    println!("  {{\"op\":\"walk\",\"x\":16,\"y\":14}}");
+    println!("  {{\"op\":\"talk\",\"npc\":{}}}", world::ID_MARSHAL);
+    println!("  {{\"op\":\"attack\",\"npc\":{}}}", world::ID_WOLF);
+    println!("  {{\"op\":\"attack\",\"npc\":{}}}", world::ID_BANDIT);
+    println!("  {{\"op\":\"say\",\"text\":\"hello\"}}");
+    println!();
+    println!(
+        "marshal {}   wolf {}   bandit {}",
+        world::ID_MARSHAL,
+        world::ID_WOLF,
+        world::ID_BANDIT
+    );
+}
+
+async fn accept_loop(
+    listener: TcpListener,
+    commands: std::sync::mpsc::Sender<Command>,
+) -> io::Result<()> {
+    loop {
+        let (socket, _) = listener.accept().await?;
+        let commands = commands.clone();
+        tokio::spawn(async move {
+            if let Err(err) = net::handle_connection(socket, commands).await {
+                eprintln!("connection: {err}");
+            }
+        });
+    }
+}
