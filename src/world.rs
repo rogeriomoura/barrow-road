@@ -14,22 +14,50 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
-    xp_for_level, level_for_xp, ActorView, Hitsplat, ItemKind, QuestStage, SelfView, Skill,
-    SkillState, SlotState, Snapshot, XpGain,
+    level_for_xp, xp_for_level, ActorView, Dialogue, Hitsplat, ItemKind, Offer, QuestId,
+    QuestProgress, QuestStage, SelfView, SideStage, Skill, SkillState, SlotState, Snapshot, XpGain,
 };
 
 pub const ID_MARSHAL: u64 = 1;
 pub const ID_WOLF: u64 = 2;
 pub const ID_BANDIT: u64 = 3;
 pub const ID_CAPTAIN: u64 = 4;
+const ID_WOLF_SOUTH: u64 = 5;
+const ID_WOLF_NORTH: u64 = 6;
+const ID_BANDIT_TWO: u64 = 7;
+const ID_ROWAN: u64 = 8;
+const ID_NELL: u64 = 9;
+const ID_HOB: u64 = 10;
+const ID_BOAR: u64 = 11;
+const ID_BOAR_TWO: u64 = 12;
+const ID_NED: u64 = 13;
+const ID_WILLA: u64 = 14;
+const ID_OSS: u64 = 15;
+const ID_SKELETON: u64 = 16;
+const ID_SKELETON_TWO: u64 = 17;
+const ID_BRAM: u64 = 18;
+const ID_PELLIN: u64 = 19;
+const ID_RAT: u64 = 20;
+const ID_RAT_TWO: u64 = 21;
+const WANDER_RADIUS: i32 = 3;
+const WAYSTONE: (i32, i32) = (58, 24);
+const STARTING_COINS: u32 = 15;
+const SIDE_QUESTS: [QuestId; 5] = [
+    QuestId::Hides,
+    QuestId::Lantern,
+    QuestId::Herbs,
+    QuestId::Locket,
+    QuestId::Waystone,
+];
 
 const PLAYER_HP: i32 = 15;
 const SLOTS: usize = 20;
 const ATTACK_SPEED: u32 = 4;
 const MELEE: i32 = 1;
 const TALK_RANGE: i32 = 2;
-const AGGRO: i32 = 5;
-const LEASH: i32 = 12;
+const AGGRO: i32 = 4;
+const AGGRO_TICKS: u32 = 4;
+const LEASH: i32 = 6;
 const RESPAWN_TICKS: u32 = 20;
 const MEAL: i32 = 7;
 const MAX_PLAYERS: usize = 64;
@@ -46,65 +74,94 @@ enum NpcKind {
     Wolf,
     Bandit,
     Captain,
+    Townsfolk,
+    Miller,
+    Boar,
+    Shop,
+    Apothecary,
+    Hermit,
+    Skeleton,
+    Scout,
+    Priest,
+    Rat,
 }
 
 impl NpcKind {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Marshal => "Marshal",
-            Self::Wolf => "Wolf",
-            Self::Bandit => "Bandit",
-            Self::Captain => "Captain",
-        }
-    }
-
     fn noun(self) -> &'static str {
         match self {
             Self::Marshal => "marshal",
             Self::Wolf => "wolf",
             Self::Bandit => "bandit",
             Self::Captain => "captain",
+            Self::Townsfolk => "townsfolk",
+            Self::Miller => "miller",
+            Self::Boar => "boar",
+            Self::Shop => "shop",
+            Self::Apothecary => "apothecary",
+            Self::Hermit => "hermit",
+            Self::Skeleton => "skeleton",
+            Self::Scout => "scout",
+            Self::Priest => "priest",
+            Self::Rat => "rat",
         }
     }
 
     fn hostile(self) -> bool {
-        matches!(self, Self::Wolf | Self::Bandit | Self::Captain)
+        matches!(
+            self,
+            Self::Wolf | Self::Bandit | Self::Captain | Self::Boar | Self::Skeleton | Self::Rat
+        )
     }
 
     fn damage(self) -> i32 {
         match self {
-            Self::Wolf => 1,
-            Self::Bandit => 2,
+            Self::Wolf | Self::Rat => 1,
+            Self::Bandit | Self::Boar | Self::Skeleton => 2,
             Self::Captain => 3,
-            Self::Marshal => 0,
+            Self::Marshal | Self::Townsfolk | Self::Miller | Self::Shop | Self::Apothecary
+            | Self::Hermit | Self::Scout | Self::Priest => 0,
         }
     }
 
     fn defence(self) -> i32 {
         match self {
-            Self::Wolf => 1,
-            Self::Bandit => 3,
+            Self::Wolf | Self::Rat | Self::Marshal | Self::Townsfolk | Self::Miller | Self::Shop
+            | Self::Apothecary | Self::Hermit | Self::Scout | Self::Priest => 1,
+            Self::Boar => 2,
+            Self::Bandit | Self::Skeleton => 3,
             Self::Captain => 5,
-            Self::Marshal => 1,
         }
     }
 
     fn accuracy(self) -> i32 {
         match self {
-            Self::Wolf => 1,
+            Self::Wolf | Self::Rat | Self::Marshal | Self::Townsfolk | Self::Miller | Self::Shop
+            | Self::Apothecary | Self::Hermit | Self::Scout | Self::Priest => 1,
+            Self::Boar => 2,
+            Self::Skeleton => 3,
             Self::Bandit => 4,
             Self::Captain => 6,
-            Self::Marshal => 1,
         }
     }
 
     fn max_hp(self) -> i32 {
         match self {
             Self::Marshal => 1,
+            Self::Rat => 5,
             Self::Wolf => 8,
+            Self::Townsfolk | Self::Miller | Self::Shop | Self::Apothecary | Self::Hermit
+            | Self::Scout | Self::Priest | Self::Boar => 10,
             Self::Bandit => 12,
+            Self::Skeleton => 14,
             Self::Captain => 20,
         }
+    }
+
+    fn legacy_wander(self) -> bool {
+        matches!(
+            self,
+            Self::Marshal | Self::Wolf | Self::Bandit | Self::Captain | Self::Townsfolk
+        )
     }
 }
 
@@ -124,6 +181,9 @@ struct Player {
     hp: i32,
     max_hp: i32,
     quest: QuestStage,
+    journal: [SideStage; 5],
+    waystone_seen: bool,
+    dialogue: Option<Dialogue>,
     slots: [Option<Stack>; SLOTS],
     xp: [u32; 4],
     fight_xp: HashMap<u64, [u32; 4]>,
@@ -139,6 +199,7 @@ struct Player {
 struct Npc {
     id: u64,
     kind: NpcKind,
+    title: String,
     x: i32,
     y: i32,
     home_x: i32,
@@ -149,6 +210,11 @@ struct Npc {
     respawn_in: u32,
     attack_cooldown: u32,
     target: Option<u64>,
+    wander: Option<(i32, i32)>,
+    wander_wait: u32,
+    watch: Option<u64>,
+    watch_ticks: u32,
+    talked: u8,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -171,6 +237,10 @@ struct SaveFile {
     hp: i32,
     quest: QuestStage,
     #[serde(default)]
+    journal: Vec<QuestProgress>,
+    #[serde(default)]
+    waystone_seen: bool,
+    #[serde(default)]
     inventory: Vec<ItemKind>,
     #[serde(default)]
     slots: Vec<Option<SlotSave>>,
@@ -185,6 +255,7 @@ pub struct World {
     npcs: Vec<Npc>,
     saves_dir: PathBuf,
     rng: u32,
+    world_rng: u32,
     hits: Vec<Hitsplat>,
 }
 
@@ -192,10 +263,27 @@ impl World {
     pub fn new(saves_dir: PathBuf) -> Self {
         let _ = fs::create_dir_all(&saves_dir);
         let npcs = vec![
-            npc(ID_MARSHAL, NpcKind::Marshal, MARSHAL_TILE),
-            npc(ID_WOLF, NpcKind::Wolf, WOLF_TILE),
-            npc(ID_BANDIT, NpcKind::Bandit, BANDIT_TILE),
-            npc(ID_CAPTAIN, NpcKind::Captain, CAPTAIN_TILE),
+            npc(ID_MARSHAL, NpcKind::Marshal, MARSHAL_TILE, "Marshal"),
+            npc(ID_WOLF, NpcKind::Wolf, WOLF_TILE, "Wolf"),
+            npc(ID_BANDIT, NpcKind::Bandit, BANDIT_TILE, "Bandit"),
+            npc(ID_CAPTAIN, NpcKind::Captain, CAPTAIN_TILE, "Captain"),
+            npc(ID_WOLF_SOUTH, NpcKind::Wolf, (14, 16), "Wolf"),
+            npc(ID_WOLF_NORTH, NpcKind::Wolf, (18, 12), "Wolf"),
+            npc(ID_BANDIT_TWO, NpcKind::Bandit, (30, 24), "Bandit"),
+            npc(ID_ROWAN, NpcKind::Townsfolk, (6, 5), "Rowan"),
+            npc(ID_NELL, NpcKind::Townsfolk, (3, 8), "Nell"),
+            npc(ID_HOB, NpcKind::Miller, (18, 44), "Hob"),
+            npc(ID_BOAR, NpcKind::Boar, (22, 46), "Boar"),
+            npc(ID_BOAR_TWO, NpcKind::Boar, (24, 48), "Boar"),
+            npc(ID_NED, NpcKind::Shop, (8, 8), "Ned"),
+            npc(ID_WILLA, NpcKind::Apothecary, (5, 9), "Willa"),
+            npc(ID_OSS, NpcKind::Hermit, (60, 22), "Oss"),
+            npc(ID_SKELETON, NpcKind::Skeleton, (54, 28), "Skeleton"),
+            npc(ID_SKELETON_TWO, NpcKind::Skeleton, (56, 30), "Skeleton"),
+            npc(ID_BRAM, NpcKind::Scout, (30, 6), "Bram"),
+            npc(ID_PELLIN, NpcKind::Priest, (4, 9), "Pellin"),
+            npc(ID_RAT, NpcKind::Rat, (20, 40), "Rat"),
+            npc(ID_RAT_TWO, NpcKind::Rat, (16, 44), "Rat"),
         ];
         Self {
             tick: 0,
@@ -204,6 +292,7 @@ impl World {
             npcs,
             saves_dir,
             rng: 0x5eed_1234,
+            world_rng: 0xA341_316C,
             hits: Vec::new(),
         }
     }
@@ -219,6 +308,8 @@ impl World {
             Command::Say { player, text } => self.say(player, text),
             Command::Eat { player } => self.eat(player),
             Command::Use { player, slot } => self.use_slot(player, slot),
+            Command::Buy { player, kind } => self.buy(player, kind),
+            Command::Close { player } => self.close_talk(player),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -252,6 +343,8 @@ impl World {
         let mut quest = QuestStage::NotStarted;
         let mut slots = empty_slots();
         let mut xp = starting_xp();
+        let mut journal = [SideStage::NotStarted; 5];
+        let mut waystone_seen = false;
         let mut loaded = false;
         if let Some(save) = read_save(&self.saves_dir, name) {
             loaded = true;
@@ -262,6 +355,8 @@ impl World {
             quest = save.quest;
             slots = slots_from_save(&save);
             xp = skills_from_save(&save);
+            journal = journal_from_save(&save);
+            waystone_seen = save.waystone_seen;
             let max_hp = level_for_xp(xp[3]) as i32;
             hp = save.hp.clamp(1, max_hp.max(1));
         }
@@ -277,6 +372,9 @@ impl World {
                 hp,
                 max_hp,
                 quest,
+                journal,
+                waystone_seen,
+                dialogue: None,
                 slots,
                 xp,
                 fight_xp: HashMap::new(),
@@ -289,6 +387,10 @@ impl World {
                 outbound,
             },
         );
+        if !loaded {
+            let player = self.players.get_mut(&id).unwrap();
+            add_stack(&mut player.slots, ItemKind::Coin, STARTING_COINS);
+        }
         self.log(id, "You are in town. Talk to the marshal.");
         if loaded {
             self.log(id, "Your pack is as you left it.");
@@ -309,6 +411,7 @@ impl World {
     }
 
     pub fn walk(&mut self, id: u64, x: i32, y: i32) {
+        self.clear_dialogue(id);
         let Some(pos) = self.players.get(&id).map(|player| (player.x, player.y)) else {
             return;
         };
@@ -324,9 +427,10 @@ impl World {
     }
 
     pub fn attack(&mut self, id: u64, npc_id: u64) {
+        self.clear_dialogue(id);
         if self.players.get(&id).is_none() {
             return;
-        }
+        };
         if self.npcs.iter().all(|npc| npc.id != npc_id) {
             self.log(id, "Nobody there.");
             return;
@@ -375,6 +479,7 @@ impl World {
         self.hits.clear();
         self.tick += 1;
         self.players_act();
+        self.note_waystones();
         self.npcs_act();
         self.respawn();
         if self.tick % 100 == 0 {
@@ -411,6 +516,8 @@ impl World {
                 quest: player.quest,
                 skills: skill_states(&player.xp),
                 slots: slot_states(&player.slots),
+                journal: shown_journal(&player.journal),
+                dialogue: player.dialogue.clone(),
             };
             let xp_gains: Vec<XpGain> = player.xp_gains.drain(..).collect();
             (player.x, player.y, you, messages, xp_gains)
@@ -440,7 +547,7 @@ impl World {
             })
             .map(|npc| ActorView {
                 id: npc.id,
-                name: npc.kind.label().into(),
+                name: npc.title.clone(),
                 kind: npc.kind.noun().into(),
                 x: npc.x,
                 y: npc.y,
@@ -518,8 +625,8 @@ impl World {
             self.clear_intent(id);
             return;
         };
-        if kind == NpcKind::Marshal {
-            self.log(id, "The marshal won't fight.");
+        if !kind.hostile() {
+            self.log(id, format!("The {} won't fight.", kind.noun()));
             self.clear_intent(id);
             return;
         }
@@ -564,7 +671,7 @@ impl World {
             return;
         }
         if map::chebyshev(pos, npc_pos) <= TALK_RANGE {
-            self.resolve_talk(id, kind);
+            self.resolve_talk(id, npc_id, kind);
         } else if let Some(step) = map::first_step(pos, npc_pos, TALK_RANGE) {
             self.move_player(id, step);
         } else {
@@ -573,14 +680,43 @@ impl World {
         }
     }
 
-    fn resolve_talk(&mut self, id: u64, kind: NpcKind) {
-        if kind == NpcKind::Marshal {
-            self.talk_marshal(id);
+    fn resolve_talk(&mut self, id: u64, npc_id: u64, kind: NpcKind) {
+        if kind.hostile() {
+            self.clear_dialogue(id);
+            self.clear_intent(id);
+            self.log(id, format!("The {} has nothing to say.", kind.noun()));
             return;
         }
-        let line = format!("The {} has nothing to say.", kind.noun());
-        self.clear_intent(id);
-        self.log(id, line);
+        match kind {
+            NpcKind::Marshal => self.talk_marshal(id),
+            NpcKind::Townsfolk => self.talk_townsfolk(id, npc_id),
+            NpcKind::Miller => self.talk_hob(id, npc_id),
+            NpcKind::Shop => self.talk_ned(id, npc_id),
+            NpcKind::Apothecary => self.talk_willa(id, npc_id),
+            NpcKind::Hermit => self.talk_oss(id, npc_id),
+            NpcKind::Scout => self.talk_bram(id, npc_id),
+            NpcKind::Priest => self.talk_pellin(id, npc_id),
+            NpcKind::Wolf | NpcKind::Bandit | NpcKind::Captain | NpcKind::Boar | NpcKind::Skeleton
+            | NpcKind::Rat => {}
+        }
+    }
+
+    fn talk_townsfolk(&mut self, id: u64, npc_id: u64) {
+        let Some((title, again)) = self
+            .npcs
+            .iter_mut()
+            .find(|npc| npc.id == npc_id)
+            .map(|npc| {
+                let again = npc.talked > 0;
+                npc.talked = npc.talked.saturating_add(1);
+                (npc.title.clone(), again)
+            })
+        else {
+            self.clear_intent(id);
+            return;
+        };
+        let text = townsfolk_line(&title, again);
+        self.set_dialogue(id, npc_id, &title, text, Vec::new());
     }
 
     fn talk_marshal(&mut self, id: u64) {
@@ -628,13 +764,161 @@ impl World {
         };
         if let Some(player) = self.players.get_mut(&id) {
             player.quest = next;
-            player.intent = Intent::None;
-            player.path.clear();
         }
         if meat > 0 {
             self.give(id, ItemKind::Meat, meat);
         }
-        self.log(id, line);
+        let text = line.strip_prefix("Marshal: ").unwrap_or(line);
+        self.set_dialogue(id, ID_MARSHAL, "Marshal", text, Vec::new());
+    }
+
+    fn talk_hob(&mut self, id: u64, npc_id: u64) {
+        let stage = self.side(id, QuestId::Hides);
+        let hides = self.items(id, ItemKind::Hide);
+        let (next, text, take) = match stage {
+            SideStage::NotStarted => (
+                SideStage::Accepted,
+                "Boars south of town carry hides. Bring me three.",
+                0,
+            ),
+            SideStage::Accepted if hides >= 3 => (
+                SideStage::Done,
+                "Three hides. The mill can use these.",
+                3,
+            ),
+            SideStage::Accepted => (
+                SideStage::Accepted,
+                "I still need three hides from the boars south of town.",
+                0,
+            ),
+            SideStage::Done => (SideStage::Done, "The mill is turning again. Thank you.", 0),
+        };
+        if take > 0 {
+            self.take_kind(id, ItemKind::Hide, take);
+        }
+        self.set_side(id, QuestId::Hides, next);
+        self.set_dialogue(id, npc_id, "Hob", text, Vec::new());
+    }
+
+    fn talk_bram(&mut self, id: u64, npc_id: u64) {
+        let stage = self.side(id, QuestId::Lantern);
+        let lantern = self.items(id, ItemKind::Lantern) > 0;
+        let (next, text, take) = match stage {
+            SideStage::NotStarted => (
+                SideStage::Accepted,
+                "Bring me a lantern from Ned's shop in town.",
+                false,
+            ),
+            SideStage::Accepted if lantern => (
+                SideStage::Done,
+                "That lantern will light the camp. Thank you.",
+                true,
+            ),
+            SideStage::Accepted => (
+                SideStage::Accepted,
+                "Ned's shop in town has the lantern I need.",
+                false,
+            ),
+            SideStage::Done => (SideStage::Done, "The camp stays lit. Safe road.", false),
+        };
+        if take {
+            self.take_kind(id, ItemKind::Lantern, 1);
+        }
+        self.set_side(id, QuestId::Lantern, next);
+        self.set_dialogue(id, npc_id, "Bram", text, Vec::new());
+    }
+
+    fn talk_willa(&mut self, id: u64, npc_id: u64) {
+        let stage = self.side(id, QuestId::Herbs);
+        let herbs = self.items(id, ItemKind::Herb);
+        let (next, text, take) = match stage {
+            SideStage::NotStarted => (
+                SideStage::Accepted,
+                "Rats by the mill carry herbs. Bring me two.",
+                0,
+            ),
+            SideStage::Accepted if herbs >= 2 => {
+                (SideStage::Done, "Two herbs. I can finish the draught.", 2)
+            }
+            SideStage::Accepted => (
+                SideStage::Accepted,
+                "I still need two herbs from the rats.",
+                0,
+            ),
+            SideStage::Done => (SideStage::Done, "The draught is finished. Thank you.", 0),
+        };
+        if take > 0 {
+            self.take_kind(id, ItemKind::Herb, take);
+        }
+        self.set_side(id, QuestId::Herbs, next);
+        self.set_dialogue(id, npc_id, "Willa", text, Vec::new());
+    }
+
+    fn talk_oss(&mut self, id: u64, npc_id: u64) {
+        let stage = self.side(id, QuestId::Locket);
+        let locket = self.items(id, ItemKind::Locket) > 0;
+        let (next, text, take) = match stage {
+            SideStage::NotStarted => (
+                SideStage::Accepted,
+                "Skeletons took my locket. Bring it back from the shrine.",
+                false,
+            ),
+            SideStage::Accepted if locket => {
+                (SideStage::Done, "My locket. You have my thanks.", true)
+            }
+            SideStage::Accepted => (
+                SideStage::Accepted,
+                "The skeletons still have my locket.",
+                false,
+            ),
+            SideStage::Done => (
+                SideStage::Done,
+                "The shrine is quiet with the locket home.",
+                false,
+            ),
+        };
+        if take {
+            self.take_kind(id, ItemKind::Locket, 1);
+        }
+        self.set_side(id, QuestId::Locket, next);
+        self.set_dialogue(id, npc_id, "Oss", text, Vec::new());
+    }
+
+    fn talk_pellin(&mut self, id: u64, npc_id: u64) {
+        let stage = self.side(id, QuestId::Waystone);
+        let seen = self
+            .players
+            .get(&id)
+            .map(|player| player.waystone_seen)
+            .unwrap_or(false);
+        let (next, text) = match stage {
+            SideStage::NotStarted => (
+                SideStage::Accepted,
+                "Stand on the waystone at the shrine, east of the barrow.",
+            ),
+            SideStage::Accepted if seen => (
+                SideStage::Done,
+                "You stood on the waystone. The road is marked.",
+            ),
+            SideStage::Accepted => (
+                SideStage::Accepted,
+                "The waystone is east of the barrow, at the shrine. Stand on it.",
+            ),
+            SideStage::Done => (SideStage::Done, "The waystone will remember you."),
+        };
+        self.set_side(id, QuestId::Waystone, next);
+        self.set_dialogue(id, npc_id, "Pellin", text, Vec::new());
+    }
+
+    fn talk_ned(&mut self, id: u64, npc_id: u64) {
+        let pointing = self.side(id, QuestId::Lantern) == SideStage::Accepted
+            && self.items(id, ItemKind::Lantern) == 0;
+        let text = if pointing {
+            "Bram needs a lantern. Thirty coins. Meat is five."
+        } else {
+            "Meat is five coins. A lantern is thirty."
+        };
+        self.set_dialogue(id, npc_id, "Ned", text, ned_offers());
     }
 
     pub fn eat(&mut self, id: u64) {
@@ -665,6 +949,38 @@ impl World {
         }
     }
 
+    pub fn buy(&mut self, id: u64, kind: ItemKind) {
+        let rejection = {
+            let Some(player) = self.players.get_mut(&id) else {
+                return;
+            };
+            let price = ned_price(player.dialogue.as_ref(), kind);
+            if let Some(price) = price {
+                if count_items(&player.slots, ItemKind::Coin) < price {
+                    Some("You don't have enough coins.")
+                } else if !can_hold(&player.slots, kind, 1) {
+                    Some("Your pack is full.")
+                } else {
+                    take_items(&mut player.slots, ItemKind::Coin, price);
+                    add_stack(&mut player.slots, kind, 1);
+                    player.dialogue = None;
+                    None
+                }
+            } else {
+                Some("Nobody is selling that.")
+            }
+        };
+        if let Some(line) = rejection {
+            self.log(id, line);
+        } else {
+            self.log(id, format!("You buy the {}.", item_name(kind)));
+        }
+    }
+
+    pub fn close_talk(&mut self, id: u64) {
+        self.clear_dialogue(id);
+    }
+
     pub fn use_slot(&mut self, id: u64, slot: u8) {
         let index = slot as usize;
         if index >= SLOTS {
@@ -677,6 +993,9 @@ impl World {
         match kind {
             Some(ItemKind::Meat) => self.eat_at(id, index),
             Some(ItemKind::Seal) => self.log(id, "The marshal is the one who wants this seal."),
+            Some(ItemKind::Coin) => self.log(id, "Coins are for spending."),
+            Some(ItemKind::Lantern) => self.log(id, "The lantern is already lit."),
+            Some(_) => self.log(id, "Nothing happens."),
             None => {}
         }
     }
@@ -704,7 +1023,7 @@ impl World {
         let Some((kind, alive)) = self.npc_brief(npc_id).map(|(kind, alive, _)| (kind, alive)) else {
             return;
         };
-        if !alive || kind == NpcKind::Marshal {
+        if !alive || !kind.hostile() {
             return;
         }
         let attack = self.skill_level(id, 0);
@@ -776,6 +1095,7 @@ impl World {
                 }
                 self.give(id, ItemKind::Meat, 1);
                 self.log(id, "You find a piece of meat.");
+                self.grant_coins(id, 2, 5);
             }
             NpcKind::Captain => {
                 let award = self
@@ -783,15 +1103,52 @@ impl World {
                     .get(&id)
                     .map(|player| player.quest == QuestStage::KeepAccepted)
                     .unwrap_or(false);
-                if !award {
-                    return;
+                if award {
+                    if let Some(player) = self.players.get_mut(&id) {
+                        player.quest = QuestStage::CaptainDown;
+                    }
+                    self.log(id, "The captain falls. Tell the marshal.");
                 }
-                if let Some(player) = self.players.get_mut(&id) {
-                    player.quest = QuestStage::CaptainDown;
-                }
-                self.log(id, "The captain falls. Tell the marshal.");
+                self.grant_coins(id, 4, 8);
+                self.grant_one(id, ItemKind::Bone, "You find a bone.");
             }
-            NpcKind::Marshal | NpcKind::Wolf => {}
+            NpcKind::Wolf => {
+                self.grant_coins(id, 1, 3);
+                if self.world_chance(50) {
+                    self.grant_one(id, ItemKind::Hide, "You find a hide.");
+                }
+            }
+            NpcKind::Boar => {
+                self.grant_one(id, ItemKind::Hide, "You find a hide.");
+                self.grant_coins(id, 1, 4);
+                if self.world_chance(50) {
+                    self.give(id, ItemKind::Meat, 1);
+                    self.log(id, "You find a piece of meat.");
+                }
+            }
+            NpcKind::Rat => {
+                self.grant_coins(id, 1, 2);
+                if self.world_chance(70) {
+                    self.grant_one(id, ItemKind::Herb, "You find a herb.");
+                }
+            }
+            NpcKind::Skeleton => {
+                self.grant_one(id, ItemKind::Bone, "You find a bone.");
+                self.grant_coins(id, 2, 6);
+                let guaranteed = self.side(id, QuestId::Locket) == SideStage::Accepted
+                    && self.items(id, ItemKind::Locket) == 0;
+                if guaranteed || self.world_chance(30) {
+                    self.grant_one(id, ItemKind::Locket, "You find a locket.");
+                }
+            }
+            NpcKind::Marshal
+            | NpcKind::Townsfolk
+            | NpcKind::Miller
+            | NpcKind::Shop
+            | NpcKind::Apothecary
+            | NpcKind::Hermit
+            | NpcKind::Scout
+            | NpcKind::Priest => {}
         }
     }
 
@@ -802,7 +1159,11 @@ impl World {
     }
 
     fn npc_act(&mut self, index: usize) {
-        if !self.npcs[index].alive || !self.npcs[index].kind.hostile() {
+        if !self.npcs[index].alive {
+            return;
+        }
+        if !self.npcs[index].kind.hostile() {
+            self.npc_wander(index);
             return;
         }
         if self.npcs[index].attack_cooldown > 0 {
@@ -819,10 +1180,8 @@ impl World {
                 .players
                 .get(&player_id)
                 .map(|player| {
-                    let player_pos = (player.x, player.y);
-                    map::chebyshev(pos, player_pos) <= LEASH
-                        && map::chebyshev(home, player_pos) <= LEASH
-                        && captain_shown(player.quest, kind)
+                    captain_shown(player.quest, kind)
+                        && map::chebyshev(home, (player.x, player.y)) <= LEASH
                 })
                 .unwrap_or(false);
             if !still {
@@ -831,17 +1190,18 @@ impl World {
         }
         if target.is_none() {
             let kind = self.npcs[index].kind;
-            target = self.nearest_player(pos, AGGRO, kind);
+            target = self.notice_player(index, pos, kind);
+        }
+        if target.is_some() {
+            self.npcs[index].wander = None;
+            self.npcs[index].wander_wait = 0;
+            self.npcs[index].watch = None;
+            self.npcs[index].watch_ticks = 0;
         }
         self.npcs[index].target = target;
 
         let Some(player_id) = target else {
-            if pos != home {
-                if let Some(step) = map::first_step(pos, home, 0) {
-                    self.npcs[index].x = step.0;
-                    self.npcs[index].y = step.1;
-                }
-            }
+            self.npc_wander(index);
             return;
         };
         let Some(player_pos) = self.players.get(&player_id).map(|player| (player.x, player.y))
@@ -857,6 +1217,94 @@ impl World {
             self.npcs[index].x = step.0;
             self.npcs[index].y = step.1;
         }
+    }
+
+    fn npc_wander(&mut self, index: usize) {
+        let kind = self.npcs[index].kind;
+        let pos = (self.npcs[index].x, self.npcs[index].y);
+        let home = (self.npcs[index].home_x, self.npcs[index].home_y);
+        if !in_zone(kind, pos.0, pos.1) {
+            self.npcs[index].wander = None;
+            self.npcs[index].wander_wait = 0;
+            if let Some(step) = map::first_step(pos, home, 0) {
+                if !map::is_wall(step.0, step.1) {
+                    self.npcs[index].x = step.0;
+                    self.npcs[index].y = step.1;
+                }
+            }
+            return;
+        }
+        if map::is_wall(pos.0, pos.1) {
+            if let Some(step) = open_neighbor(kind, pos) {
+                self.npcs[index].x = step.0;
+                self.npcs[index].y = step.1;
+                self.npcs[index].wander = None;
+                self.npcs[index].wander_wait = 0;
+            }
+            return;
+        }
+        if self.npcs[index].wander_wait > 0 {
+            self.npcs[index].wander_wait -= 1;
+            return;
+        }
+        let needs_goal = self.npcs[index]
+            .wander
+            .map(|goal| goal == pos)
+            .unwrap_or(true);
+        if needs_goal {
+            if let Some(goal) = self.pick_wander(kind, home) {
+                self.npcs[index].wander = Some(goal);
+                self.npcs[index].wander_wait = 2 + self.wander_roll(kind, 4);
+            } else {
+                self.npcs[index].wander = None;
+            }
+            return;
+        }
+        let Some(goal) = self.npcs[index].wander else {
+            return;
+        };
+        if let Some(step) = map::first_step(pos, goal, 0) {
+            if map::is_wall(step.0, step.1) {
+                self.npcs[index].wander = None;
+            } else {
+                self.npcs[index].x = step.0;
+                self.npcs[index].y = step.1;
+            }
+        } else {
+            self.npcs[index].wander = None;
+        }
+    }
+
+    /// Aggro only after the same player has stood in range for several ticks.
+    fn notice_player(&mut self, index: usize, pos: (i32, i32), kind: NpcKind) -> Option<u64> {
+        let Some(id) = self.nearest_player(pos, AGGRO, kind) else {
+            self.npcs[index].watch = None;
+            self.npcs[index].watch_ticks = 0;
+            return None;
+        };
+        if self.npcs[index].watch == Some(id) {
+            self.npcs[index].watch_ticks = self.npcs[index].watch_ticks.saturating_add(1);
+        } else {
+            self.npcs[index].watch = Some(id);
+            self.npcs[index].watch_ticks = 1;
+        }
+        if self.npcs[index].watch_ticks >= AGGRO_TICKS {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
+    fn pick_wander(&mut self, kind: NpcKind, home: (i32, i32)) -> Option<(i32, i32)> {
+        let span = (WANDER_RADIUS * 2 + 1) as u32;
+        for _ in 0..16 {
+            let x = home.0 + self.wander_roll(kind, span) as i32 - WANDER_RADIUS;
+            let y = home.1 + self.wander_roll(kind, span) as i32 - WANDER_RADIUS;
+            if in_zone(kind, x, y) && !map::is_wall(x, y) {
+                return Some((x, y));
+            }
+        }
+        None
     }
 
     fn hit_player(&mut self, index: usize, player_id: u64) {
@@ -904,6 +1352,7 @@ impl World {
             player.y = SPAWN_TILE.1;
             player.intent = Intent::None;
             player.path.clear();
+            player.dialogue = None;
         }
         self.log(id, "You wake up in town.");
     }
@@ -923,6 +1372,11 @@ impl World {
                 npc.y = npc.home_y;
                 npc.attack_cooldown = 0;
                 npc.target = None;
+                npc.wander = None;
+                npc.wander_wait = 0;
+                npc.watch = None;
+                npc.watch_ticks = 0;
+                npc.talked = 0;
             }
         }
     }
@@ -957,6 +1411,7 @@ impl World {
         let player = self.players.get_mut(&id).unwrap();
         player.x = step.0;
         player.y = step.1;
+        player.dialogue = None;
     }
 
     fn clear_intent(&mut self, id: u64) {
@@ -964,6 +1419,77 @@ impl World {
             player.intent = Intent::None;
             player.path.clear();
         }
+    }
+
+    fn clear_dialogue(&mut self, id: u64) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.dialogue = None;
+        }
+    }
+
+    fn set_dialogue(&mut self, id: u64, npc: u64, name: &str, text: &str, shop: Vec<Offer>) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.dialogue = Some(Dialogue {
+                npc,
+                name: name.to_string(),
+                text: text.to_string(),
+                shop,
+            });
+            player.intent = Intent::None;
+            player.path.clear();
+        }
+    }
+
+    fn side(&self, id: u64, quest: QuestId) -> SideStage {
+        self.players
+            .get(&id)
+            .map(|player| player.journal[quest_index(quest)])
+            .unwrap_or(SideStage::NotStarted)
+    }
+
+    fn set_side(&mut self, id: u64, quest: QuestId, stage: SideStage) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.journal[quest_index(quest)] = stage;
+        }
+    }
+
+    fn items(&self, id: u64, kind: ItemKind) -> u32 {
+        self.players
+            .get(&id)
+            .map(|player| count_items(&player.slots, kind))
+            .unwrap_or(0)
+    }
+
+    fn take_kind(&mut self, id: u64, kind: ItemKind, count: u32) {
+        if let Some(player) = self.players.get_mut(&id) {
+            take_items(&mut player.slots, kind, count);
+        }
+    }
+
+    fn note_waystones(&mut self) {
+        for player in self.players.values_mut() {
+            if player.x == WAYSTONE.0
+                && player.y == WAYSTONE.1
+                && player.journal[quest_index(QuestId::Waystone)] == SideStage::Accepted
+            {
+                player.waystone_seen = true;
+            }
+        }
+    }
+
+    fn grant_coins(&mut self, id: u64, low: u32, high: u32) {
+        let amount = low + self.roll_world(high - low + 1);
+        self.give(id, ItemKind::Coin, amount);
+        self.log(id, format!("You find {amount} coins."));
+    }
+
+    fn grant_one(&mut self, id: u64, kind: ItemKind, line: &str) {
+        self.give(id, kind, 1);
+        self.log(id, line);
+    }
+
+    fn world_chance(&mut self, percent: u32) -> bool {
+        self.roll_world(100) < percent
     }
 
     fn log(&mut self, id: u64, message: impl Into<String>) {
@@ -1003,11 +1529,28 @@ impl World {
     }
 
     fn roll(&mut self, n: u32) -> u32 {
-        self.rng = self.rng.wrapping_mul(1664525).wrapping_add(1013904223);
+        self.rng = step_rng(self.rng);
         if n == 0 {
             0
         } else {
             self.rng % n
+        }
+    }
+
+    fn roll_world(&mut self, n: u32) -> u32 {
+        self.world_rng = step_rng(self.world_rng);
+        if n == 0 {
+            0
+        } else {
+            self.world_rng % n
+        }
+    }
+
+    fn wander_roll(&mut self, kind: NpcKind, n: u32) -> u32 {
+        if kind.legacy_wander() {
+            self.roll(n)
+        } else {
+            self.roll_world(n)
         }
     }
 
@@ -1083,6 +1626,8 @@ impl World {
             y: player.y,
             hp: player.hp,
             quest: player.quest,
+            journal: saved_journal(&player.journal),
+            waystone_seen: player.waystone_seen,
             inventory: Vec::new(),
             slots: player
                 .slots
@@ -1104,6 +1649,43 @@ impl World {
 
 fn captain_shown(quest: QuestStage, kind: NpcKind) -> bool {
     kind != NpcKind::Captain || quest == QuestStage::KeepAccepted
+}
+
+fn zone(kind: NpcKind) -> (i32, i32, i32, i32) {
+    match kind {
+        NpcKind::Marshal | NpcKind::Townsfolk | NpcKind::Shop | NpcKind::Apothecary
+        | NpcKind::Priest => (2, 2, 9, 12),
+        NpcKind::Wolf => (13, 11, 20, 18),
+        NpcKind::Bandit => (23, 21, 33, 31),
+        NpcKind::Captain | NpcKind::Scout => (29, 4, 35, 12),
+        NpcKind::Miller | NpcKind::Rat => (14, 38, 24, 48),
+        NpcKind::Boar => (18, 42, 28, 52),
+        NpcKind::Hermit => (56, 20, 64, 28),
+        NpcKind::Skeleton => (50, 22, 62, 34),
+    }
+}
+
+fn in_zone(kind: NpcKind, x: i32, y: i32) -> bool {
+    let (x0, y0, x1, y1) = zone(kind);
+    (x0..=x1).contains(&x) && (y0..=y1).contains(&y)
+}
+
+fn open_neighbor(kind: NpcKind, pos: (i32, i32)) -> Option<(i32, i32)> {
+    [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        .into_iter()
+        .map(|(dx, dy)| (pos.0 + dx, pos.1 + dy))
+        .find(|&(x, y)| in_zone(kind, x, y) && !map::is_wall(x, y))
+}
+
+fn townsfolk_line(title: &str, again: bool) -> &'static str {
+    match (title, again) {
+        ("Rowan", false) => "Wolves den east of the square.",
+        ("Rowan", true) => "Don't take the south road alone.",
+        ("Nell", false) => "The well water is cold and clean.",
+        ("Nell", true) => "Come back to the square if you hear howling.",
+        (_, false) => "The square is quiet today.",
+        (_, true) => "Mind yourself if you leave the square.",
+    }
 }
 
 fn empty_slots() -> [Option<Stack>; SLOTS] {
@@ -1134,11 +1716,98 @@ fn hit_visible(world: &World, viewer: u64, x: i32, y: i32, hit: &Hitsplat) -> bo
     false
 }
 
+fn step_rng(state: u32) -> u32 {
+    state.wrapping_mul(1664525).wrapping_add(1013904223)
+}
+
+fn quest_index(id: QuestId) -> usize {
+    match id {
+        QuestId::Hides => 0,
+        QuestId::Lantern => 1,
+        QuestId::Herbs => 2,
+        QuestId::Locket => 3,
+        QuestId::Waystone => 4,
+    }
+}
+
+fn saved_journal(journal: &[SideStage; 5]) -> Vec<QuestProgress> {
+    SIDE_QUESTS
+        .into_iter()
+        .enumerate()
+        .map(|(index, id)| QuestProgress {
+            id,
+            stage: journal[index],
+        })
+        .collect()
+}
+
+fn shown_journal(journal: &[SideStage; 5]) -> Vec<QuestProgress> {
+    SIDE_QUESTS
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| journal[*index] != SideStage::NotStarted)
+        .map(|(index, id)| QuestProgress {
+            id,
+            stage: journal[index],
+        })
+        .collect()
+}
+
+fn journal_from_save(save: &SaveFile) -> [SideStage; 5] {
+    let mut journal = [SideStage::NotStarted; 5];
+    for entry in &save.journal {
+        journal[quest_index(entry.id)] = entry.stage;
+    }
+    journal
+}
+
+fn ned_offers() -> Vec<Offer> {
+    vec![
+        Offer {
+            kind: ItemKind::Meat,
+            price: 5,
+        },
+        Offer {
+            kind: ItemKind::Lantern,
+            price: 30,
+        },
+    ]
+}
+
+fn ned_price(dialogue: Option<&Dialogue>, kind: ItemKind) -> Option<u32> {
+    let dialogue = dialogue?;
+    if dialogue.npc != ID_NED {
+        return None;
+    }
+    dialogue
+        .shop
+        .iter()
+        .find(|offer| offer.kind == kind)
+        .map(|offer| offer.price)
+}
+
+fn item_name(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Seal => "seal",
+        ItemKind::Meat => "meat",
+        ItemKind::Coin => "coin",
+        ItemKind::Hide => "hide",
+        ItemKind::Herb => "herb",
+        ItemKind::Locket => "locket",
+        ItemKind::Lantern => "lantern",
+        ItemKind::Bone => "bone",
+    }
+}
+
+fn stack_limit(kind: ItemKind) -> u32 {
+    match kind {
+        ItemKind::Seal | ItemKind::Locket | ItemKind::Lantern => 1,
+        ItemKind::Meat | ItemKind::Coin | ItemKind::Hide | ItemKind::Herb | ItemKind::Bone => 100,
+    }
+}
+
 fn add_stack(slots: &mut [Option<Stack>; SLOTS], kind: ItemKind, mut count: u32) -> bool {
-    let limit: u32 = match kind {
-        ItemKind::Seal => 1,
-        ItemKind::Meat => 100,
-    };
+    let limit = stack_limit(kind);
     if let Some(stack) = slots.iter_mut().flatten().find(|stack| stack.kind == kind) {
         let room = limit.saturating_sub(stack.count);
         let added = count.min(room);
@@ -1163,6 +1832,49 @@ fn holds(slots: &[Option<Stack>; SLOTS], kind: ItemKind) -> bool {
         .iter()
         .flatten()
         .any(|stack| stack.kind == kind && stack.count > 0)
+}
+
+fn count_items(slots: &[Option<Stack>; SLOTS], kind: ItemKind) -> u32 {
+    slots
+        .iter()
+        .flatten()
+        .filter(|stack| stack.kind == kind)
+        .map(|stack| stack.count)
+        .sum()
+}
+
+fn can_hold(slots: &[Option<Stack>; SLOTS], kind: ItemKind, mut count: u32) -> bool {
+    let limit = stack_limit(kind);
+    if let Some(stack) = slots.iter().flatten().find(|stack| stack.kind == kind) {
+        let room = limit.saturating_sub(stack.count);
+        let added = count.min(room);
+        count -= added;
+    }
+    count == 0 || slots.iter().any(|slot| slot.is_none())
+}
+
+fn take_items(slots: &mut [Option<Stack>; SLOTS], kind: ItemKind, mut count: u32) -> bool {
+    if count_items(slots, kind) < count {
+        return false;
+    }
+    for slot in slots.iter_mut() {
+        let clear = match slot.as_mut() {
+            Some(stack) if stack.kind == kind => {
+                let used = stack.count.min(count);
+                stack.count -= used;
+                count -= used;
+                stack.count == 0
+            }
+            _ => false,
+        };
+        if clear {
+            *slot = None;
+        }
+        if count == 0 {
+            break;
+        }
+    }
+    true
 }
 
 fn meat_slot(slots: &[Option<Stack>; SLOTS]) -> Option<usize> {
@@ -1236,10 +1948,11 @@ fn slot_states(slots: &[Option<Stack>; SLOTS]) -> Vec<SlotState> {
         .collect()
 }
 
-fn npc(id: u64, kind: NpcKind, tile: (i32, i32)) -> Npc {
+fn npc(id: u64, kind: NpcKind, tile: (i32, i32), title: &str) -> Npc {
     Npc {
         id,
         kind,
+        title: title.to_string(),
         x: tile.0,
         y: tile.1,
         home_x: tile.0,
@@ -1250,6 +1963,11 @@ fn npc(id: u64, kind: NpcKind, tile: (i32, i32)) -> Npc {
         respawn_in: 0,
         attack_cooldown: 0,
         target: None,
+        wander: None,
+        wander_wait: 0,
+        watch: None,
+        watch_ticks: 0,
+        talked: 0,
     }
 }
 
@@ -1536,5 +2254,203 @@ mod tests {
             world.step();
         }
         assert_eq!(world.players[&id].quest, QuestStage::CaptainDown);
+    }
+
+    #[test]
+    fn npcs_wander_their_zones_when_nobody_is_near() {
+        let mut world = world("roam");
+        let marshal_home = {
+            let marshal = world.npcs.iter().find(|npc| npc.id == ID_MARSHAL).unwrap();
+            (marshal.x, marshal.y)
+        };
+        let wolves: Vec<(u64, i32, i32)> = world
+            .npcs
+            .iter()
+            .filter(|npc| npc.kind == NpcKind::Wolf)
+            .map(|npc| (npc.id, npc.x, npc.y))
+            .collect();
+        for _ in 0..12 {
+            world.step();
+        }
+        let marshal = world.npcs.iter().find(|npc| npc.id == ID_MARSHAL).unwrap();
+        let marshal_left = (marshal.x, marshal.y) != marshal_home;
+        let wolf_moved = world.npcs.iter().any(|npc| {
+            wolves
+                .iter()
+                .any(|(id, x, y)| npc.id == *id && (npc.x != *x || npc.y != *y))
+        });
+        assert!(marshal_left || wolf_moved);
+        for npc in &world.npcs {
+            assert!(
+                in_zone(npc.kind, npc.x, npc.y),
+                "npc {} at {}, {}",
+                npc.id,
+                npc.x,
+                npc.y
+            );
+            assert!(!map::is_wall(npc.x, npc.y));
+        }
+    }
+
+    #[test]
+    fn a_wolf_waits_to_aggro_and_drops_the_chase_when_you_leave() {
+        let mut world = world("aggro");
+        let id = world.connect("Ada").unwrap().id;
+        let home = {
+            let wolf = world.npcs.iter_mut().find(|npc| npc.id == ID_WOLF).unwrap();
+            wolf.wander_wait = 30;
+            (wolf.home_x, wolf.home_y)
+        };
+        {
+            let player = world.players.get_mut(&id).unwrap();
+            player.x = home.0 + 1;
+            player.y = home.1;
+        }
+        world.step();
+        assert!(world.npcs.iter().find(|npc| npc.id == ID_WOLF).unwrap().target.is_none());
+        for _ in 0..(AGGRO_TICKS - 1) {
+            world.step();
+        }
+        let wolf = world.npcs.iter().find(|npc| npc.id == ID_WOLF).unwrap();
+        assert_eq!(wolf.target, Some(id));
+        assert_eq!((wolf.x, wolf.y), home);
+
+        world.players.get_mut(&id).unwrap().x = SPAWN_TILE.0;
+        world.players.get_mut(&id).unwrap().y = SPAWN_TILE.1;
+        world.step();
+        let wolf = world.npcs.iter().find(|npc| npc.id == ID_WOLF).unwrap();
+        assert!(wolf.target.is_none());
+        assert!(map::chebyshev((wolf.x, wolf.y), home) <= 1);
+    }
+
+    fn stand(world: &mut World, id: u64, npc_id: u64) {
+        let (x, y) = {
+            let npc = world.npcs.iter().find(|npc| npc.id == npc_id).unwrap();
+            (npc.x, npc.y)
+        };
+        let player = world.players.get_mut(&id).unwrap();
+        player.x = x;
+        player.y = y;
+    }
+
+    fn side(world: &World, id: u64, quest: QuestId) -> SideStage {
+        world.players[&id].journal[quest_index(quest)]
+    }
+
+    #[test]
+    fn a_new_player_buys_a_lantern_when_they_have_the_coins() {
+        let mut world = world("shop");
+        let id = world.connect("Ada").unwrap().id;
+        assert_eq!(count(&world, id, ItemKind::Coin), 15);
+        stand(&mut world, id, ID_NED);
+        world.talk(id, ID_NED);
+        world.step();
+        world.buy(id, ItemKind::Lantern);
+        assert_eq!(count(&world, id, ItemKind::Coin), 15);
+        assert_eq!(count(&world, id, ItemKind::Lantern), 0);
+        let coins = world
+            .players
+            .get_mut(&id)
+            .unwrap()
+            .slots
+            .iter_mut()
+            .flatten()
+            .find(|stack| stack.kind == ItemKind::Coin)
+            .unwrap();
+        coins.count = 30;
+        world.buy(id, ItemKind::Lantern);
+        assert_eq!(count(&world, id, ItemKind::Coin), 0);
+        assert_eq!(count(&world, id, ItemKind::Lantern), 1);
+    }
+
+    #[test]
+    fn hob_takes_three_hides() {
+        let mut world = world("hides");
+        let id = world.connect("Ada").unwrap().id;
+        stand(&mut world, id, ID_HOB);
+        world.talk(id, ID_HOB);
+        world.step();
+        assert_eq!(side(&world, id, QuestId::Hides), SideStage::Accepted);
+        assert!(world.players[&id].dialogue.is_some());
+        add_stack(
+            &mut world.players.get_mut(&id).unwrap().slots,
+            ItemKind::Hide,
+            3,
+        );
+        stand(&mut world, id, ID_HOB);
+        world.talk(id, ID_HOB);
+        world.step();
+        assert_eq!(side(&world, id, QuestId::Hides), SideStage::Done);
+        assert_eq!(count(&world, id, ItemKind::Hide), 0);
+    }
+
+    #[test]
+    fn the_waystone_finishes_after_you_stand_on_it() {
+        let mut world = world("waystone");
+        let id = world.connect("Ada").unwrap().id;
+        stand(&mut world, id, ID_PELLIN);
+        world.talk(id, ID_PELLIN);
+        world.step();
+        assert_eq!(side(&world, id, QuestId::Waystone), SideStage::Accepted);
+
+        stand(&mut world, id, ID_PELLIN);
+        world.talk(id, ID_PELLIN);
+        world.step();
+        assert_eq!(side(&world, id, QuestId::Waystone), SideStage::Accepted);
+
+        world.players.get_mut(&id).unwrap().x = WAYSTONE.0;
+        world.players.get_mut(&id).unwrap().y = WAYSTONE.1;
+        world.step();
+
+        stand(&mut world, id, ID_PELLIN);
+        world.talk(id, ID_PELLIN);
+        world.step();
+        assert_eq!(side(&world, id, QuestId::Waystone), SideStage::Done);
+    }
+
+    #[test]
+    fn a_skeleton_drops_the_locket_during_the_quest() {
+        let mut world = world("locket");
+        let id = world.connect("Ada").unwrap().id;
+        stand(&mut world, id, ID_OSS);
+        world.talk(id, ID_OSS);
+        world.step();
+        assert_eq!(side(&world, id, QuestId::Locket), SideStage::Accepted);
+        assert_eq!(count(&world, id, ItemKind::Locket), 0);
+
+        let (x, y) = {
+            let skeleton = world
+                .npcs
+                .iter_mut()
+                .find(|npc| npc.id == ID_SKELETON)
+                .unwrap();
+            skeleton.hp = 1;
+            (skeleton.x, skeleton.y)
+        };
+        world.players.get_mut(&id).unwrap().x = x;
+        world.players.get_mut(&id).unwrap().y = y;
+        boost(&mut world, id);
+        world.attack(id, ID_SKELETON);
+        for _ in 0..12 {
+            if !world
+                .npcs
+                .iter()
+                .find(|npc| npc.id == ID_SKELETON)
+                .unwrap()
+                .alive
+            {
+                break;
+            }
+            world.step();
+        }
+        assert!(
+            !world
+                .npcs
+                .iter()
+                .find(|npc| npc.id == ID_SKELETON)
+                .unwrap()
+                .alive
+        );
+        assert!(count(&world, id, ItemKind::Locket) >= 1);
     }
 }

@@ -19,6 +19,50 @@ pub enum QuestStage {
 pub enum ItemKind {
     Seal,
     Meat,
+    Coin,
+    Hide,
+    Herb,
+    Locket,
+    Lantern,
+    Bone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestId {
+    Hides,
+    Lantern,
+    Herbs,
+    Locket,
+    Waystone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SideStage {
+    NotStarted,
+    Accepted,
+    Done,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestProgress {
+    pub id: QuestId,
+    pub stage: SideStage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    pub kind: ItemKind,
+    pub price: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dialogue {
+    pub npc: u64,
+    pub name: String,
+    pub text: String,
+    pub shop: Vec<Offer>,
 }
 
 pub const SKILL_NAMES: [&str; 4] = ["Attack", "Strength", "Defence", "Hitpoints"];
@@ -91,6 +135,10 @@ pub enum ClientMsg {
     Eat,
     #[serde(rename = "use")]
     Use { slot: u8 },
+    #[serde(rename = "buy")]
+    Buy { kind: ItemKind },
+    #[serde(rename = "close")]
+    Close,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -147,6 +195,10 @@ pub struct SelfView {
     pub quest: QuestStage,
     pub skills: Vec<SkillState>,
     pub slots: Vec<SlotState>,
+    #[serde(default)]
+    pub journal: Vec<QuestProgress>,
+    #[serde(default)]
+    pub dialogue: Option<Dialogue>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -189,6 +241,8 @@ mod tests {
                 quest: QuestStage::Accepted,
                 skills: vec![],
                 slots: vec![],
+                journal: vec![],
+                dialogue: None,
             },
             others: vec![],
             npcs: vec![ActorView {

@@ -167,6 +167,14 @@ async fn apply_line(
             let _ = commands.send(Command::Use { player, slot });
             Ok(())
         }
+        Ok(ClientMsg::Buy { kind }) => {
+            let _ = commands.send(Command::Buy { player, kind });
+            Ok(())
+        }
+        Ok(ClientMsg::Close) => {
+            let _ = commands.send(Command::Close { player });
+            Ok(())
+        }
         Err(_) => {
             write_msg(
                 write,

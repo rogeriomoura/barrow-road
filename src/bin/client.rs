@@ -1,15 +1,17 @@
 //! Window for trying the server.
 //! Tiles are drawn under a high camera, and actors slide between ticks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use barrow_road::anim::{self, Limb};
+use barrow_road::ground;
 use barrow_road::proto::{
-    xp_until_next, ActorView, ClientMsg, ItemKind, QuestStage, SelfView, ServerMsg,
-    Skill, Snapshot, XpGain,
+    xp_until_next, ActorView, ClientMsg, Dialogue, ItemKind, QuestId, QuestProgress, QuestStage,
+    SelfView, ServerMsg, SideStage, Skill, Snapshot, XpGain,
 };
 use font8x8::UnicodeFonts;
 use softbuffer::{Context, Surface};
@@ -35,6 +37,8 @@ const DIM: u32 = 0x9a9388;
 const HP_BACK: u32 = 0x3a2220;
 const HP_FILL: u32 = 0x63c46c;
 const SAY_BG: u32 = 0x221f1c;
+const CHROME: u32 = SAY_BG;
+const CHROME_EDGE: u32 = 0x3e3a36;
 const SKY_TOP: u32 = 0x1b4c7a;
 const SKY_BOTTOM: u32 = 0xf0d3a6;
 const SUN: u32 = 0xfff1c4;
@@ -43,6 +47,7 @@ const SKIN: u32 = 0xd7a67a;
 const BOOT: u32 = 0x4a3424;
 const FUR: u32 = 0x6b5134;
 
+const COMBAT_HOLD: Duration = Duration::from_millis(3500);
 const PANEL: i32 = 280;
 const MARGIN: i32 = 16;
 const SAY_BAND: i32 = 36;
@@ -57,6 +62,8 @@ enum Cmd {
     Say { text: String },
     Eat,
     Use { slot: u8 },
+    Buy { kind: ItemKind },
+    Close,
 }
 
 enum Incoming {
@@ -64,6 +71,7 @@ enum Incoming {
     Lost(String),
 }
 
+#[derive(Clone, Copy)]
 struct Motion {
     from_x: f32,
     from_y: f32,
@@ -120,18 +128,29 @@ struct Sprite {
     tile_x: i32,
     tile_y: i32,
     motion: Motion,
+    facing_x: f32,
+    facing_y: f32,
+    swing_started: Option<Instant>,
+    flinch_started: Option<Instant>,
+    combat_until: Option<Instant>,
 }
 
 struct View {
     status: String,
     width: i32,
     height: i32,
-    walls: Vec<bool>,
+    tiles: Vec<char>,
     view_radius: i32,
     tick_ms: u64,
     server_tick: u64,
     you: Option<SelfView>,
     you_motion: Option<Motion>,
+    you_facing: (f32, f32),
+    you_swing: Option<Instant>,
+    you_flinch: Option<Instant>,
+    you_combat: Option<Instant>,
+    you_focus: Option<u64>,
+    destination: Option<(i32, i32)>,
     others: HashMap<u64, Sprite>,
     npcs: HashMap<u64, Sprite>,
     log: Vec<String>,
@@ -154,12 +173,18 @@ impl View {
             status: format!("Connecting to {addr} as {name}..."),
             width: 0,
             height: 0,
-            walls: Vec::new(),
+            tiles: Vec::new(),
             view_radius: 15,
             tick_ms: barrow_road::proto::TICK_MS,
             server_tick: 0,
             you: None,
             you_motion: None,
+            you_facing: (0.0, -1.0),
+            you_swing: None,
+            you_flinch: None,
+            you_combat: None,
+            you_focus: None,
+            destination: None,
             others: HashMap::new(),
             npcs: HashMap::new(),
             log: Vec::new(),
@@ -190,11 +215,11 @@ impl View {
                 tick_ms,
                 view_radius,
                 ..
-            }) => match parse_walls(width, height, &tiles) {
-                Some(walls) => {
+            }) => match parse_tiles(width, height, &tiles) {
+                Some(tiles) => {
                     self.width = width;
                     self.height = height;
-                    self.walls = walls;
+                    self.tiles = tiles;
                     self.tick_ms = tick_ms;
                     self.view_radius = view_radius;
                     self.status = "Connected".into();
@@ -223,7 +248,54 @@ impl View {
         self.absorb_xp(&snapshot.xp_gains, now, tick);
         sync_sprites(&mut self.others, &snapshot.others, now, tick);
         sync_sprites(&mut self.npcs, &snapshot.npcs, now, tick);
+        self.note_swings(&snapshot, now);
         self.you = Some(snapshot.you);
+    }
+
+    fn note_swings(&mut self, snapshot: &Snapshot, now: Instant) {
+        let you_id = snapshot.you.id;
+        let px = snapshot.you.x;
+        let py = snapshot.you.y;
+        let until = now + COMBAT_HOLD;
+        for hit in &snapshot.hits {
+            if hit.npc.is_some() && hit.player.is_none() {
+                self.you_swing = Some(now);
+                self.you_combat = Some(until);
+                self.you_focus = hit.npc;
+                if let Some(id) = hit.npc {
+                    if let Some(sprite) = self.npcs.get_mut(&id) {
+                        sprite.flinch_started = Some(now);
+                        sprite.combat_until = Some(until);
+                    }
+                }
+            } else if hit.player == Some(you_id) {
+                self.you_flinch = Some(now);
+                self.you_combat = Some(until);
+                for sprite in self.npcs.values_mut() {
+                    let hostile = matches!(sprite.kind.as_str(), "wolf" | "bandit" | "captain");
+                    if hostile && chebyshev(sprite.tile_x, sprite.tile_y, px, py) <= 2 {
+                        sprite.swing_started = Some(now);
+                        sprite.combat_until = Some(until);
+                    }
+                }
+            }
+        }
+    }
+
+    fn settle_destination(&mut self, now: Instant) {
+        let Some(goal) = self.destination else {
+            return;
+        };
+        let Some(motion) = self.you_motion else {
+            return;
+        };
+        if step_delta(&motion, now, self.tick()) != (0.0, 0.0) {
+            return;
+        }
+        let (x, y) = motion.at(now, self.tick());
+        if x.round() as i32 == goal.0 && y.round() as i32 == goal.1 {
+            self.destination = None;
+        }
     }
 
     fn absorb_hits(&mut self, snapshot: &Snapshot, now: Instant, tick: Duration) {
@@ -248,9 +320,9 @@ impl View {
                 continue;
             };
             let (text, color) = if hit.amount <= 0 {
-                ("0".into(), 0xd7ecff)
+                ("0".into(), 0x4aa3ff)
             } else {
-                (hit.amount.to_string(), 0xfff4ee)
+                (hit.amount.to_string(), 0xff3b3b)
             };
             self.popups.push(Popup {
                 text,
@@ -271,7 +343,7 @@ impl View {
         for (slot, gain) in gains.iter().enumerate() {
             self.popups.push(Popup {
                 text: format!("+{} {}", gain.amount, skill_name(gain.skill)),
-                color: 0xc8ff9a,
+                color: xp_color(gain.skill),
                 born: now,
                 x: place.0,
                 y: place.1,
@@ -306,11 +378,18 @@ impl View {
             .map(|player| (player.x as f32, player.y as f32))
     }
 
+    fn tile_at(&self, x: i32, y: i32) -> char {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return '#';
+        }
+        self.tiles[(y * self.width + x) as usize]
+    }
+
     fn wall_at(&self, x: i32, y: i32) -> bool {
         if x < 0 || y < 0 || x >= self.width || y >= self.height {
             return true;
         }
-        self.walls[(y * self.width + x) as usize]
+        ground::blocks(self.tiles[(y * self.width + x) as usize])
     }
 }
 
@@ -343,6 +422,11 @@ impl Sprite {
             tile_x: actor.x,
             tile_y: actor.y,
             motion: Motion::snap(actor.x, actor.y, now),
+            facing_x: 0.0,
+            facing_y: -1.0,
+            swing_started: None,
+            flinch_started: None,
+            combat_until: None,
         }
     }
 }
@@ -410,6 +494,10 @@ enum Material {
     BarrowWall,
     Cliff,
     Wood,
+    Dirt,
+    BrightGrass,
+    Roof,
+    Foliage,
     Flat(u32),
     Cloth(u32),
 }
@@ -419,16 +507,16 @@ struct Shade {
     material: Material,
     light: f32,
     dim: bool,
+    blend: f32,
 }
 
-fn parse_walls(width: i32, height: i32, tiles: &str) -> Option<Vec<bool>> {
+fn parse_tiles(width: i32, height: i32, tiles: &str) -> Option<Vec<char>> {
     if width <= 0 || height <= 0 {
         return None;
     }
-    let cells: Vec<bool> = tiles
+    let cells: Vec<char> = tiles
         .chars()
         .filter(|ch| *ch != '\n' && *ch != '\r')
-        .map(|ch| ch == '#')
         .collect();
     if cells.len() != (width * height) as usize {
         None
@@ -445,6 +533,7 @@ struct App {
     orbiting: bool,
     say: String,
     camera: Camera,
+    epoch: Instant,
     scene: Vec<u32>,
     depth: Vec<f32>,
     cmds: UnboundedSender<Cmd>,
@@ -453,6 +542,14 @@ struct App {
 }
 
 impl App {
+    fn command_actor(&mut self, id: u64, kind: &str) {
+        let cmd = interact(id, kind);
+        if !matches!(cmd, Cmd::Talk { .. }) {
+            self.view.you_focus = Some(id);
+        }
+        self.send(cmd);
+    }
+
     fn send(&mut self, cmd: Cmd) {
         if self.cmds.send(cmd).is_err() {
             self.view.status = "Disconnected.".into();
@@ -479,12 +576,33 @@ impl App {
         let focus = focus_point(&self.view, now);
         let view = scene_viewport(&layout);
         let mouse = scene_mouse(&layout, position);
-        if let Some(slot) = slot_under(layout.panel_x, inventory_top(&self.view), position) {
+        let spoken = self.view.you.as_ref().and_then(|you| {
+            you.dialogue
+                .as_ref()
+                .map(|dialogue| dialogue_chrome(&layout, size.height, dialogue).hit(position))
+        });
+        match spoken {
+            Some(DialogueHit::Close) => {
+                self.send(Cmd::Close);
+                return;
+            }
+            Some(DialogueHit::Buy(kind)) => {
+                self.send(Cmd::Buy { kind });
+                return;
+            }
+            Some(DialogueHit::Frame) => return,
+            Some(DialogueHit::Outside) | None => {}
+        }
+        if let Some(slot) = slot_under(
+            layout.panel_x,
+            bag_top(&self.view, layout.panel_x, size.width),
+            position,
+        ) {
             self.send(Cmd::Use { slot });
             return;
         }
         let tick = self.view.tick();
-        if let Some((id, marshal)) = actor_at(
+        if let Some((id, kind)) = actor_at(
             &self.view.npcs,
             &self.camera,
             focus,
@@ -493,19 +611,21 @@ impl App {
             now,
             tick,
         ) {
-            self.send(interact(id, marshal));
+            self.command_actor(id, &kind);
             return;
         }
         let Some((x, y)) = ground_tile(&self.camera, focus, view, mouse) else {
             return;
         };
-        if let Some((id, marshal)) = npc_on_tile(&self.view.npcs, x, y, now, tick) {
-            self.send(interact(id, marshal));
+        if let Some((id, kind)) = npc_on_tile(&self.view.npcs, x, y, now, tick) {
+            self.command_actor(id, &kind);
             return;
         }
         if self.view.wall_at(x, y) {
             return;
         }
+        self.view.you_focus = None;
+        self.view.destination = Some((x, y));
         self.send(Cmd::Walk { x, y });
     }
 
@@ -536,17 +656,21 @@ impl App {
             self.scene.resize(scene_pixels, SKY_TOP);
             self.depth.resize(scene_pixels, f32::MAX);
         }
+        let now = Instant::now();
+        self.view.settle_destination(now);
+        let time_secs = now.saturating_duration_since(self.epoch).as_secs_f32();
         paint(
             &mut buffer,
             size.width,
             size.height,
             &mut self.scene,
             &mut self.depth,
-            &self.view,
+            &mut self.view,
             &self.camera,
             &self.say,
             self.cursor,
-            Instant::now(),
+            now,
+            time_secs,
         );
         let _ = buffer.present();
     }
@@ -616,7 +740,17 @@ impl ApplicationHandler for App {
                     Key::Named(NamedKey::Backspace) => {
                         self.say.pop();
                     }
-                    Key::Named(NamedKey::Escape) => self.say.clear(),
+                    Key::Named(NamedKey::Escape) => {
+                        if self
+                            .view
+                            .you
+                            .as_ref()
+                            .is_some_and(|you| you.dialogue.is_some())
+                        {
+                            self.send(Cmd::Close);
+                        }
+                        self.say.clear();
+                    }
                     Key::Named(NamedKey::ArrowLeft) => self.camera.yaw -= 0.08,
                     Key::Named(NamedKey::ArrowRight) => self.camera.yaw += 0.08,
                     Key::Named(NamedKey::ArrowUp) => {
@@ -660,11 +794,12 @@ fn paint(
     height: u32,
     scene: &mut [u32],
     depth: &mut [f32],
-    view: &View,
+    view: &mut View,
     camera: &Camera,
     say: &str,
     cursor: Option<PhysicalPosition<f64>>,
     now: Instant,
+    time_secs: f32,
 ) {
     buffer.fill(BG);
     if view.width <= 0 || view.you.is_none() {
@@ -701,6 +836,7 @@ fn paint(
         viewport,
         hover,
         now,
+        time_secs,
     );
     blit_scene(buffer, width, &layout, scene, scene_w, scene_h);
     paint_bars(buffer, width, height, &layout, view, camera, focus, viewport, now);
@@ -708,6 +844,9 @@ fn paint(
         buffer, width, height, &layout, view, camera, focus, viewport, now,
     );
     paint_panel(buffer, width, height, view, &layout);
+    if let Some(dialogue) = view.you.as_ref().and_then(|you| you.dialogue.as_ref()) {
+        paint_dialogue(buffer, width, height, &layout, dialogue);
+    }
     fill_rect(
         buffer,
         width,
@@ -731,6 +870,7 @@ fn paint(
 }
 
 fn paint_panel(buffer: &mut [u32], width: u32, height: u32, view: &View, layout: &Layout) {
+    paint_panel_frame(buffer, width, height, layout);
     let x = layout.panel_x;
     let mut y = MARGIN;
     draw_text(buffer, width, height, x, y, "Barrow Road", INK);
@@ -738,25 +878,46 @@ fn paint_panel(buffer: &mut [u32], width: u32, height: u32, view: &View, layout:
     draw_text(buffer, width, height, x, y, &view.status, DIM);
     y += 20;
     if let Some(you) = &view.you {
-        draw_text(buffer, width, height, x, y, &you.name, YOU);
-        y += 12;
+        let column = panel_column(you, x, width);
+        draw_text(buffer, width, height, x, column.name_y, &you.name, YOU);
         draw_text(
             buffer,
             width,
             height,
             x,
-            y,
+            column.hp_y,
             &format!("HP {}/{}  {}", you.hp, you.max_hp, quest_label(you.quest)),
             INK,
         );
-        y += 16;
-        for skill in &you.skills {
+        for (index, line) in column.quest_lines.iter().enumerate() {
             draw_text(
                 buffer,
                 width,
                 height,
                 x,
-                y,
+                column.quest_y + index as i32 * 11,
+                line,
+                0xe4d2a1,
+            );
+        }
+        for (index, line) in column.journal_lines.iter().enumerate() {
+            draw_text(
+                buffer,
+                width,
+                height,
+                x,
+                column.journal_y + index as i32 * 11,
+                line,
+                INK,
+            );
+        }
+        for (index, skill) in you.skills.iter().enumerate() {
+            draw_text(
+                buffer,
+                width,
+                height,
+                x,
+                column.skill_y + index as i32 * 12,
                 &format!(
                     "{} {}   {} left",
                     skill_name(skill.skill),
@@ -765,13 +926,19 @@ fn paint_panel(buffer: &mut [u32], width: u32, height: u32, view: &View, layout:
                 ),
                 INK,
             );
-            y += 12;
         }
-        y += 6;
-        draw_text(buffer, width, height, x, y, "Bag", DIM);
-        y += 14;
-        draw_inventory(buffer, width, height, x, y, &you.slots);
-        y += INV_ROWS * SLOT_PX + 8;
+        draw_text(
+            buffer,
+            width,
+            height,
+            x,
+            column.coins_y,
+            &format!("Coins {}", column.coins),
+            0xe2b340,
+        );
+        draw_text(buffer, width, height, x, column.bag_label_y, "Bag", DIM);
+        draw_inventory(buffer, width, height, x, column.bag_y, &you.slots);
+        y = column.after_bag;
     } else {
         y += 16 + 12 + 16 + 4 * 12 + 6 + 14 + INV_ROWS * SLOT_PX + 8;
     }
@@ -794,7 +961,9 @@ fn paint_panel(buffer: &mut [u32], width: u32, height: u32, view: &View, layout:
     y += 16;
     draw_text(buffer, width, height, x, y, "Click ground to walk", DIM);
     y += 12;
-    draw_text(buffer, width, height, x, y, "Click a creature to act", DIM);
+    draw_text(buffer, width, height, x, y, "Click a neighbor to talk", DIM);
+    y += 12;
+    draw_text(buffer, width, height, x, y, "Click a monster to fight", DIM);
     y += 12;
     draw_text(buffer, width, height, x, y, "Hold middle mouse to look", DIM);
     y += 12;
@@ -847,7 +1016,7 @@ fn focus_point(view: &View, now: Instant) -> (f32, f32, f32) {
         return (4.5, 7.5, 0.45);
     };
     let (x, y) = motion.at(now, view.tick());
-    (x + 0.5, y + 0.5, 0.45)
+    (x + 0.5, y + 0.5, ground::foot_z(x, y) + 0.45)
 }
 
 fn clear_scene(
@@ -893,12 +1062,13 @@ fn render_world(
     depth: &mut [f32],
     scene_w: i32,
     scene_h: i32,
-    view: &View,
+    view: &mut View,
     camera: &Camera,
     focus: (f32, f32, f32),
     viewport: Viewport,
     hover: Option<(i32, i32)>,
     now: Instant,
+    time_secs: f32,
 ) {
     let tick = view.tick();
     let (px, py) = view.you.as_ref().map(|you| (you.x, you.y)).unwrap_or((0, 0));
@@ -909,62 +1079,47 @@ fn render_world(
     let y1 = (py + reach + 1).min(view.height);
     for y in y0..y1 {
         for x in x0..x1 {
-            let seen = chebyshev(px, py, x, y) <= view.view_radius;
-            if view.wall_at(x, y) {
-                let material = wall_material(x, y, view.width, view.height);
-                draw_box(
-                    scene,
-                    depth,
-                    scene_w,
-                    scene_h,
-                    camera,
-                    focus,
-                    viewport,
-                    x as f32,
-                    y as f32,
-                    0.0,
-                    x as f32 + 1.0,
-                    y as f32 + 1.0,
-                    wall_height(material),
-                    material,
-                    !seen,
-                );
-            } else {
-                draw_ground(
-                    scene,
-                    depth,
-                    scene_w,
-                    scene_h,
-                    camera,
-                    focus,
-                    viewport,
-                    x as f32,
-                    y as f32,
-                    0.0,
-                    ground_material(x, y),
-                    !seen,
+            let dim = chebyshev(px, py, x, y) > view.view_radius;
+            draw_tile(
+                scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, view.tile_at(x, y),
+                dim, time_secs,
+            );
+        }
+    }
+    let standing = view
+        .you_motion
+        .map(|motion| occupied(&motion, now, tick));
+    let destination = view.destination;
+    if let Some(goal) = destination {
+        if let Some(start) = standing {
+            for (tx, ty) in walk_path(view, start, goal) {
+                if (tx, ty) == goal {
+                    continue;
+                }
+                let z = ground::elevation(tx, ty);
+                draw_path_mark(
+                    scene, depth, scene_w, scene_h, camera, focus, viewport, tx as f32, ty as f32, z,
                 );
             }
         }
+        if !view.wall_at(goal.0, goal.1) {
+            let z = ground::elevation(goal.0, goal.1);
+            draw_tile_fill(
+                scene, depth, scene_w, scene_h, camera, focus, viewport,
+                goal.0 as f32, goal.1 as f32, z + 0.03, 0xf0d35a, 0.40,
+            );
+            draw_tile_outline(
+                scene, depth, scene_w, scene_h, camera, focus, viewport,
+                goal.0 as f32, goal.1 as f32, z + 0.05, 0xf5d76e, 0.02, 0.07,
+            );
+        }
     }
-    for (door_x, door_y) in [(10, 7), (22, 26)] {
-        if !view.wall_at(door_x, door_y) {
-            draw_box(
-                scene,
-                depth,
-                scene_w,
-                scene_h,
-                camera,
-                focus,
-                viewport,
-                door_x as f32,
-                door_y as f32 - 0.08,
-                1.42,
-                door_x as f32 + 1.0,
-                door_y as f32 + 1.08,
-                1.72,
-                Material::Wood,
-                false,
+    if let Some((sx, sy)) = standing {
+        if sx >= 0 && sy >= 0 && sx < view.width && sy < view.height {
+            let z = ground::elevation(sx, sy);
+            draw_tile_outline(
+                scene, depth, scene_w, scene_h, camera, focus, viewport,
+                sx as f32, sy as f32, z + 0.07, 0x3ad4e0, 0.05, 0.045,
             );
         }
     }
@@ -975,26 +1130,163 @@ fn render_world(
             );
         }
     }
-    for sprite in view.npcs.values() {
-        draw_creature(
-            scene, depth, scene_w, scene_h, camera, focus, viewport, sprite, now, tick,
+    let stage = view.you.as_ref().map(|you| you.quest);
+    let player_at = view.you_motion.map(|motion| motion.at(now, tick));
+    for sprite in view.npcs.values_mut() {
+        let marked = stage.is_some_and(|stage| {
+            quest_marks(stage).iter().any(|kind| sprite.kind == *kind)
+        });
+        let aim = player_at.and_then(|(px, py)| monster_aim(sprite, px, py, now, tick));
+        draw_npc(
+            scene, depth, scene_w, scene_h, camera, focus, viewport, sprite, now, tick, time_secs,
+            marked, aim,
         );
     }
-    for sprite in view.others.values() {
-        let (x, y) = sprite.motion.at(now, tick);
+    for sprite in view.others.values_mut() {
+        let ((x, y, feet), pose) = pose_sprite(sprite, now, tick, time_secs, None);
         draw_human(
-            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, OTHER, 0x245e58,
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, OTHER, 0x245e58,
+            &pose,
         );
     }
-    if let Some(motion) = &view.you_motion {
-        let (x, y) = motion.at(now, tick);
+    if let Some(motion) = view.you_motion {
+        let mut facing = view.you_facing;
+        let mut swing = view.you_swing;
+        let mut flinch = view.you_flinch;
+        let aim = player_aim(view, now, tick);
+        let ((x, y, feet), pose) = pose_for(
+            &mut facing, &motion, &mut swing, &mut flinch, now, tick, time_secs, aim,
+        );
+        view.you_facing = facing;
+        view.you_swing = swing;
+        view.you_flinch = flinch;
         draw_human(
-            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, YOU, 0x1d3f6e,
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, YOU, 0x1d3f6e,
+            &pose,
         );
     }
 }
 
-fn draw_creature(
+fn player_aim(view: &View, now: Instant, tick: Duration) -> Option<(f32, f32)> {
+    let motion = view.you_motion?;
+    let (px, py) = motion.at(now, tick);
+    let focus = view.you_focus.and_then(|id| view.npcs.get(&id));
+    let sprite = focus.or_else(|| {
+        let fighting = view.you_combat.is_some_and(|until| now < until);
+        if !fighting {
+            return None;
+        }
+        view.npcs
+            .values()
+            .filter(|sprite| {
+                matches!(sprite.kind.as_str(), "wolf" | "bandit" | "captain")
+                    && chebyshev(sprite.tile_x, sprite.tile_y, px as i32, py as i32) <= 3
+            })
+            .min_by_key(|sprite| chebyshev(sprite.tile_x, sprite.tile_y, px as i32, py as i32))
+    })?;
+    let (sx, sy) = sprite.motion.at(now, tick);
+    Some((sx - px, sy - py))
+}
+
+fn monster_aim(sprite: &Sprite, px: f32, py: f32, now: Instant, tick: Duration) -> Option<(f32, f32)> {
+    let hostile = matches!(sprite.kind.as_str(), "wolf" | "bandit" | "captain");
+    if !hostile {
+        return None;
+    }
+    let (sx, sy) = sprite.motion.at(now, tick);
+    let dx = px - sx;
+    let dy = py - sy;
+    let close = dx.abs().max(dy.abs()) <= 2.2;
+    let fighting = sprite.combat_until.is_some_and(|until| now < until);
+    if close || fighting {
+        Some((dx, dy))
+    } else {
+        None
+    }
+}
+
+fn step_delta(motion: &Motion, now: Instant, tick: Duration) -> (f32, f32) {
+    let dx = motion.to_x - motion.from_x;
+    let dy = motion.to_y - motion.from_y;
+    if dx.abs() < 0.05 && dy.abs() < 0.05 {
+        return (0.0, 0.0);
+    }
+    if tick.is_zero() || now.saturating_duration_since(motion.started) >= tick {
+        return (0.0, 0.0);
+    }
+    (dx, dy)
+}
+
+fn swing_phase(started: &mut Option<Instant>, now: Instant) -> f32 {
+    let Some(start) = *started else {
+        return 1.0;
+    };
+    let phase = now.saturating_duration_since(start).as_secs_f32() / 0.40;
+    if phase >= 1.0 {
+        *started = None;
+        1.0
+    } else {
+        phase
+    }
+}
+
+fn pose_for(
+    facing: &mut (f32, f32),
+    motion: &Motion,
+    swing_started: &mut Option<Instant>,
+    flinch_started: &mut Option<Instant>,
+    now: Instant,
+    tick: Duration,
+    time_secs: f32,
+    aim: Option<(f32, f32)>,
+) -> ((f32, f32, f32), anim::Pose) {
+    let (x, y) = motion.at(now, tick);
+    let feet = ground::foot_z(x, y);
+    let swing = swing_phase(swing_started, now);
+    let flinch = swing_phase(flinch_started, now);
+    let (dx, dy) = step_delta(motion, now, tick);
+    let hold = if dx == 0.0 && dy == 0.0 {
+        aim.and_then(unit_step).unwrap_or(*facing)
+    } else {
+        *facing
+    };
+    let pose = anim::Pose::compose(dx, dy, time_secs, swing, hold);
+    *facing = (pose.facing_x, pose.facing_y);
+    let kick = anim::recoil(flinch, pose.facing_x, pose.facing_y);
+    ((x + kick.0, y + kick.1, feet + kick.2), pose)
+}
+
+fn unit_step(step: (f32, f32)) -> Option<(f32, f32)> {
+    let len = (step.0 * step.0 + step.1 * step.1).sqrt();
+    if len < 0.08 {
+        None
+    } else {
+        Some((step.0 / len, step.1 / len))
+    }
+}
+
+fn pose_sprite(
+    sprite: &mut Sprite,
+    now: Instant,
+    tick: Duration,
+    time_secs: f32,
+    aim: Option<(f32, f32)>,
+) -> ((f32, f32, f32), anim::Pose) {
+    let motion = sprite.motion;
+    let mut facing = (sprite.facing_x, sprite.facing_y);
+    let mut swing = sprite.swing_started;
+    let mut flinch = sprite.flinch_started;
+    let placed = pose_for(
+        &mut facing, &motion, &mut swing, &mut flinch, now, tick, time_secs, aim,
+    );
+    sprite.facing_x = facing.0;
+    sprite.facing_y = facing.1;
+    sprite.swing_started = swing;
+    sprite.flinch_started = flinch;
+    placed
+}
+
+fn draw_npc(
     scene: &mut [u32],
     depth: &mut [f32],
     scene_w: i32,
@@ -1002,24 +1294,38 @@ fn draw_creature(
     camera: &Camera,
     focus: (f32, f32, f32),
     viewport: Viewport,
-    sprite: &Sprite,
+    sprite: &mut Sprite,
     now: Instant,
     tick: Duration,
+    time_secs: f32,
+    marked: bool,
+    aim: Option<(f32, f32)>,
 ) {
-    let (x, y) = sprite.motion.at(now, tick);
+    let ((x, y, feet), pose) = pose_sprite(sprite, now, tick, time_secs, aim);
+    if marked {
+        draw_ring(scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet);
+    }
     match sprite.kind.as_str() {
-        "wolf" => draw_wolf(scene, depth, scene_w, scene_h, camera, focus, viewport, x, y),
+        "wolf" => draw_wolf(scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, &pose),
         "bandit" => draw_human(
-            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, 0x3a2a32, 0x1a1218,
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, 0x3a2a32, 0x1a1218,
+            &pose,
         ),
         "marshal" => draw_human(
-            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, 0x8d3a38, 0xe2b340,
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, 0x8d3a38, 0xe2b340,
+            &pose,
         ),
         "captain" => draw_human(
-            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, 0x2c3344, 0xc4a15a,
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, 0x2c3344, 0xc4a15a,
+            &pose,
+        ),
+        "townsfolk" => draw_human(
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, 0x6f8f3e, 0x5a3e28,
+            &pose,
         ),
         _ => draw_human(
-            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, YOU, 0x1d3f6e,
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, YOU, 0x1d3f6e,
+            &pose,
         ),
     }
 }
@@ -1034,21 +1340,45 @@ fn draw_human(
     viewport: Viewport,
     x: f32,
     y: f32,
+    feet: f32,
     tunic: u32,
     trim: u32,
+    pose: &anim::Pose,
 ) {
-    cast_shadow(scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, 0.34);
+    cast_shadow(scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, 0.34, feet);
     let cloth = Material::Cloth(tunic);
     let skin = Material::Cloth(SKIN);
     let boot = Material::Cloth(BOOT);
     let hair = Material::Cloth(trim);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.32, y + 0.40, 0.0, x + 0.44, y + 0.58, 0.20, boot, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.56, y + 0.40, 0.0, x + 0.68, y + 0.58, 0.20, boot, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.26, y + 0.32, 0.18, x + 0.74, y + 0.68, 0.64, cloth, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.14, y + 0.38, 0.30, x + 0.28, y + 0.56, 0.60, cloth, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.72, y + 0.38, 0.30, x + 0.86, y + 0.56, 0.60, cloth, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.36, y + 0.38, 0.60, x + 0.64, y + 0.64, 0.88, skin, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.34, y + 0.36, 0.78, x + 0.66, y + 0.66, 0.98, hair, false);
+    let left_leg = anim::limb_offset(pose, Limb::LeftLeg);
+    let right_leg = anim::limb_offset(pose, Limb::RightLeg);
+    let left_arm = anim::limb_offset(pose, Limb::LeftArm);
+    let right_arm = anim::limb_offset(pose, Limb::RightArm);
+    let body = anim::limb_offset(pose, Limb::Body);
+    let head = anim::limb_offset(pose, Limb::Head);
+    let facing = (pose.facing_x, pose.facing_y);
+    let mut turn = |local, shift, material| {
+        draw_turned(
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, facing, shift,
+            local, material,
+        );
+    };
+    turn((-0.08, -0.18, 0.0, 0.10, -0.06, 0.20), left_leg, boot);
+    turn((-0.08, 0.06, 0.0, 0.10, 0.18, 0.20), right_leg, boot);
+    turn((-0.12, -0.18, 0.18, 0.16, 0.18, 0.64), body, cloth);
+    turn((-0.04, -0.32, 0.30, 0.12, -0.18, 0.60), left_arm, cloth);
+    turn((-0.04, 0.18, 0.30, 0.12, 0.32, 0.60), right_arm, cloth);
+    turn((-0.06, -0.13, 0.60, 0.14, 0.13, 0.88), head, skin);
+    turn((-0.08, -0.15, 0.78, 0.10, 0.15, 0.98), head, hair);
+    turn((0.12, -0.04, 0.68, 0.22, 0.04, 0.76), head, skin);
+    if pose.swing < 1.0 {
+        let weapon = anim::limb_offset(pose, Limb::Weapon);
+        turn(
+            (0.16, 0.18, 0.34, 0.58, 0.26, 0.46),
+            (right_arm.0 + weapon.0, right_arm.1 + weapon.1, right_arm.2 + weapon.2),
+            Material::Cloth(0xd5dde6),
+        );
+    }
 }
 
 fn draw_wolf(
@@ -1061,16 +1391,100 @@ fn draw_wolf(
     viewport: Viewport,
     x: f32,
     y: f32,
+    feet: f32,
+    pose: &anim::Pose,
 ) {
-    cast_shadow(scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, 0.42);
+    cast_shadow(scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, 0.42, feet);
+    let facing = (pose.facing_x, pose.facing_y);
+    let body = anim::limb_offset(pose, Limb::Body);
+    let left = scale3(anim::limb_offset(pose, Limb::LeftLeg), 0.5);
+    let right = scale3(anim::limb_offset(pose, Limb::RightLeg), 0.5);
     let fur = Material::Cloth(FUR);
     let dark = Material::Cloth(0x3e2c1c);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.14, y + 0.30, 0.16, x + 0.74, y + 0.70, 0.48, fur, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.66, y + 0.32, 0.30, x + 0.96, y + 0.68, 0.60, fur, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.88, y + 0.42, 0.32, x + 1.06, y + 0.58, 0.46, dark, false);
-    draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + 0.08, y + 0.46, 0.34, x + 0.22, y + 0.54, 0.48, dark, false);
-    for (lx, ly) in [(0.22, 0.30), (0.22, 0.60), (0.58, 0.30), (0.58, 0.60)] {
-        draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x + lx, y + ly, 0.0, x + lx + 0.12, y + ly + 0.12, 0.20, dark, false);
+    draw_turned(
+        scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, facing, body,
+        (-0.36, -0.20, 0.16, 0.24, 0.20, 0.48), fur,
+    );
+    draw_turned(
+        scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, facing, body,
+        (0.16, -0.18, 0.30, 0.46, 0.18, 0.60), fur,
+    );
+    draw_turned(
+        scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, facing, body,
+        (0.38, -0.08, 0.32, 0.56, 0.08, 0.46), dark,
+    );
+    draw_turned(
+        scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, facing, body,
+        (-0.42, -0.04, 0.34, -0.28, 0.04, 0.48), dark,
+    );
+    let paws = [
+        ((-0.28, -0.20, 0.0, -0.16, -0.08, 0.20), left),
+        ((-0.28, 0.10, 0.0, -0.16, 0.22, 0.20), right),
+        ((0.08, -0.20, 0.0, 0.20, -0.08, 0.20), left),
+        ((0.08, 0.10, 0.0, 0.20, 0.22, 0.20), right),
+    ];
+    for (local, shift) in paws {
+        draw_turned(
+            scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, feet, facing, shift,
+            local, dark,
+        );
+    }
+}
+
+fn scale3(offset: (f32, f32, f32), scale: f32) -> (f32, f32, f32) {
+    (offset.0 * scale, offset.1 * scale, offset.2 * scale)
+}
+
+fn draw_turned(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: f32,
+    y: f32,
+    feet: f32,
+    facing: (f32, f32),
+    shift: (f32, f32, f32),
+    local: (f32, f32, f32, f32, f32, f32),
+    material: Material,
+) {
+    let (fx, fy) = facing;
+    let (rx, ry) = (-fy, fx);
+    let (lx0, ly0, lz0, lx1, ly1, lz1) = local;
+    let map = |lx: f32, ly: f32, lz: f32| {
+        (
+            x + 0.5 + fx * lx + rx * ly + shift.0,
+            y + 0.5 + fy * lx + ry * ly + shift.1,
+            feet + lz + shift.2,
+        )
+    };
+    let p = [
+        map(lx0, ly0, lz0),
+        map(lx1, ly0, lz0),
+        map(lx1, ly1, lz0),
+        map(lx0, ly1, lz0),
+        map(lx0, ly0, lz1),
+        map(lx1, ly0, lz1),
+        map(lx1, ly1, lz1),
+        map(lx0, ly1, lz1),
+    ];
+    let faces: [[usize; 4]; 5] = [
+        [4, 5, 6, 7],
+        [1, 2, 6, 5],
+        [0, 4, 7, 3],
+        [3, 7, 6, 2],
+        [0, 1, 5, 4],
+    ];
+    for face in faces {
+        draw_quad(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            [p[face[0]], p[face[1]], p[face[2]], p[face[3]]],
+            material,
+            false,
+        );
     }
 }
 
@@ -1085,14 +1499,16 @@ fn cast_shadow(
     x: f32,
     y: f32,
     radius: f32,
+    feet: f32,
 ) {
     let x0 = x + 0.5 - radius;
     let y0 = y + 0.5 - radius * 0.7;
     let x1 = x + 0.5 + radius;
     let y1 = y + 0.5 + radius * 0.7;
+    let z = feet + 0.03;
     draw_quad(
         scene, depth, scene_w, scene_h, camera, focus, viewport,
-        [(x0, y0, 0.03), (x1, y0, 0.03), (x1, y1, 0.03), (x0, y1, 0.03)],
+        [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)],
         Material::Flat(0x142016),
         false,
     );
@@ -1110,6 +1526,7 @@ fn draw_marker(
     y: i32,
 ) {
     let gold = Material::Flat(HOVER);
+    let z = ground::elevation(x, y);
     let x = x as f32;
     let y = y as f32;
     let posts = [
@@ -1119,8 +1536,409 @@ fn draw_marker(
         (x + 0.82, y + 0.82, x + 0.96, y + 0.96),
     ];
     for (x0, y0, x1, y1) in posts {
-        draw_box(scene, depth, scene_w, scene_h, camera, focus, viewport, x0, y0, 0.02, x1, y1, 0.28, gold, false);
+        draw_box(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            x0, y0, z + 0.02, x1, y1, z + 0.28, gold, false,
+        );
     }
+}
+
+fn draw_tile(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: i32,
+    y: i32,
+    ch: char,
+    dim: bool,
+    time_secs: f32,
+) {
+    let z = ground::elevation(x, y);
+    let xf = x as f32;
+    let yf = y as f32;
+    match ch {
+        '~' => draw_water(
+            scene, depth, scene_w, scene_h, camera, focus, viewport, xf, yf, z, time_secs,
+        ),
+        '#' => draw_box(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            xf, yf, z, xf + 1.0, yf + 1.0, z + 2.8, Material::Cliff, dim,
+        ),
+        'W' => draw_box(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            xf, yf, z, xf + 1.0, yf + 1.0, z + 1.9, Material::TownWall, dim,
+        ),
+        'B' => draw_box(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            xf, yf, z, xf + 1.0, yf + 1.0, z + 2.3, Material::BarrowWall, dim,
+        ),
+        'H' => draw_house(scene, depth, scene_w, scene_h, camera, focus, viewport, xf, yf, z, dim),
+        '^' => draw_tree(scene, depth, scene_w, scene_h, camera, focus, viewport, xf, yf, z, dim),
+        _ => draw_ground(
+            scene, depth, scene_w, scene_h, camera, focus, viewport, xf, yf, z, tile_material(ch), dim,
+        ),
+    }
+    if ch != '~' {
+        draw_skirts(scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, z, dim);
+    }
+}
+
+fn tile_material(ch: char) -> Material {
+    match ch {
+        'g' => Material::BrightGrass,
+        ',' => Material::Dirt,
+        '=' => Material::Path,
+        '+' => Material::Cobble,
+        'c' => Material::Crypt,
+        _ => Material::Grass,
+    }
+}
+
+fn draw_house(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: f32,
+    y: f32,
+    z: f32,
+    dim: bool,
+) {
+    draw_box(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        x, y, z, x + 1.0, y + 1.0, z + 1.35, Material::Wood, dim,
+    );
+    draw_box(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        x - 0.08, y - 0.08, z + 1.22, x + 1.08, y + 1.08, z + 1.75, Material::Roof, dim,
+    );
+}
+
+fn draw_tree(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: f32,
+    y: f32,
+    z: f32,
+    dim: bool,
+) {
+    draw_ground(
+        scene, depth, scene_w, scene_h, camera, focus, viewport, x, y, z, Material::Grass, dim,
+    );
+    draw_box(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        x + 0.42, y + 0.42, z, x + 0.58, y + 0.58, z + 0.92, Material::Wood, dim,
+    );
+    draw_box(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        x + 0.20, y + 0.20, z + 0.72, x + 0.80, y + 0.80, z + 1.38, Material::Foliage, dim,
+    );
+    draw_box(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        x + 0.30, y + 0.30, z + 1.22, x + 0.70, y + 0.70, z + 1.72, Material::Foliage, dim,
+    );
+}
+
+fn draw_water(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: f32,
+    y: f32,
+    z: f32,
+    time_secs: f32,
+) {
+    let surface = z - 0.15;
+    let color = water_color(time_secs, x, y);
+    draw_quad(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        [(x, y, surface), (x + 1.0, y, surface), (x + 1.0, y + 1.0, surface), (x, y + 1.0, surface)],
+        Material::Flat(color),
+        false,
+    );
+    let tx = x as i32;
+    let ty = y as i32;
+    let bank = Material::Flat(mix_color(color, 0x0c2438, 0.45));
+    let west = ground::elevation(tx - 1, ty).min(surface);
+    let east = ground::elevation(tx + 1, ty).min(surface);
+    let north = ground::elevation(tx, ty - 1).min(surface);
+    let south = ground::elevation(tx, ty + 1).min(surface);
+    let lips = [
+        [(x, y, west), (x, y, z), (x, y + 1.0, z), (x, y + 1.0, west)],
+        [(x + 1.0, y, east), (x + 1.0, y + 1.0, east), (x + 1.0, y + 1.0, z), (x + 1.0, y, z)],
+        [(x, y, north), (x + 1.0, y, north), (x + 1.0, y, z), (x, y, z)],
+        [(x, y + 1.0, south), (x, y + 1.0, z), (x + 1.0, y + 1.0, z), (x + 1.0, y + 1.0, south)],
+    ];
+    for lip in lips {
+        draw_quad(scene, depth, scene_w, scene_h, camera, focus, viewport, lip, bank, false);
+    }
+}
+
+fn water_color(time_secs: f32, x: f32, y: f32) -> u32 {
+    let wave = (time_secs + x + y).sin() * 0.5 + 0.5;
+    let mut color = mix_color(0x143e68, 0x3d8eb8, wave);
+    let glint = (time_secs * 1.6 + x * 1.35 - y * 0.55).sin().max(0.0).powf(3.0);
+    color = mix_color(color, 0xe8f7ff, glint * 0.65);
+    color
+}
+
+fn draw_skirts(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    tx: i32,
+    ty: i32,
+    z: f32,
+    dim: bool,
+) {
+    let x = tx as f32;
+    let y = ty as f32;
+    let east = ground::elevation(tx + 1, ty);
+    if east < z - 0.02 {
+        draw_quad(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            [(x + 1.0, y, east), (x + 1.0, y + 1.0, east), (x + 1.0, y + 1.0, z), (x + 1.0, y, z)],
+            Material::Cliff, dim,
+        );
+    }
+    let west = ground::elevation(tx - 1, ty);
+    if west < z - 0.02 {
+        draw_quad(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            [(x, y, west), (x, y, z), (x, y + 1.0, z), (x, y + 1.0, west)],
+            Material::Cliff, dim,
+        );
+    }
+    let south = ground::elevation(tx, ty + 1);
+    if south < z - 0.02 {
+        draw_quad(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            [(x, y + 1.0, south), (x, y + 1.0, z), (x + 1.0, y + 1.0, z), (x + 1.0, y + 1.0, south)],
+            Material::Cliff, dim,
+        );
+    }
+    let north = ground::elevation(tx, ty - 1);
+    if north < z - 0.02 {
+        draw_quad(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            [(x, y, north), (x + 1.0, y, north), (x + 1.0, y, z), (x, y, z)],
+            Material::Cliff, dim,
+        );
+    }
+}
+
+fn draw_tile_fill(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: f32,
+    y: f32,
+    z: f32,
+    color: u32,
+    blend: f32,
+) {
+    draw_quad_blend(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        [(x + 0.08, y + 0.08, z), (x + 0.92, y + 0.08, z), (x + 0.92, y + 0.92, z), (x + 0.08, y + 0.92, z)],
+        Material::Flat(color),
+        false,
+        blend,
+    );
+}
+
+fn draw_tile_outline(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: f32,
+    y: f32,
+    z: f32,
+    color: u32,
+    inset: f32,
+    thickness: f32,
+) {
+    let x1 = x + 1.0;
+    let y1 = y + 1.0;
+    let mat = Material::Flat(color);
+    let edges = [
+        (x + inset, y + inset, x1 - inset, y + inset + thickness),
+        (x + inset, y1 - inset - thickness, x1 - inset, y1 - inset),
+        (x + inset, y + inset, x + inset + thickness, y1 - inset),
+        (x1 - inset - thickness, y + inset, x1 - inset, y1 - inset),
+    ];
+    for (x0, y0, x2, y2) in edges {
+        draw_quad(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            [(x0, y0, z), (x2, y0, z), (x2, y2, z), (x0, y2, z)],
+            mat,
+            false,
+        );
+    }
+}
+
+fn draw_path_mark(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: f32,
+    y: f32,
+    z: f32,
+) {
+    let cx = x + 0.5;
+    let cy = y + 0.5;
+    let z = z + 0.05;
+    let mat = Material::Flat(0xfff6dc);
+    draw_quad(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        [(cx - 0.22, cy - 0.04, z), (cx + 0.22, cy - 0.04, z), (cx + 0.22, cy + 0.04, z), (cx - 0.22, cy + 0.04, z)],
+        mat, false,
+    );
+    draw_quad(
+        scene, depth, scene_w, scene_h, camera, focus, viewport,
+        [(cx - 0.04, cy - 0.22, z), (cx + 0.04, cy - 0.22, z), (cx + 0.04, cy + 0.22, z), (cx - 0.04, cy + 0.22, z)],
+        mat, false,
+    );
+}
+
+fn draw_ring(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    x: f32,
+    y: f32,
+    feet: f32,
+) {
+    let cx = x + 0.5;
+    let cy = y + 0.5;
+    let z = feet + 0.06;
+    let steps = 10;
+    let inner = 0.46;
+    let outer = 0.64;
+    for i in 0..steps {
+        let a0 = i as f32 / steps as f32 * std::f32::consts::TAU;
+        let a1 = (i + 1) as f32 / steps as f32 * std::f32::consts::TAU;
+        draw_quad_blend(
+            scene, depth, scene_w, scene_h, camera, focus, viewport,
+            [
+                (cx + a0.cos() * inner, cy + a0.sin() * inner, z),
+                (cx + a1.cos() * inner, cy + a1.sin() * inner, z),
+                (cx + a1.cos() * outer, cy + a1.sin() * outer, z),
+                (cx + a0.cos() * outer, cy + a0.sin() * outer, z),
+            ],
+            Material::Flat(0xf0d78a),
+            false,
+            0.5,
+        );
+    }
+}
+
+fn occupied(motion: &Motion, now: Instant, tick: Duration) -> (i32, i32) {
+    let (x, y) = motion.at(now, tick);
+    (x.round() as i32, y.round() as i32)
+}
+
+fn walk_path(view: &View, start: (i32, i32), goal: (i32, i32)) -> Vec<(i32, i32)> {
+    if start == goal || view.width <= 0 || view.height <= 0 || view.wall_at(goal.0, goal.1) {
+        return Vec::new();
+    }
+    if start.0 < 0 || start.1 < 0 || start.0 >= view.width || start.1 >= view.height {
+        return Vec::new();
+    }
+    let w = view.width;
+    let h = view.height;
+    let count = (w * h) as usize;
+    let mut parent = vec![-1i32; count];
+    let index = |x: i32, y: i32| y * w + x;
+    parent[index(start.0, start.1) as usize] = index(start.0, start.1);
+    let mut queue = VecDeque::from([start]);
+    let dirs = [
+        (1, 0), (-1, 0), (0, 1), (0, -1),
+        (1, 1), (1, -1), (-1, 1), (-1, -1),
+    ];
+    let mut found = false;
+    while let Some((x, y)) = queue.pop_front() {
+        if (x, y) == goal {
+            found = true;
+            break;
+        }
+        for (dx, dy) in dirs {
+            let nx = x + dx;
+            let ny = y + dy;
+            if nx < 0 || ny < 0 || nx >= w || ny >= h {
+                continue;
+            }
+            let ni = index(nx, ny) as usize;
+            if parent[ni] != -1 {
+                continue;
+            }
+            if ground::blocks(view.tiles[ni]) {
+                continue;
+            }
+            if dx != 0 && dy != 0 {
+                let sx = index(x + dx, y) as usize;
+                let sy = index(x, y + dy) as usize;
+                if ground::blocks(view.tiles[sx]) || ground::blocks(view.tiles[sy]) {
+                    continue;
+                }
+            }
+            parent[ni] = index(x, y);
+            queue.push_back((nx, ny));
+        }
+    }
+    if !found {
+        return Vec::new();
+    }
+    let mut path = Vec::new();
+    let mut cursor = goal;
+    for _ in 0..count {
+        if cursor == start {
+            break;
+        }
+        path.push(cursor);
+        let prev = parent[index(cursor.0, cursor.1) as usize];
+        if prev < 0 {
+            return Vec::new();
+        }
+        cursor = (prev % w, prev / w);
+    }
+    path.reverse();
+    path
 }
 
 fn draw_ground(
@@ -1188,6 +2006,24 @@ fn draw_quad(
     material: Material,
     dim: bool,
 ) {
+    draw_quad_blend(
+        scene, depth, scene_w, scene_h, camera, focus, viewport, corners, material, dim, 0.0,
+    );
+}
+
+fn draw_quad_blend(
+    scene: &mut [u32],
+    depth: &mut [f32],
+    scene_w: i32,
+    scene_h: i32,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    corners: [(f32, f32, f32); 4],
+    material: Material,
+    dim: bool,
+    blend: f32,
+) {
     let eye = camera.eye(focus);
     if !front_facing(eye, corners[0], corners[1], corners[2]) {
         return;
@@ -1199,6 +2035,7 @@ fn draw_quad(
         material,
         light: face_light(corners[0], corners[1], corners[2]),
         dim,
+        blend,
     };
     draw_tri(scene, depth, scene_w, scene_h, verts[0], verts[1], verts[2], shade);
     draw_tri(scene, depth, scene_w, scene_h, verts[0], verts[2], verts[3], shade);
@@ -1256,8 +2093,13 @@ fn draw_tri(
                 let wx = (w0 * a.wx + w1 * b.wx + w2 * c.wx) / area;
                 let wy = (w0 * a.wy + w1 * b.wy + w2 * c.wy) / area;
                 let wz = (w0 * a.wz + w1 * b.wz + w2 * c.wz) / area;
+                let color = lit_texel(shade, wx, wy, wz, z);
                 depth[index] = z;
-                scene[index] = lit_texel(shade, wx, wy, wz, z);
+                scene[index] = if shade.blend > 0.0 {
+                    mix_color(scene[index], color, shade.blend)
+                } else {
+                    color
+                };
             }
         }
     }
@@ -1302,6 +2144,9 @@ fn paint_bars(
 ) {
     let tick = view.tick();
     for sprite in view.npcs.values().chain(view.others.values()) {
+        if !bar_visible(sprite.hp, sprite.max_hp, sprite.combat_until, now) {
+            continue;
+        }
         let (x, y) = sprite.motion.at(now, tick);
         paint_bar(
             buffer,
@@ -1311,26 +2156,32 @@ fn paint_bars(
             camera,
             focus,
             viewport,
-            (x + 0.5, y + 0.5, 1.15),
+            (x + 0.5, y + 0.5, ground::foot_z(x, y) + 1.15),
             sprite.hp,
             sprite.max_hp,
         );
     }
     if let (Some(you), Some(motion)) = (&view.you, &view.you_motion) {
-        let (x, y) = motion.at(now, tick);
-        paint_bar(
-            buffer,
-            width,
-            height,
-            layout,
-            camera,
-            focus,
-            viewport,
-            (x + 0.5, y + 0.5, 1.15),
-            you.hp,
-            you.max_hp,
-        );
+        if bar_visible(you.hp, you.max_hp, view.you_combat, now) {
+            let (x, y) = motion.at(now, tick);
+            paint_bar(
+                buffer,
+                width,
+                height,
+                layout,
+                camera,
+                focus,
+                viewport,
+                (x + 0.5, y + 0.5, ground::foot_z(x, y) + 1.15),
+                you.hp,
+                you.max_hp,
+            );
+        }
     }
+}
+
+fn bar_visible(hp: i32, max_hp: i32, combat_until: Option<Instant>, now: Instant) -> bool {
+    hp < max_hp || combat_until.is_some_and(|until| now < until)
 }
 
 fn paint_bar(
@@ -1375,20 +2226,20 @@ fn paint_popups(
         if age > 2.2 {
             continue;
         }
-        let height_z = if popup.xp { 1.85 + popup.slot as f32 * 0.22 } else { 1.35 };
+        if popup.xp {
+            paint_xp_gain(buffer, width, height, layout, view, popup, age);
+            continue;
+        }
+        let height_z = ground::foot_z(popup.x, popup.y) + 1.35;
         let Some(screen) = camera.project((popup.x + 0.5, popup.y + 0.5, height_z), focus, viewport) else {
             continue;
         };
-        let (wx, mut wy) = scene_to_window(layout, screen.x, screen.y);
-        wy -= (age * 22.0) as i32;
-        wy -= popup.slot as i32 * 11;
-        let bg = if popup.xp {
-            0x143018
-        } else if popup.text == "0" {
-            0x16324e
-        } else {
-            0x8d2218
-        };
+        let (wx, wy) = scene_to_window(layout, screen.x, screen.y);
+        let wy = wy - (age * 22.0) as i32;
+        let fade = (1.0 - age / 2.2).clamp(0.15, 1.0);
+        let bg = if popup.text == "0" { 0x16324e } else { 0x8d2218 };
+        let bg = scale_color(bg, (fade * 100.0) as u32);
+        let color = scale_color(popup.color, (fade * 100.0) as u32);
         let text_w = popup.text.chars().count() as i32 * 8;
         fill_rect(buffer, width, height, wx - text_w / 2 - 2, wy - 1, text_w + 4, 10, bg);
         draw_text(
@@ -1398,9 +2249,60 @@ fn paint_popups(
             wx - text_w / 2,
             wy,
             &popup.text,
-            popup.color,
+            color,
         );
     }
+}
+
+fn paint_xp_gain(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    layout: &Layout,
+    view: &View,
+    popup: &Popup,
+    age: f32,
+) {
+    let peers: Vec<&Popup> = view
+        .popups
+        .iter()
+        .filter(|peer| peer.xp && peer.born == popup.born)
+        .collect();
+    let index = peers
+        .iter()
+        .position(|peer| std::ptr::eq(*peer, popup))
+        .unwrap_or(0);
+    let widths: Vec<i32> = peers
+        .iter()
+        .map(|peer| peer.text.chars().count() as i32 * 8 + 16)
+        .collect();
+    let gap = 6i32;
+    let total = widths.iter().sum::<i32>() + gap * widths.len().saturating_sub(1) as i32;
+    let scene = scene_viewport(layout);
+    let (cx, top) = scene_to_window(layout, scene.w * 0.5, 20.0);
+    let rise = (age * 12.0) as i32;
+    let fade = (1.0 - age / 2.2).clamp(0.15, 1.0);
+    let bar_w = widths.get(index).copied().unwrap_or(16);
+    let (bar_x, bar_y) = if total <= layout.view_w - 12 {
+        let before = widths.iter().take(index).sum::<i32>() + gap * index as i32;
+        (cx - total / 2 + before, top - rise)
+    } else {
+        (cx - bar_w / 2, top + index as i32 * 16 - rise)
+    };
+    let bg = scale_color(CHROME, (fade * 100.0) as u32);
+    let edge = scale_color(CHROME_EDGE, (fade * 100.0) as u32);
+    fill_rect(buffer, width, height, bar_x, bar_y, bar_w, 12, bg);
+    stroke_rect(buffer, width, height, bar_x, bar_y, bar_w, 12, edge);
+    let text_w = popup.text.chars().count() as i32 * 8;
+    draw_text(
+        buffer,
+        width,
+        height,
+        bar_x + (bar_w - text_w) / 2,
+        bar_y + 2,
+        &popup.text,
+        scale_color(popup.color, (fade * 100.0) as u32),
+    );
 }
 
 fn scene_to_window(layout: &Layout, sx: f32, sy: f32) -> (i32, i32) {
@@ -1411,12 +2313,26 @@ fn scene_to_window(layout: &Layout, sx: f32, sy: f32) -> (i32, i32) {
     )
 }
 
-fn interact(id: u64, marshal: bool) -> Cmd {
-    if marshal {
+fn interact(id: u64, kind: &str) -> Cmd {
+    if peaceful(kind) {
         Cmd::Talk { npc: id }
     } else {
         Cmd::Attack { npc: id }
     }
+}
+
+fn peaceful(kind: &str) -> bool {
+    matches!(
+        kind,
+        "marshal"
+            | "townsfolk"
+            | "miller"
+            | "shop"
+            | "apothecary"
+            | "hermit"
+            | "scout"
+            | "priest"
+    )
 }
 
 fn actor_at(
@@ -1427,8 +2343,8 @@ fn actor_at(
     mouse: (f32, f32),
     now: Instant,
     tick: Duration,
-) -> Option<(u64, bool)> {
-    let mut best: Option<(f32, f32, u64, bool)> = None;
+) -> Option<(u64, String)> {
+    let mut best: Option<(f32, u64, String)> = None;
     for sprite in sprites.values() {
         let (x, y) = sprite.motion.at(now, tick);
         for point in body_points(&sprite.kind, x, y) {
@@ -1443,28 +2359,30 @@ fn actor_at(
                 continue;
             }
             let closer = best
-                .map(|(best_dist, _, _, _)| dist2 < best_dist)
+                .as_ref()
+                .map(|(best_dist, _, _)| dist2 < *best_dist)
                 .unwrap_or(true);
             if closer {
-                best = Some((dist2, screen.z, sprite.id, sprite.kind == "marshal"));
+                best = Some((dist2, sprite.id, sprite.kind.clone()));
             }
         }
     }
-    best.map(|(_, _, id, marshal)| (id, marshal))
+    best.map(|(_, id, kind)| (id, kind))
 }
 
 fn body_points(kind: &str, x: f32, y: f32) -> [(f32, f32, f32); 3] {
+    let z = ground::foot_z(x, y);
     if kind == "wolf" {
         [
-            (x + 0.45, y + 0.5, 0.32),
-            (x + 0.82, y + 0.5, 0.46),
-            (x + 0.5, y + 0.5, 0.12),
+            (x + 0.5, y + 0.5, z + 0.34),
+            (x + 0.5, y + 0.5, z + 0.52),
+            (x + 0.5, y + 0.5, z + 0.14),
         ]
     } else {
         [
-            (x + 0.5, y + 0.5, 0.84),
-            (x + 0.5, y + 0.5, 0.46),
-            (x + 0.5, y + 0.5, 0.12),
+            (x + 0.5, y + 0.5, z + 0.84),
+            (x + 0.5, y + 0.5, z + 0.46),
+            (x + 0.5, y + 0.5, z + 0.12),
         ]
     }
 }
@@ -1479,11 +2397,11 @@ fn npc_on_tile(
     y: i32,
     now: Instant,
     tick: Duration,
-) -> Option<(u64, bool)> {
+) -> Option<(u64, String)> {
     sprites
         .values()
         .find(|sprite| sprite_covers_tile(sprite, x, y, now, tick))
-        .map(|sprite| (sprite.id, sprite.kind == "marshal"))
+        .map(|sprite| (sprite.id, sprite.kind.clone()))
 }
 
 fn sprite_covers_tile(sprite: &Sprite, x: i32, y: i32, now: Instant, tick: Duration) -> bool {
@@ -1504,13 +2422,24 @@ fn ground_tile(
     if dir.2.abs() < 1e-4 {
         return None;
     }
-    let t = -eye.2 / dir.2;
-    if t < 0.0 {
-        return None;
+    let mut plane_z = 0.0;
+    let mut hit = None;
+    for _ in 0..6 {
+        let t = (plane_z - eye.2) / dir.2;
+        if t < 0.0 {
+            return hit;
+        }
+        let x = eye.0 + dir.0 * t;
+        let y = eye.1 + dir.1 * t;
+        let tile = (x.floor() as i32, y.floor() as i32);
+        hit = Some(tile);
+        let height = ground::elevation(tile.0, tile.1);
+        if (height - plane_z).abs() < 0.04 {
+            return hit;
+        }
+        plane_z = height;
     }
-    let x = eye.0 + dir.0 * t;
-    let y = eye.1 + dir.1 * t;
-    Some((x.floor() as i32, y.floor() as i32))
+    hit
 }
 
 impl Camera {
@@ -1609,57 +2538,6 @@ fn mix_color(a: u32, b: u32, t: f32) -> u32 {
     (r << 16) | (g << 8) | bl
 }
 
-fn ground_material(x: i32, y: i32) -> Material {
-    if x > 22 && x < 34 && y > 20 && y < 32 {
-        Material::Crypt
-    } else if x > 0 && x < 10 && y > 1 && y < 13 {
-        Material::Cobble
-    } else if (30..=34).contains(&x) && (6..=10).contains(&y) {
-        Material::Cobble
-    } else if on_path(x, y) {
-        Material::Path
-    } else {
-        Material::Grass
-    }
-}
-
-fn on_path(x: i32, y: i32) -> bool {
-    let px = x as f32 + 0.5;
-    let py = y as f32 + 0.5;
-    dist_to_segment(px, py, 10.0, 7.0, 22.0, 26.0) < 1.65
-        || dist_to_segment(px, py, 22.0, 26.0, 28.0, 26.0) < 1.2
-}
-
-fn dist_to_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
-    let abx = bx - ax;
-    let aby = by - ay;
-    let len2 = abx * abx + aby * aby;
-    if len2 < 0.001 {
-        return (px - ax).hypot(py - ay);
-    }
-    let t = (((px - ax) * abx + (py - ay) * aby) / len2).clamp(0.0, 1.0);
-    (px - (ax + abx * t)).hypot(py - (ay + aby * t))
-}
-
-fn wall_material(x: i32, y: i32, width: i32, height: i32) -> Material {
-    if x == 0 || y == 0 || x == width - 1 || y == height - 1 {
-        Material::Cliff
-    } else if x == 10 {
-        Material::TownWall
-    } else {
-        Material::BarrowWall
-    }
-}
-
-fn wall_height(material: Material) -> f32 {
-    match material {
-        Material::Cliff => 2.7,
-        Material::TownWall => 1.75,
-        Material::BarrowWall => 2.15,
-        _ => 1.2,
-    }
-}
-
 fn face_light(a: (f32, f32, f32), b: (f32, f32, f32), c: (f32, f32, f32)) -> f32 {
     let normal = normalize(cross(sub(b, a), sub(c, a)));
     let sun = normalize((0.42, 0.16, 0.89));
@@ -1694,6 +2572,24 @@ fn sample(material: Material, x: f32, y: f32, z: f32) -> u32 {
             }
         }
         Material::Wood => bricks(x, y, z, 0x7a5230, 0x5c3c22, 8.0),
+        Material::Dirt => {
+            let n = value_noise(x * 5.0, y * 5.0);
+            mix_color(0x5a3d24, 0x8d6840, n)
+        }
+        Material::BrightGrass => mix_color(grass(x, y), 0xc6e98a, 0.45),
+        Material::Roof => {
+            let n = value_noise(x * 4.0, y * 4.0);
+            let course = ((x + y) * 2.5).fract();
+            if course < 0.12 {
+                0x4a301c
+            } else {
+                mix_color(0x6e3d24, 0xa86838, n)
+            }
+        }
+        Material::Foliage => {
+            let n = value_noise(x * 2.8, y * 2.8);
+            mix_color(0x1c5524, 0x4e9a3c, n)
+        }
         Material::Flat(color) => color,
         Material::Cloth(color) => {
             let n = (hash2((x * 10.0) as i32, (y * 10.0) as i32) & 31) as i32 - 16;
@@ -1798,8 +2694,30 @@ fn kind_color(kind: &str) -> u32 {
         "wolf" => WOLF,
         "bandit" => BANDIT,
         "captain" => 0x8aa0c8,
+        "townsfolk" => 0x6f8f3e,
         "player" => OTHER,
         _ => INK,
+    }
+}
+
+fn quest_objective(stage: QuestStage) -> &'static str {
+    match stage {
+        QuestStage::NotStarted | QuestStage::Accepted => {
+            "talk to the marshal / kill the bandit in the barrow"
+        }
+        QuestStage::SealFound => "return to the marshal",
+        QuestStage::TurnedIn | QuestStage::KeepAccepted => "kill the captain northeast",
+        QuestStage::CaptainDown => "tell the marshal",
+        QuestStage::Done => "rest",
+    }
+}
+
+fn quest_marks(stage: QuestStage) -> &'static [&'static str] {
+    match stage {
+        QuestStage::NotStarted | QuestStage::Accepted => &["marshal", "bandit"],
+        QuestStage::SealFound | QuestStage::CaptainDown => &["marshal"],
+        QuestStage::TurnedIn | QuestStage::KeepAccepted => &["captain"],
+        QuestStage::Done => &[],
     }
 }
 
@@ -1815,6 +2733,15 @@ fn quest_label(stage: QuestStage) -> &'static str {
     }
 }
 
+fn xp_color(skill: Skill) -> u32 {
+    match skill {
+        Skill::Attack => 0xe04b4b,
+        Skill::Strength => 0x49b86a,
+        Skill::Defence => 0x5aa0e0,
+        Skill::Hitpoints => 0xd4c15a,
+    }
+}
+
 fn skill_name(skill: Skill) -> &'static str {
     match skill {
         Skill::Attack => "Attack",
@@ -1824,14 +2751,353 @@ fn skill_name(skill: Skill) -> &'static str {
     }
 }
 
-fn inventory_top(view: &View) -> i32 {
-    let skills = view
-        .you
-        .as_ref()
-        .map(|you| you.skills.len() as i32)
-        .unwrap_or(4);
-    // Title, status, name, health, one line per skill, then the "Bag" label.
-    MARGIN + 16 + 20 + 12 + 16 + skills * 12 + 6 + 14
+struct PanelColumn {
+    name_y: i32,
+    hp_y: i32,
+    quest_y: i32,
+    quest_lines: Vec<String>,
+    journal_y: i32,
+    journal_lines: Vec<String>,
+    skill_y: i32,
+    coins_y: i32,
+    coins: u32,
+    bag_label_y: i32,
+    bag_y: i32,
+    after_bag: i32,
+}
+
+fn panel_column(you: &SelfView, panel_x: i32, win_w: u32) -> PanelColumn {
+    let mut y = MARGIN + 16 + 20;
+    let name_y = y;
+    y += 12;
+    let hp_y = y;
+    y += 14;
+    let cols = ((win_w as i32 - panel_x - 8).max(8) / 8) as usize;
+    let quest_lines = wrap(quest_objective(you.quest), cols);
+    let quest_y = y;
+    y += quest_lines.len() as i32 * 11;
+    y += 4;
+    let journal_lines = side_lines(&you.journal);
+    let journal_y = y;
+    y += journal_lines.len() as i32 * 11;
+    if !journal_lines.is_empty() {
+        y += 4;
+    }
+    let skill_y = y;
+    y += you.skills.len() as i32 * 12;
+    y += 6;
+    let coins = coin_total(&you.slots);
+    let coins_y = y;
+    y += 14;
+    let bag_label_y = y;
+    y += 14;
+    let bag_y = y;
+    y += INV_ROWS * SLOT_PX + 8;
+    PanelColumn {
+        name_y,
+        hp_y,
+        quest_y,
+        quest_lines,
+        journal_y,
+        journal_lines,
+        skill_y,
+        coins_y,
+        coins,
+        bag_label_y,
+        bag_y,
+        after_bag: y,
+    }
+}
+
+fn side_lines(journal: &[QuestProgress]) -> Vec<String> {
+    journal
+        .iter()
+        .filter_map(|progress| {
+            let name = match progress.id {
+                QuestId::Hides => "hides",
+                QuestId::Lantern => "lantern",
+                QuestId::Herbs => "herbs",
+                QuestId::Locket => "locket",
+                QuestId::Waystone => "waystone",
+            };
+            match progress.stage {
+                SideStage::NotStarted => None,
+                SideStage::Accepted => Some(format!("{name} underway")),
+                SideStage::Done => Some(format!("{name} done")),
+            }
+        })
+        .collect()
+}
+
+fn coin_total(slots: &[barrow_road::proto::SlotState]) -> u32 {
+    slots
+        .iter()
+        .filter(|slot| slot.kind == ItemKind::Coin)
+        .map(|slot| slot.count)
+        .sum()
+}
+
+fn bag_top(view: &View, panel_x: i32, win_w: u32) -> i32 {
+    let Some(you) = &view.you else {
+        return MARGIN + 16 + 20;
+    };
+    panel_column(you, panel_x, win_w).bag_y
+}
+
+fn paint_panel_frame(buffer: &mut [u32], width: u32, height: u32, layout: &Layout) {
+    let x = layout.view_w;
+    let w = width as i32 - x;
+    let h = height as i32 - SAY_BAND;
+    fill_rect(buffer, width, height, x, 0, w, h, CHROME);
+    stroke_rect(buffer, width, height, x, 0, w, h, CHROME_EDGE);
+}
+
+#[derive(Clone, Copy)]
+struct HitBox {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl HitBox {
+    fn contains(self, position: PhysicalPosition<f64>) -> bool {
+        let px = position.x as i32;
+        let py = position.y as i32;
+        px >= self.x && py >= self.y && px < self.x + self.w && py < self.y + self.h
+    }
+}
+
+struct ShopRow {
+    hit: HitBox,
+    kind: ItemKind,
+    name: &'static str,
+    price: String,
+}
+
+struct DialogueChrome {
+    frame: HitBox,
+    close: HitBox,
+    name_at: (i32, i32),
+    text_x: i32,
+    text_y: i32,
+    lines: Vec<String>,
+    rows: Vec<ShopRow>,
+}
+
+enum DialogueHit {
+    Outside,
+    Frame,
+    Close,
+    Buy(ItemKind),
+}
+
+impl DialogueChrome {
+    fn hit(&self, position: PhysicalPosition<f64>) -> DialogueHit {
+        if !self.frame.contains(position) {
+            return DialogueHit::Outside;
+        }
+        if self.close.contains(position) {
+            return DialogueHit::Close;
+        }
+        for row in &self.rows {
+            if row.hit.contains(position) {
+                return DialogueHit::Buy(row.kind);
+            }
+        }
+        DialogueHit::Frame
+    }
+}
+
+fn dialogue_chrome(layout: &Layout, win_h: u32, dialogue: &Dialogue) -> DialogueChrome {
+    let inset = 8;
+    let pad = 8;
+    let x = inset;
+    let w = (layout.view_w - inset * 2).max(64);
+    let cols = ((w - pad * 2) / 8).max(8) as usize;
+    let mut lines = wrap(&dialogue.text, cols);
+    let row_h = 16;
+    let row_gap = 3;
+    let shop_n = dialogue.shop.len() as i32;
+    let shop_h = if shop_n == 0 {
+        0
+    } else {
+        shop_n * row_h + (shop_n - 1) * row_gap
+    };
+    let close_h = 14;
+    let max_h = (layout.view_h * 42 / 100).clamp(88, 260);
+    loop {
+        let text_h = lines.len() as i32 * 11;
+        let between = if shop_n == 0 { 6 } else { 6 + shop_h + 6 };
+        let h = pad + 14 + text_h + between + close_h + pad;
+        if h <= max_h || lines.len() <= 1 {
+            break;
+        }
+        lines.truncate(lines.len() - 1);
+    }
+    let text_h = lines.len() as i32 * 11;
+    let between = if shop_n == 0 { 6 } else { 6 + shop_h + 6 };
+    let h = pad + 14 + text_h + between + close_h + pad;
+    let bottom = win_h as i32 - SAY_BAND - 4;
+    let y = bottom - h;
+    let name_at = (x + pad, y + pad);
+    let text_x = x + pad;
+    let text_y = name_at.1 + 14;
+    let mut rows = Vec::with_capacity(dialogue.shop.len());
+    for (index, offer) in dialogue.shop.iter().enumerate() {
+        let row_y = text_y + text_h + 6 + index as i32 * (row_h + row_gap);
+        rows.push(ShopRow {
+            hit: HitBox {
+                x: x + pad,
+                y: row_y,
+                w: (w - pad * 2).max(8),
+                h: row_h,
+            },
+            kind: offer.kind,
+            name: goods_name(offer.kind),
+            price: format!("{} coins", offer.price),
+        });
+    }
+    let close_w = 52;
+    DialogueChrome {
+        frame: HitBox { x, y, w, h },
+        close: HitBox {
+            x: x + w - pad - close_w,
+            y: y + h - pad - close_h,
+            w: close_w,
+            h: close_h,
+        },
+        name_at,
+        text_x,
+        text_y,
+        lines,
+        rows,
+    }
+}
+
+fn goods_name(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Meat => "meat",
+        ItemKind::Lantern => "lantern",
+        ItemKind::Seal => "seal",
+        ItemKind::Coin => "coin",
+        ItemKind::Hide => "hide",
+        ItemKind::Herb => "herb",
+        ItemKind::Locket => "locket",
+        ItemKind::Bone => "bone",
+    }
+}
+
+fn paint_dialogue(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    layout: &Layout,
+    dialogue: &Dialogue,
+) {
+    let chrome = dialogue_chrome(layout, height, dialogue);
+    let frame = chrome.frame;
+    fill_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME);
+    stroke_rect(
+        buffer,
+        width,
+        height,
+        frame.x,
+        frame.y,
+        frame.w,
+        frame.h,
+        CHROME_EDGE,
+    );
+    draw_text(
+        buffer,
+        width,
+        height,
+        chrome.name_at.0,
+        chrome.name_at.1,
+        &dialogue.name,
+        MARSHAL,
+    );
+    for (index, line) in chrome.lines.iter().enumerate() {
+        draw_text(
+            buffer,
+            width,
+            height,
+            chrome.text_x,
+            chrome.text_y + index as i32 * 11,
+            line,
+            INK,
+        );
+    }
+    for row in &chrome.rows {
+        fill_rect(
+            buffer,
+            width,
+            height,
+            row.hit.x,
+            row.hit.y,
+            row.hit.w,
+            row.hit.h,
+            0x2a261f,
+        );
+        draw_text(
+            buffer,
+            width,
+            height,
+            row.hit.x + 4,
+            row.hit.y + 4,
+            row.name,
+            INK,
+        );
+        let price_w = row.price.chars().count() as i32 * 8;
+        draw_text(
+            buffer,
+            width,
+            height,
+            row.hit.x + row.hit.w - price_w - 4,
+            row.hit.y + 4,
+            &row.price,
+            0xe2b340,
+        );
+    }
+    let close = chrome.close;
+    fill_rect(
+        buffer,
+        width,
+        height,
+        close.x,
+        close.y,
+        close.w,
+        close.h,
+        0x2a261f,
+    );
+    draw_text(
+        buffer,
+        width,
+        height,
+        close.x + 6,
+        close.y + 3,
+        "Close",
+        INK,
+    );
+}
+
+fn stroke_rect(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    color: u32,
+) {
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    fill_rect(buffer, width, height, x, y, w, 1, color);
+    fill_rect(buffer, width, height, x, y + h - 1, w, 1, color);
+    fill_rect(buffer, width, height, x, y, 1, h, color);
+    fill_rect(buffer, width, height, x + w - 1, y, 1, h, color);
 }
 
 fn slot_under(panel_x: i32, top: i32, position: PhysicalPosition<f64>) -> Option<u8> {
@@ -1865,16 +3131,18 @@ fn draw_inventory(
             let Some(slot) = slots.iter().find(|slot| slot.index == index) else {
                 continue;
             };
-            let color = match slot.kind {
-                ItemKind::Meat => 0x8a3d32,
-                ItemKind::Seal => 0xd4b15a,
+            let (color, mark, ink) = match slot.kind {
+                ItemKind::Meat => (0xc24b3a, "M", 0xfff1ea),
+                ItemKind::Seal => (0xf0c84a, "S", 0x2c1e0a),
+                ItemKind::Coin => (0xe2b340, "C", 0x2c1e0a),
+                ItemKind::Hide => (0x8a5a32, "H", 0xfff1ea),
+                ItemKind::Herb => (0x3f8f45, "E", 0xf3ffe8),
+                ItemKind::Locket => (0xd7c6a1, "L", 0x2c1e0a),
+                ItemKind::Lantern => (0xf0a03a, "N", 0x2c1e0a),
+                ItemKind::Bone => (0xd9d3c7, "B", 0x2c1e0a),
             };
             fill_rect(buffer, width, height, x + 3, y + 3, SLOT_PX - 8, SLOT_PX - 8, color);
-            let mark = match slot.kind {
-                ItemKind::Meat => "M",
-                ItemKind::Seal => "S",
-            };
-            draw_text(buffer, width, height, x + 4, y + 4, mark, 0x1a140e);
+            draw_text(buffer, width, height, x + 4, y + 4, mark, ink);
             if slot.count > 1 {
                 draw_text(
                     buffer,
@@ -2060,6 +3328,8 @@ async fn net_loop(
                     Cmd::Say { text } => ClientMsg::Say { text },
                     Cmd::Eat => ClientMsg::Eat,
                     Cmd::Use { slot } => ClientMsg::Use { slot },
+                    Cmd::Buy { kind } => ClientMsg::Buy { kind },
+                    Cmd::Close => ClientMsg::Close,
                 };
                 if write_msg(&mut write, &message).await.is_err() {
                     let _ = incoming.send(Incoming::Lost("Disconnected.".into()));
@@ -2092,6 +3362,7 @@ fn main() {
         orbiting: false,
         say: String::new(),
         camera: Camera::new(),
+        epoch: Instant::now(),
         scene: Vec::new(),
         depth: Vec::new(),
         cmds,
@@ -2107,8 +3378,8 @@ mod tests {
 
     #[test]
     fn map_text_becomes_walls() {
-        let walls = parse_walls(2, 2, "#.\n.#").unwrap();
-        assert_eq!(walls, vec![true, false, false, true]);
+        let tiles = parse_tiles(2, 2, "#.\n.#").unwrap();
+        assert_eq!(tiles, vec!['#', '.', '.', '#']);
     }
 
     #[test]
@@ -2123,7 +3394,7 @@ mod tests {
             Vert { x: 1.0, y: 1.0, z: 4.0, wx: 0.0, wy: 0.0, wz: 0.0 },
             Vert { x: 15.0, y: 1.0, z: 4.0, wx: 1.0, wy: 0.0, wz: 0.0 },
             Vert { x: 1.0, y: 15.0, z: 4.0, wx: 0.0, wy: 1.0, wz: 0.0 },
-            Shade { material: Material::Flat(0xff0000), light: 1.0, dim: false },
+            Shade { material: Material::Flat(0xff0000), light: 1.0, dim: false, blend: 0.0 },
         );
         assert_eq!(scene[5 * 20 + 4], 0xff0000);
         assert_eq!(scene[18 * 20 + 18], 0);
@@ -2157,6 +3428,11 @@ mod tests {
             tile_x: 16,
             tile_y: 14,
             motion: Motion::snap(16, 14, Instant::now()),
+            facing_x: 1.0,
+            facing_y: 0.0,
+            swing_started: None,
+            flinch_started: None,
+            combat_until: None,
         };
         assert!(sprite_covers_tile(&sprite, 16, 14, Instant::now(), Duration::from_millis(600)));
         assert!(!sprite_covers_tile(&sprite, 16, 15, Instant::now(), Duration::from_millis(600)));
@@ -2170,5 +3446,124 @@ mod tests {
         let (x, y) = motion.at(Instant::now() + tick, tick);
         assert!((x - 5.0).abs() < 0.01);
         assert!((y - 7.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn neighbors_talk_and_monsters_fight() {
+        for kind in [
+            "marshal",
+            "townsfolk",
+            "miller",
+            "shop",
+            "apothecary",
+            "hermit",
+            "scout",
+            "priest",
+        ] {
+            assert!(matches!(interact(4, kind), Cmd::Talk { npc: 4 }), "{kind}");
+        }
+        for kind in ["wolf", "bandit", "captain", "boar", "rat", "skeleton"] {
+            assert!(matches!(interact(4, kind), Cmd::Attack { npc: 4 }), "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_journal_names_open_side_quests() {
+        let lines = side_lines(&[
+            QuestProgress {
+                id: QuestId::Hides,
+                stage: SideStage::Accepted,
+            },
+            QuestProgress {
+                id: QuestId::Lantern,
+                stage: SideStage::NotStarted,
+            },
+            QuestProgress {
+                id: QuestId::Herbs,
+                stage: SideStage::Done,
+            },
+            QuestProgress {
+                id: QuestId::Locket,
+                stage: SideStage::Accepted,
+            },
+            QuestProgress {
+                id: QuestId::Waystone,
+                stage: SideStage::Done,
+            },
+        ]);
+        assert_eq!(
+            lines,
+            vec![
+                "hides underway".to_string(),
+                "herbs done".to_string(),
+                "locket underway".to_string(),
+                "waystone done".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn coins_add_across_the_bag() {
+        let slots = [
+            barrow_road::proto::SlotState {
+                index: 0,
+                kind: ItemKind::Coin,
+                count: 12,
+            },
+            barrow_road::proto::SlotState {
+                index: 1,
+                kind: ItemKind::Meat,
+                count: 2,
+            },
+            barrow_road::proto::SlotState {
+                index: 2,
+                kind: ItemKind::Coin,
+                count: 5,
+            },
+        ];
+        assert_eq!(coin_total(&slots), 17);
+    }
+
+    #[test]
+    fn shop_rows_buy_and_the_box_stays_low() {
+        let layout = layout(1100, 760);
+        let dialogue = Dialogue {
+            npc: 3,
+            name: "Miller".into(),
+            text: "Fresh meat, and a lantern if the road is dark.".into(),
+            shop: vec![
+                barrow_road::proto::Offer {
+                    kind: ItemKind::Meat,
+                    price: 12,
+                },
+                barrow_road::proto::Offer {
+                    kind: ItemKind::Lantern,
+                    price: 40,
+                },
+            ],
+        };
+        let chrome = dialogue_chrome(&layout, 760, &dialogue);
+        assert_eq!(chrome.rows[0].name, "meat");
+        assert_eq!(chrome.rows[0].price, "12 coins");
+        assert_eq!(chrome.rows[1].name, "lantern");
+        let row = chrome.rows[0].hit;
+        let on_row = PhysicalPosition {
+            x: (row.x + 4) as f64,
+            y: (row.y + 4) as f64,
+        };
+        assert!(matches!(chrome.hit(on_row), DialogueHit::Buy(ItemKind::Meat)));
+        let close = chrome.close;
+        let on_close = PhysicalPosition {
+            x: (close.x + 2) as f64,
+            y: (close.y + 2) as f64,
+        };
+        assert!(matches!(chrome.hit(on_close), DialogueHit::Close));
+        assert!(chrome.frame.h * 2 < layout.view_h);
+        assert!(chrome.frame.y + chrome.frame.h <= 760 - SAY_BAND);
+        assert!(chrome.frame.x + chrome.frame.w <= layout.view_w);
+        assert!(matches!(
+            chrome.hit(PhysicalPosition { x: 4.0, y: 4.0 }),
+            DialogueHit::Outside
+        ));
     }
 }

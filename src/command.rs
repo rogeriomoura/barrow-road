@@ -1,6 +1,6 @@
 use tokio::sync::{mpsc, oneshot};
 
-use crate::proto::Snapshot;
+use crate::proto::{ItemKind, Snapshot};
 
 pub enum Command {
     Join {
@@ -30,6 +30,13 @@ pub enum Command {
     Use {
         player: u64,
         slot: u8,
+    },
+    Buy {
+        player: u64,
+        kind: ItemKind,
+    },
+    Close {
+        player: u64,
     },
     Disconnect {
         player: u64,

@@ -6,7 +6,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod anim;
 mod command;
+pub mod ground;
 mod map;
 mod net;
 pub mod proto;
