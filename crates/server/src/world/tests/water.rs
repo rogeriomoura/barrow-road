@@ -1,9 +1,9 @@
 use crate::map::{is_wall, SPAWN_TILE};
-use crate::proto::{xp_for_level, ItemKind, QuestId, ResourceKind, SideStage, Skill};
+use crate::proto::{xp_for_level, ItemKind, QuestId, Recipe, ResourceKind, SideStage, Skill};
 use crate::quests::{EELS_FOR_NIM, RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
 
 use crate::world::gathering::{EEL_SPOTS, GATHER_TICKS};
-use crate::world::npcs::{NpcKind, ID_HOB, ID_NIM};
+use crate::world::npcs::{NpcKind, ID_DORR, ID_HOB, ID_NIM};
 use crate::world::quests::SLUICE;
 use crate::world::tests::{
     count, give, heard, mark, node_at, options, pick, place, quiet_mobs, said, side, talk_to, world,
@@ -226,4 +226,101 @@ fn nim_lends_the_rod_once_there_is_room_and_never_a_second() {
     assert_eq!(count(&world, id, ItemKind::Rod), 1);
     talk_to(&mut world, id, ID_NIM);
     assert!(!offers(&world, id, "Lend me a rod."));
+}
+
+#[test]
+fn dorr_builds_a_rack_and_teaches_the_smoking() {
+    let mut world = world("rack");
+    let id = worker(&mut world, "Ada", &BEFORE_EELS);
+    talk_to(&mut world, id, ID_DORR);
+    assert!(said(&world, id).contains("Nim keeps the pond"));
+    mark(&mut world, id, QuestId::Eels, SideStage::Done);
+    talk_to(&mut world, id, ID_DORR);
+    assert!(said(&world, id).contains("Come back at Woodworking 10"));
+    train(&mut world, id, Skill::Woodworking, 10);
+    talk_to(&mut world, id, ID_DORR);
+    pick(&mut world, id, "Where do I fish?");
+    assert!(said(&world, id).contains("where the water slows"));
+    talk_to(&mut world, id, ID_DORR);
+    pick(&mut world, id, "What would help?");
+    pick(&mut world, id, "I'll bring them.");
+    give(&mut world, id, 1, ItemKind::Log, 6, 0, 0);
+    talk_to(&mut world, id, ID_DORR);
+    assert!(!offers(&world, id, "Take the logs and the hide."));
+    give(&mut world, id, 2, ItemKind::Hide, 2, 0, 0);
+    talk_to(&mut world, id, ID_DORR);
+    pick(&mut world, id, "Take the logs and the hide.");
+    assert_eq!(said(&world, id), "Smoke them slow. They keep for weeks.");
+    assert_eq!(side(&world, id, QuestId::Smokerack), SideStage::Done);
+    assert_eq!(count(&world, id, ItemKind::Log), 1);
+    assert_eq!(count(&world, id, ItemKind::Hide), 1);
+    assert_eq!(count(&world, id, ItemKind::Coin), 15 + 30);
+    talk_to(&mut world, id, ID_DORR);
+    pick(&mut world, id, "How do I smoke an eel?");
+}
+
+#[test]
+fn smoking_waits_for_the_rack_a_fire_and_an_eel() {
+    let mut world = world("smoke");
+    let id = worker(&mut world, "Ada", &[]);
+    give(&mut world, id, 1, ItemKind::Eel, 2, 0, 0);
+    give(&mut world, id, 2, ItemKind::Log, 1, 0, 0);
+    world.make(id, Recipe::Smoke, 0);
+    assert!(heard(&world, id, "You don't know how to smoke an eel."));
+    mark(&mut world, id, QuestId::Smokerack, SideStage::Done);
+    world.make(id, Recipe::Smoke, 0);
+    assert!(heard(&world, id, "You need a fire beside you."));
+    assert_eq!(count(&world, id, ItemKind::SmokedEel), 0);
+    world.make(id, Recipe::Fire, 0);
+    let before = xp(&world, id, Skill::Cooking);
+    for _ in 0..3 {
+        world.make(id, Recipe::Smoke, 0);
+    }
+    assert_eq!(count(&world, id, ItemKind::Eel), 0);
+    assert_eq!(count(&world, id, ItemKind::SmokedEel), 2);
+    assert!(heard(&world, id, "You have no eel to smoke."));
+    assert_eq!(xp(&world, id, Skill::Cooking), before + 24);
+}
+
+#[test]
+fn a_full_pack_still_cooks_the_last_of_a_stack() {
+    let mut world = world("smoke-full");
+    let id = worker(&mut world, "Ada", &[QuestId::Smokerack]);
+    train(&mut world, id, Skill::Cooking, 15);
+    give(&mut world, id, 1, ItemKind::Log, 1, 0, 0);
+    world.make(id, Recipe::Fire, 0);
+    for (raw, cooked, recipe) in [
+        (ItemKind::Eel, ItemKind::SmokedEel, Recipe::Smoke),
+        (ItemKind::Fish, ItemKind::CookedFish, Recipe::Cook),
+    ] {
+        fill(&mut world, id, ItemKind::Mail);
+        give(&mut world, id, 0, raw, 2, 0, 0);
+        world.make(id, recipe, 0);
+        assert_eq!(count(&world, id, raw), 2, "{raw:?}");
+        assert_eq!(count(&world, id, cooked), 0, "{cooked:?}");
+        give(&mut world, id, 0, raw, 1, 0, 0);
+        world.make(id, recipe, 0);
+        assert_eq!(count(&world, id, raw), 0, "{raw:?}");
+        assert_eq!(count(&world, id, cooked), 1, "{cooked:?}");
+    }
+}
+
+#[test]
+fn smoked_eel_heals_eighteen_and_raw_eel_is_not_food() {
+    let mut world = world("eat-eel");
+    let id = worker(&mut world, "Ada", &[]);
+    let player = world.players.get_mut(&id).unwrap();
+    player.max_hp = 40;
+    player.hp = 5;
+    give(&mut world, id, 1, ItemKind::Eel, 1, 0, 0);
+    give(&mut world, id, 2, ItemKind::SmokedEel, 2, 0, 0);
+    world.use_slot(id, 1);
+    assert_eq!(world.players[&id].hp, 5);
+    assert_eq!(count(&world, id, ItemKind::Eel), 1);
+    world.use_slot(id, 2);
+    assert_eq!(world.players[&id].hp, 23);
+    assert!(heard(&world, id, "You eat the eel."));
+    assert_eq!(count(&world, id, ItemKind::SmokedEel), 1);
+    world.eat(id);
+    assert_eq!(world.players[&id].hp, 40);
 }

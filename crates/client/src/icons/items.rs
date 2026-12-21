@@ -75,7 +75,7 @@ const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 34] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 35] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -110,6 +110,7 @@ pub(crate) const ALL_ITEMS: [ItemKind; 34] = [
     ItemKind::WardPaste,
     ItemKind::ThaneRing,
     ItemKind::Eel,
+    ItemKind::SmokedEel,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -328,6 +329,7 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             ),
         ],
         ItemKind::Eel => eel_icon([0x34463a, 0x5c7a5e, 0xc8cfa0]),
+        ItemKind::SmokedEel => eel_icon([0x7a3c18, 0xd08a3c, 0xe8b468]),
         ItemKind::CookedFish => vec![
             (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x7a3212),
             (Ellipse((0.45, 0.5), (0.33, 0.17), 0.0), 0xc8642a),

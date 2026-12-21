@@ -15,6 +15,7 @@ pub(crate) const SLOTS: usize = 20;
 
 const MEAL: i32 = 7;
 const COOKED: i32 = 14;
+const SMOKED: i32 = 18;
 
 pub(crate) struct GroundItem {
     pub(crate) id: u64,
@@ -312,7 +313,7 @@ impl World {
             .get(&id)
             .and_then(|player| player.slots[index].as_ref().map(|stack| stack.kind));
         match kind {
-            Some(ItemKind::Meat) | Some(ItemKind::CookedFish) => self.eat_at(id, index),
+            Some(kind) if meal_of(kind) > 0 => self.eat_at(id, index),
             Some(kind) if slot_of(kind).is_some() => self.equip(id, index, slot_of(kind).unwrap()),
             Some(ItemKind::Seal) => self.log(
                 id,
@@ -546,6 +547,7 @@ pub(crate) fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::Fish => "fish",
         ItemKind::CookedFish => "cooked fish",
         ItemKind::Eel => "eel",
+        ItemKind::SmokedEel => "smoked eel",
         ItemKind::Bar => "bronze bar",
         ItemKind::IronBar => "iron bar",
         ItemKind::SteelBar => "steel bar",
@@ -635,6 +637,7 @@ pub(crate) fn stackable(kind: ItemKind) -> bool {
         | ItemKind::Fish
         | ItemKind::CookedFish
         | ItemKind::Eel
+        | ItemKind::SmokedEel
         | ItemKind::Bar
         | ItemKind::IronBar
         | ItemKind::SteelBar
@@ -820,6 +823,7 @@ fn meal_of(kind: ItemKind) -> i32 {
     match kind {
         ItemKind::Meat => MEAL,
         ItemKind::CookedFish => COOKED,
+        ItemKind::SmokedEel => SMOKED,
         _ => 0,
     }
 }
@@ -827,6 +831,7 @@ fn meal_of(kind: ItemKind) -> i32 {
 fn food_name(kind: ItemKind) -> &'static str {
     match kind {
         ItemKind::CookedFish => "fish",
+        ItemKind::SmokedEel => "eel",
         _ => "meat",
     }
 }

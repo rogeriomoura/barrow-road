@@ -1,12 +1,13 @@
-use crate::proto::{ItemKind, QuestId, SideStage};
-use crate::quests::{EELS_FOR_NIM, RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
+use crate::proto::{Channel, ItemKind, QuestId, SideStage};
+use crate::quests::{EELS_FOR_NIM, RACK_HIDES, RACK_LOGS, RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
 
-use crate::world::npcs::{ID_HOB, ID_NIM};
+use crate::world::npcs::{ID_DORR, ID_HOB, ID_NIM};
 use crate::world::quests::{menu, Lend, Line, Menu};
 use crate::world::World;
 
 const MILLRACE_COINS: u32 = 40;
 const EELS_COINS: u32 = 35;
+const RACK_COINS: u32 = 30;
 
 impl World {
     /// Hob's lines once the wheel is mended and greased, or None before that.
@@ -172,5 +173,101 @@ impl World {
 
     fn nim_says(&mut self, id: u64, text: &str, options: &[&str]) {
         self.say_menu(id, ID_NIM, "Nim", text, options);
+    }
+
+    pub(crate) fn talk_dorr(&mut self, id: u64, npc_id: u64) {
+        match self.dorr_rack_menu(id) {
+            Some((text, options)) => self.say_menu(id, npc_id, "Dorr", &text, &options),
+            None => self.talk_neighbor(id, npc_id),
+        }
+    }
+
+    pub(crate) fn choose_dorr(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if !self.choose_dorr_rack(id, choice) {
+            self.choose_neighbor(id, npc_id, choice);
+        }
+    }
+
+    /// Dorr's lines once Nim has the eels, or None before that.
+    fn dorr_rack_menu(&self, id: u64) -> Option<Menu> {
+        Some(match self.side(id, QuestId::Smokerack) {
+            SideStage::NotStarted if self.can_start(id, QuestId::Smokerack) => menu(
+                "Nim keeps catching eels and I keep eating them raw.",
+                &["What would help?", "Where do I fish?", "Not now."],
+            ),
+            SideStage::NotStarted if self.prereqs_met(id, QuestId::Smokerack) => (
+                format!(
+                    "Nim's eels want smoking. Come back at {} and help me with a rack.",
+                    self.skill_gap(id, QuestId::Smokerack)
+                ),
+                vec!["Where do I fish?", "Goodbye."],
+            ),
+            SideStage::NotStarted => return None,
+            SideStage::Accepted if self.has_rack_goods(id) => menu(
+                "That's a rack, near enough.",
+                &["Take the logs and the hide.", "Not now."],
+            ),
+            SideStage::Accepted => menu(
+                "Five logs and a hide. Then we eat properly.",
+                &["Where do I fish?", "Goodbye."],
+            ),
+            SideStage::Done => menu(
+                "The rack draws well. Raw was never right.",
+                &["How do I smoke an eel?", "Where do I fish?", "Goodbye."],
+            ),
+        })
+    }
+
+    fn has_rack_goods(&self, id: u64) -> bool {
+        self.items(id, ItemKind::Log) >= RACK_LOGS && self.items(id, ItemKind::Hide) >= RACK_HIDES
+    }
+
+    fn choose_dorr_rack(&mut self, id: u64, choice: &str) -> bool {
+        let stage = self.side(id, QuestId::Smokerack);
+        let offered = self.can_start(id, QuestId::Smokerack);
+        match choice {
+            "What would help?" if offered => self.dorr_says(
+                id,
+                "Five logs and a hide. I'll build a rack.",
+                &["I'll bring them.", "Not now."],
+            ),
+            "I'll bring them." if offered => {
+                self.set_side(id, QuestId::Smokerack, SideStage::Accepted);
+                self.dorr_says(
+                    id,
+                    "Any wood will do. The hide keeps the smoke in.",
+                    &["Goodbye."],
+                );
+            }
+            "Take the logs and the hide."
+                if stage == SideStage::Accepted && self.has_rack_goods(id) =>
+            {
+                self.take_kind(id, ItemKind::Log, RACK_LOGS);
+                self.finish_side(
+                    id,
+                    QuestId::Smokerack,
+                    ItemKind::Hide,
+                    RACK_HIDES,
+                    RACK_COINS,
+                    Line {
+                        npc: ID_DORR,
+                        name: "Dorr",
+                        text: "Smoke them slow. They keep for weeks.",
+                    },
+                );
+                self.log(id, Channel::System, "You can now smoke eels beside a fire.");
+            }
+            "How do I smoke an eel?" if stage == SideStage::Done => self.dorr_says(
+                id,
+                "Light a log and stand by it. Right-click the eel in your pack.",
+                &["Goodbye."],
+            ),
+            _ => return false,
+        }
+        true
+    }
+
+    fn dorr_says(&mut self, id: u64, text: &str, options: &[&str]) {
+        self.say_menu(id, ID_DORR, "Dorr", text, options);
     }
 }

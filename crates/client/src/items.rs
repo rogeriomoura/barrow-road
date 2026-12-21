@@ -22,6 +22,7 @@ pub(crate) fn item_title(kind: ItemKind) -> &'static str {
         ItemKind::Fish => "Fish",
         ItemKind::CookedFish => "Cooked fish",
         ItemKind::Eel => "Eel",
+        ItemKind::SmokedEel => "Smoked eel",
         ItemKind::Bar => "Bronze bar",
         ItemKind::IronBar => "Iron bar",
         ItemKind::SteelBar => "Steel bar",
@@ -98,10 +99,11 @@ pub(crate) fn piece_label(item: &SlotState) -> String {
             grade: item.grade,
         }),
         ItemKind::Arrow => format!("{} arrows", wood_word(item.tier)),
-        ItemKind::CookedFish => "cooked fish".into(),
-        ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => {
-            item_title(item.kind).to_lowercase()
-        }
+        ItemKind::CookedFish
+        | ItemKind::SmokedEel
+        | ItemKind::Bar
+        | ItemKind::IronBar
+        | ItemKind::SteelBar => item_title(item.kind).to_lowercase(),
         _ => item_title(item.kind).into(),
     }
 }

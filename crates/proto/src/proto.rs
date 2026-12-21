@@ -57,6 +57,7 @@ pub enum ItemKind {
     WardPaste,
     ThaneRing,
     Eel,
+    SmokedEel,
 }
 
 impl ItemKind {
@@ -102,6 +103,7 @@ pub enum QuestId {
     Thane,
     Millrace,
     Eels,
+    Smokerack,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -279,6 +281,7 @@ pub enum Recipe {
     HideCap,
     HideBody,
     HideChaps,
+    Smoke,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

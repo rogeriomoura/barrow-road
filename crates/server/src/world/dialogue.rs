@@ -54,7 +54,8 @@ impl World {
             NpcKind::Mason => self.choose_sela(id, npc_id, &choice),
             NpcKind::Fisher => self.choose_nim(id, npc_id, &choice),
             NpcKind::Quarryhand => self.choose_tam(id, npc_id, &choice),
-            NpcKind::Grovehand | NpcKind::Pondhand => self.choose_neighbor(id, npc_id, &choice),
+            NpcKind::Pondhand => self.choose_dorr(id, npc_id, &choice),
+            NpcKind::Grovehand => self.choose_neighbor(id, npc_id, &choice),
             NpcKind::Banker
             | NpcKind::Wolf
             | NpcKind::Bandit
@@ -149,7 +150,8 @@ impl World {
             NpcKind::Mason => self.talk_sela(id, npc_id),
             NpcKind::Fisher => self.talk_nim(id, npc_id),
             NpcKind::Quarryhand => self.talk_tam(id, npc_id),
-            NpcKind::Grovehand | NpcKind::Pondhand => self.talk_neighbor(id, npc_id),
+            NpcKind::Pondhand => self.talk_dorr(id, npc_id),
+            NpcKind::Grovehand => self.talk_neighbor(id, npc_id),
             NpcKind::Wolf
             | NpcKind::Bandit
             | NpcKind::Captain

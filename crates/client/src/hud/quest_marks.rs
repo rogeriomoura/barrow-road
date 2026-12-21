@@ -3,9 +3,9 @@ use std::time::Instant;
 use barrow_proto::ground;
 use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage, Skill};
 use barrow_proto::quests::{
-    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, BONES_TO_REST, EELS_FOR_NIM, ROPE_HIDES,
-    ROPE_LOGS, WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER, WARD_BONES, WARD_HERBS, WATCH_MAIL_TIER,
-    WOLVES_TO_CULL,
+    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, BONES_TO_REST, EELS_FOR_NIM, RACK_HIDES,
+    RACK_LOGS, ROPE_HIDES, ROPE_LOGS, WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER, WARD_BONES,
+    WARD_HERBS, WATCH_MAIL_TIER, WOLVES_TO_CULL,
 };
 
 use crate::camera::Camera;
@@ -184,6 +184,11 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
                     .flatten()
             })
             .or_else(|| goods_offer(you, QuestId::Eels, &[(ItemKind::Eel, EELS_FOR_NIM)])),
+        "pondhand" => goods_offer(
+            you,
+            QuestId::Smokerack,
+            &[(ItemKind::Log, RACK_LOGS), (ItemKind::Hide, RACK_HIDES)],
+        ),
         _ => None,
     }
 }

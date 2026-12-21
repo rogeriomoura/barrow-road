@@ -572,3 +572,25 @@ fn nim_marks_the_eels_only_at_fishing_fifteen() {
     you.slots = vec![stack(ItemKind::Eel, 4)];
     assert_eq!(quest_mark(&you, "fisher"), Some(QuestMark::TurnIn));
 }
+
+#[test]
+fn dorr_marks_the_rack_when_the_logs_and_hide_are_carried() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        vec![side(QuestId::Eels, SideStage::Done)],
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "pondhand"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Woodworking,
+        level: 10,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "pondhand"), Some(QuestMark::Available));
+    you.journal
+        .push(side(QuestId::Smokerack, SideStage::Accepted));
+    you.slots = vec![stack(ItemKind::Log, 5)];
+    assert_eq!(quest_mark(&you, "pondhand"), None);
+    you.slots.push(stack(ItemKind::Hide, 1));
+    assert_eq!(quest_mark(&you, "pondhand"), Some(QuestMark::TurnIn));
+}

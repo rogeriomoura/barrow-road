@@ -221,6 +221,7 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::Fish => "A fish, still wet.",
         ItemKind::CookedFish => "A fish, cooked through.",
         ItemKind::Eel => "An eel, slick and still turning.",
+        ItemKind::SmokedEel => "Smoked eel, dark and oily. It keeps for weeks.",
         ItemKind::Bar => "A bar of bronze. Hammer it at an anvil.",
         ItemKind::IronBar => "A bar of iron. Hammer it at an anvil.",
         ItemKind::SteelBar => "A bar of steel. Hammer it at an anvil.",

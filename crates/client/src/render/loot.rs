@@ -485,10 +485,14 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 cloth(0x4e7480),
             );
         }
-        ItemKind::Eel => {
-            let skin = cloth(0x3c5142);
-            for step in 0..9 {
-                let along = step as f32 / 8.0;
+        ItemKind::Eel | ItemKind::SmokedEel => {
+            let skin = cloth(if spot.kind == ItemKind::Eel {
+                0x3c5142
+            } else {
+                0x8a4a20
+            });
+            for step in 0..17 {
+                let along = step as f32 / 16.0;
                 let bend = (along * std::f32::consts::TAU).sin() * 0.05;
                 let thick = 0.014 + along * 0.014;
                 draw_ellipsoid(

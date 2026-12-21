@@ -1,5 +1,5 @@
 use barrow_proto::gear::{requirement, slot_of, GearSlot};
-use barrow_proto::proto::{Gear, ItemKind, Recipe, SelfView, Skill, SlotState};
+use barrow_proto::proto::{Gear, ItemKind, QuestId, Recipe, SelfView, SideStage, Skill, SlotState};
 use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
@@ -17,6 +17,7 @@ use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::skills::skills_hover;
 use crate::hud::status::status_hover;
 use crate::hud::stones::stones_hover;
+use crate::hud::tracker::side_stage;
 use crate::hud::widgets::{inset, paint_well, Canvas};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
@@ -115,6 +116,9 @@ fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
             }
         }
         ItemKind::Fish => rows.push(craft_row("Cook the fish", Recipe::Cook, 0)),
+        ItemKind::Eel if side_stage(&you.journal, QuestId::Smokerack) == SideStage::Done => {
+            rows.push(craft_row("Smoke the eel", Recipe::Smoke, 0));
+        }
         ItemKind::Hide => {
             let level = skill_level_of(you, Skill::Crafting);
             let has = |kind: ItemKind| you.slots.iter().any(|slot| slot.kind == kind);
@@ -241,7 +245,7 @@ fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
             parts: vec![(format!("Eat {name}"), INK)],
             act: MenuAct::UseSlot(slot),
         },
-        _ if item.kind == ItemKind::CookedFish => MenuRow {
+        _ if matches!(item.kind, ItemKind::CookedFish | ItemKind::SmokedEel) => MenuRow {
             parts: vec![(format!("Eat {}", piece_label(item)), INK)],
             act: MenuAct::UseSlot(slot),
         },
@@ -473,7 +477,7 @@ pub(crate) fn item_hover(
             (format!(" \u{2014} {} won't buy this", shop.name), DIM),
         ],
         None if item.kind == ItemKind::Meat => vec![(format!("Eat {name}"), INK)],
-        None if item.kind == ItemKind::CookedFish => {
+        None if matches!(item.kind, ItemKind::CookedFish | ItemKind::SmokedEel) => {
             vec![(format!("Eat {}", piece_label(item)), INK)]
         }
         None if slot_of(item.kind).is_some() => {
