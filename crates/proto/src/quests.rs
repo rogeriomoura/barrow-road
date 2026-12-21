@@ -89,10 +89,34 @@ pub fn needs(id: QuestId) -> Needs {
 
 pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
     match id {
+        QuestId::Hides => &[(Skill::Strength, 120), (Skill::Hitpoints, 60)],
+        QuestId::Lantern => &[(Skill::Hitpoints, 60)],
+        QuestId::Herbs => &[(Skill::Attack, 80), (Skill::Hitpoints, 40)],
+        QuestId::Locket => &[(Skill::Attack, 150), (Skill::Defence, 150)],
+        QuestId::Waystone => &[(Skill::Defence, 100), (Skill::Hitpoints, 100)],
+        QuestId::Timber => &[(Skill::Woodcutting, 150)],
+        QuestId::Watch => &[(Skill::Woodworking, 200)],
+        QuestId::Quarry => &[(Skill::Mining, 150)],
+        QuestId::Edge => &[(Skill::Blacksmithing, 200)],
+        QuestId::Redblade => &[(Skill::Blacksmithing, 300), (Skill::Mining, 100)],
+        QuestId::Catch => &[(Skill::Fishing, 150)],
+        QuestId::Supper => &[(Skill::Cooking, 200)],
         QuestId::Bellows => &[(Skill::Blacksmithing, 150)],
         QuestId::DeepCut => &[(Skill::Mining, 200)],
         QuestId::WatchMail => &[(Skill::Defence, 200)],
         QuestId::WardenBlade => &[(Skill::Attack, 300), (Skill::Blacksmithing, 300)],
+    }
+}
+
+pub fn main_reward_xp(stage: QuestStage) -> &'static [(Skill, u32)] {
+    match stage {
+        QuestStage::TurnedIn => &[(Skill::Attack, 200), (Skill::Strength, 200)],
+        QuestStage::Done => &[
+            (Skill::Attack, 400),
+            (Skill::Strength, 400),
+            (Skill::Defence, 400),
+            (Skill::Hitpoints, 300),
+        ],
         _ => &[],
     }
 }
@@ -138,6 +162,16 @@ pub fn can_start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_quest_pays_xp_and_the_main_quest_pays_at_both_turn_ins() {
+        for id in QuestId::ALL {
+            assert!(!reward_xp(id).is_empty(), "{id:?} pays no xp");
+        }
+        assert!(!main_reward_xp(QuestStage::TurnedIn).is_empty());
+        assert!(!main_reward_xp(QuestStage::Done).is_empty());
+        assert!(main_reward_xp(QuestStage::Accepted).is_empty());
+    }
 
     #[test]
     fn all_lists_every_quest_in_declaration_order() {
