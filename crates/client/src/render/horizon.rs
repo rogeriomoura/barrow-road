@@ -6,6 +6,7 @@ use crate::math::{add, cross, dot, normalize, scale, sub, P3};
 use crate::render::materials::{mean_color, value_noise};
 use crate::render::painter::{draw_prism, Painter};
 use crate::render::raster::{light_at, Lens, Material, Paint};
+use crate::render::scenery::house_origin;
 use crate::render::terrain::{
     corner_z, draw_standing, floor_material, floor_under, hashf, is_water, mound_rise,
 };
@@ -801,7 +802,11 @@ pub(crate) fn draw_beyond(p: &mut Painter, view: &View, center: (i32, i32), reac
     for y in second.y0.max(0)..second.y1.min(view.height) {
         for x in second.x0.max(0)..second.x1.min(view.width) {
             if !square.holds(x, y, 1) {
-                draw_landmark(p, view, x, y, first.holds(x, y, 1));
+                let (ax, ay) = match view.tile_at(x, y) {
+                    'H' | 'p' => house_origin(view, x, y),
+                    _ => (x, y),
+                };
+                draw_landmark(p, view, x, y, first.holds(ax, ay, 1));
             }
         }
     }

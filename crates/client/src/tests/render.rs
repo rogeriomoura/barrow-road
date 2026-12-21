@@ -590,7 +590,8 @@ fn no_solid_tile_leaves_a_hole_in_the_ground() {
         "#....R...W.#",
         "#.f..R.Q...#",
         "#.S..RRQQ..#",
-        "#.##....#..#",
+        "#.##.HH.#..#",
+        "#....HH....#",
         "#.#........#",
         "#.BBBBBBB..#",
         "#.BcccccB..#",
@@ -624,5 +625,18 @@ fn no_solid_tile_leaves_a_hole_in_the_ground() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn a_house_is_drawn_once_from_its_first_tile() {
+    let view = open_ground(|x, y| match (x, y) {
+        (3..=4, 3..=4) => 'H',
+        (6, 3..=4) => '~',
+        _ => '.',
+    });
+    assert!(tile_facets(&view, 3, 3).len() > 100);
+    for (x, y) in [(4, 3), (3, 4), (4, 4)] {
+        assert!(tile_facets(&view, x, y).is_empty(), "{x},{y}");
     }
 }
