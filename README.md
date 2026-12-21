@@ -39,7 +39,13 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
   - Stackable items (coins, arrows, hides, ores, logs, and the rest) pile into one bag slot, up to four billion.
 - **Follow quests.** A main quest, side quests, and the four-part *Sela's Forge* arc, where each quest unlocks the next. Every quest pays xp in the skills it exercises. Someone with a quest shows a gold `!`, or a `?` when you can hand one in. Answers are numbered: click one, or press its number.
 - **Wear what you smith.** Five slots: weapon, body, head, shield, legs. Each piece has melee and ranged accuracy, strength, and defence, shown on the equipment sheet and in its tooltip. Heavy metal armour spoils a bow shot. Light hide armour gets in the way of a blade. Iron and studded gear needs level 10, steel and scaled level 20: Attack for blades, Ranged for bows, Defence for armour. Auto-retaliate is on by default (settings tab): if something hits you while you stand or work a node, you fight back. Worn weapons, mail, helms, greaves, shields, and hide show on your character. Metal takes its tier colour, with brighter fittings as the grade rises. Hide stays leather: studded pieces gain iron studs, scaled pieces gain plates. A shield sits on the off arm, and moves to the back while a bow is in hand.
-- **Cast with the weather.** Oss the hermit, on the shrine road, teaches three element stones: flame, tide, and spark. Queue up to three in the stone bar (or press `2` `3` `4`), then click a foe to loose them as one bolt. The mix is named by what is in it (Ember, Drench, Stormfire, ...). Flame and tide put each other out. Tide and spark in one hand bite back. A bolt leaves its mark for the next one: flame sets a foe burning for a few ticks, tide soaks it and puts a burn out, and a spark hits a soaked foe twice as hard. Bolts fly, burst, and show on the target as drips or flames.
+- **Cast with the weather.** Oss the hermit, on the shrine road, teaches four element stones: flame, tide, spark, and frost. Queue up to three in the stone bar (or press `2` `3` `4` `5`), then click a foe to loose them as one bolt. The mix is named by what is in it (Ember, Sleet, Stormfire, Icefork, ...). Flame puts out tide and frost. Tide and spark in one hand bite back, harder if you are wet. Every bolt leaves a mark the next one reads:
+  - Flame sets a foe burning, longer beside a campfire. On ice it only melts it into a soak.
+  - Tide soaks a foe, puts out a burn, and leaves a puddle that soaks whoever stands in it.
+  - Spark hits a soaked foe twice as hard. A dry foe is left charged, and the next spark at it arcs to every foe beside it.
+  - Frost chills a foe so it acts every other tick, and freezes a soaked one solid for a few ticks.
+  - The river's edge soaks anyone beside it. A campfire dries and thaws anyone next to it.
+  - Bolts fly and burst. Statuses show as drips, flames, frost, ice, and crackles, on foes and players alike.
 - **Meet the valley.** A walled town with a market, well, and chapel. A crenellated keep. The barrow mound and its crypt. A graveyard, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower, and the farm. Higher-tier ore is guarded: copper and tin in a pit by town, iron by the ruined watchtower, coal on the barrow mound.
 - **Fight things that fight back.** Hitsplats, from level-3 rats up to level-27 barrow wights. Some hunt you. Foxes and bears only fight back. A killing blow drops the body. A mob lies there, then is gone. When you fall, a notice names what killed you, and Respawn wakes you in town. Kill loot is visible to the killer first. Items you drop are visible to everyone at once and vanish after 60 seconds.
 
@@ -93,7 +99,7 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Space or Enter | Continue a dialogue that has one answer |
 | Esc | Leave a dialogue |
 | `1` (with chat empty, no dialogue open) | Eat food |
-| `2` `3` `4` (with chat empty), or click a stone | Queue a flame, tide, or spark stone (after Oss teaches you) |
+| `2` `3` `4` `5` (with chat empty), or click a stone | Queue a flame, tide, spark, or frost stone (after Oss teaches you) |
 | Click a foe with stones queued | Cast the queued mix at it as a bolt |
 | Esc, or click the queue | Let the queued stones go |
 | Tabs at the bottom right | Inventory, equipment, skills, quests, and settings |

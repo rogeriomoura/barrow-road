@@ -20,18 +20,20 @@ const PAD: i32 = 6;
 const DIVIDE: i32 = 12;
 const SOCKETS_W: i32 = SOCKET * QUEUE_MAX as i32 + 3 * (QUEUE_MAX as i32 - 1);
 const QUEUE_W: i32 = 84;
-const BAR_W: i32 = PAD * 2 + STONE * 3 + GAP * 2 + DIVIDE + QUEUE_W;
+const STONES: i32 = 4;
+const BAR_W: i32 = PAD * 2 + STONE * STONES + GAP * (STONES - 1) + DIVIDE + QUEUE_W;
 const BAR_H: i32 = PAD * 2 + STONE;
 
-pub(crate) const KEYS: [(&str, Element); 3] = [
+pub(crate) const KEYS: [(&str, Element); STONES as usize] = [
     ("2", Element::Flame),
     ("3", Element::Tide),
     ("4", Element::Spark),
+    ("5", Element::Frost),
 ];
 
 pub(crate) struct StoneBar {
     pub(crate) frame: HitBox,
-    pub(crate) stones: [(HitBox, Element); 3],
+    pub(crate) stones: [(HitBox, Element); STONES as usize],
     pub(crate) queue: HitBox,
     pub(crate) sockets: [HitBox; QUEUE_MAX],
 }
@@ -58,6 +60,7 @@ pub(crate) fn icon_of(element: Element) -> HudIcon {
         Element::Flame => HudIcon::Flame,
         Element::Tide => HudIcon::Tide,
         Element::Spark => HudIcon::Spark,
+        Element::Frost => HudIcon::Frost,
     }
 }
 
@@ -83,7 +86,7 @@ pub(crate) fn stone_bar(layout: &Layout, you: &SelfView) -> Option<StoneBar> {
         w: BAR_W,
         h: BAR_H,
     };
-    let stones = [0, 1, 2].map(|index| {
+    let stones = [0, 1, 2, 3].map(|index| {
         (
             HitBox {
                 x: x + PAD + index * (STONE + GAP),
@@ -94,7 +97,7 @@ pub(crate) fn stone_bar(layout: &Layout, you: &SelfView) -> Option<StoneBar> {
             KEYS[index as usize].1,
         )
     });
-    let queue_x = x + PAD + STONE * 3 + GAP * 2 + DIVIDE;
+    let queue_x = x + PAD + STONE * STONES + GAP * (STONES - 1) + DIVIDE;
     let queue = HitBox {
         x: queue_x,
         y: y + PAD,

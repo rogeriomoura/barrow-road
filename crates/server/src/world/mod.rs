@@ -17,6 +17,7 @@ mod saves;
 mod settings;
 mod shop;
 mod skills;
+mod statuses;
 #[cfg(test)]
 mod tests;
 
@@ -46,19 +47,20 @@ use crate::world::gathering::{resource_nodes, ResourceNode};
 use crate::world::items::{
     add_stack, empty_slots, slot_states, GroundItem, Stack, SLOTS, STARTING_COINS,
 };
-use crate::world::npcs::wild_spawns;
 use crate::world::npcs::{
     captain_shown, npc, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
     ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT,
     ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH,
     ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
 };
+use crate::world::npcs::{wild_spawns, Effect};
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
 use crate::world::saves::{
     hash_password, password_allowed, password_matches, read_save, skills_from_save,
     slots_from_save, valid_name,
 };
 use crate::world::skills::{player_level, skill_states, starting_xp};
+use crate::world::statuses::{shown, Puddle};
 
 const MAX_PLAYERS: usize = 64;
 const SNAP_BUFFER: usize = 32;
@@ -108,6 +110,7 @@ pub(crate) struct Player {
     pub(crate) attack_cooldown: u32,
     pub(crate) labor: u32,
     pub(crate) stones: Vec<Element>,
+    pub(crate) statuses: Vec<Effect>,
     pub(crate) inbox: Vec<Message>,
     pub(crate) held_messages: Vec<Message>,
     pub(crate) outbound: mpsc::Sender<Snapshot>,
@@ -128,6 +131,7 @@ pub struct World {
     pub(crate) next_item_id: u64,
     pub(crate) resources: Vec<ResourceNode>,
     pub(crate) fires: Vec<Campfire>,
+    pub(crate) puddles: Vec<Puddle>,
     pub(crate) dev: bool,
 }
 
@@ -179,6 +183,7 @@ impl World {
             next_item_id: 1,
             resources: resource_nodes(),
             fires: Vec::new(),
+            puddles: Vec::new(),
             dev: std::env::var_os("BARROW_DEV").is_some(),
         }
     }
@@ -348,6 +353,7 @@ impl World {
                 attack_cooldown: 0,
                 labor: 0,
                 stones: Vec::new(),
+                statuses: Vec::new(),
                 inbox: Vec::new(),
                 held_messages: Vec::new(),
                 outbound,
@@ -447,7 +453,7 @@ impl World {
                 shaped: player.shaped,
                 death: player.death.clone(),
                 stones: player.stones.clone(),
-                statuses: Vec::new(),
+                statuses: shown(&player.statuses),
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -469,7 +475,7 @@ impl World {
                 armor: other.armor,
                 worn: other.worn,
                 appearance: other.appearance,
-                statuses: Vec::new(),
+                statuses: shown(&other.statuses),
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
@@ -494,7 +500,7 @@ impl World {
                 armor: None,
                 worn: Worn::default(),
                 appearance: Appearance::default(),
-                statuses: npc.statuses.iter().map(|effect| effect.status).collect(),
+                statuses: shown(&npc.statuses),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);
@@ -549,6 +555,7 @@ impl World {
             .filter(|cast| self.cast_visible(id, x, y, cast))
             .cloned()
             .collect();
+        let marks = self.marks_in_view(x, y);
         Some(Snapshot {
             tick: self.tick,
             you,
@@ -561,6 +568,7 @@ impl World {
             resources,
             fires,
             casts,
+            marks,
         })
     }
 
@@ -630,6 +638,7 @@ impl World {
         player.path.clear();
         player.labor = 0;
         player.stones.clear();
+        player.statuses.clear();
         self.log(id, Channel::Combat, "You wake up in town.");
         self.publish_player(id);
     }

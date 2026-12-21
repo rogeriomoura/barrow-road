@@ -247,6 +247,16 @@ a stone, tide soaks for 10 a stone and puts out burns, a spark doubles on the
 soaked, and flame on the soaked only steams. The client has a stone bar
 (`hud/stones.rs`), bolts in flight and status drips and flames (`render/casting.rs`).
 
+**Done (statuses, step 2):** a fourth stone, frost (flame cancels it too). Five
+statuses: soaked, burning, chilled (acts every other tick), frozen (frost on the
+soaked: no moves or blows for a few ticks) and charged (a spark on a dry foe; the
+next spark arcs to every foe within 2 tiles for half). Flame on ice melts it to a
+soak. A tide bolt leaves a puddle on the tile for 12 ticks, and puddles are sent as
+`GroundMark`s. The river's edge soaks whoever stands beside it, and a campfire dries
+and thaws and makes a burn beside it last twice as long (`world/statuses.rs`).
+Players carry statuses too; a fizzle stings double when wet. Rain waits for
+weather (item 14).
+
 **Open:** friendly fire. A spray that also hits whoever is standing in it, ally or
 not, and a death line such as "Ada was killed by Bram's casting." This may stay out.
 Decide it before the spray shape is built, not before the bolt.

@@ -10,7 +10,7 @@ use crate::hud::sheets::blocks_ground;
 use crate::hud::stones::{bar_size, stone_bar, stone_hit, stone_key, StoneHit};
 use crate::layout::{layout, message_panel, HitBox};
 use crate::render::actors::{draw_look, npc_look};
-use crate::render::casting::{draw_bolt_at, draw_statuses};
+use crate::render::casting::{draw_bolt_at, draw_puddle, draw_statuses};
 use crate::shot::encode_png;
 use crate::tests::actors::{sheet_cell, SHEET_CELL};
 use crate::tests::{side, traveler};
@@ -72,21 +72,23 @@ fn number_keys_pick_stones() {
     assert_eq!(stone_key("2"), Some(Element::Flame));
     assert_eq!(stone_key("3"), Some(Element::Tide));
     assert_eq!(stone_key("4"), Some(Element::Spark));
+    assert_eq!(stone_key("5"), Some(Element::Frost));
     assert_eq!(stone_key("1"), None);
-    assert_eq!(stone_key("5"), None);
+    assert_eq!(stone_key("6"), None);
 }
 
 #[test]
 #[ignore = "writes target/cast_sheet.png for checking bolts and statuses by eye"]
 fn cast_sheet() {
-    use Element::{Flame, Spark, Tide};
-    let mixes: [&[Element]; 4] = [&[Flame], &[Tide], &[Spark], &[Flame, Spark, Flame]];
+    use Element::{Flame, Frost, Spark, Tide};
+    let mixes: [&[Element]; 4] = [&[Flame], &[Tide, Frost], &[Spark], &[Flame, Spark, Flame]];
     let bolt = |elements: &[Element], target: Option<u64>, landed: bool| Bolt {
         from: (37.0, 40.0),
         target,
         to: (40.0, 40.0),
         elements: elements.to_vec(),
         landed,
+        arc: false,
         born: Instant::now(),
     };
     fn wolf(p: &mut crate::render::painter::Painter, at: crate::math::P3) {
@@ -121,7 +123,17 @@ fn cast_sheet() {
         wolf(p, at);
         draw_bolt_at(p, &missed, (at.0, at.1), 0.33, 1.3);
     }));
-    for status in [Status::Soaked, Status::Burning] {
+    cells.push(Box::new(move |p, at| {
+        draw_puddle(p, at.0 as i32, at.1 as i32, 1.3);
+        wolf(p, at);
+    }));
+    for status in [
+        Status::Soaked,
+        Status::Burning,
+        Status::Chilled,
+        Status::Frozen,
+        Status::Charged,
+    ] {
         cells.push(Box::new(move |p, at| {
             wolf(p, at);
             draw_statuses(p, (at.0, at.1), &[status], 0.55, 1.3);

@@ -389,6 +389,7 @@ impl World {
         player.dialogue = None;
         player.labor = 0;
         player.stones.clear();
+        player.statuses.clear();
         self.log(id, Channel::Combat, "You fall.");
     }
 

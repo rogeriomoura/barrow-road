@@ -364,6 +364,17 @@ pub struct Snapshot {
     pub fires: Vec<FireView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub casts: Vec<CastView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<GroundMark>,
+}
+
+/// A status lying on a tile: a puddle left by a tide bolt soaks whoever
+/// stands in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroundMark {
+    pub x: i32,
+    pub y: i32,
+    pub status: Status,
 }
 
 /// A queue loosed this tick, for the client to draw in flight. A cast with
@@ -376,6 +387,9 @@ pub struct CastView {
     pub elements: Vec<Element>,
     #[serde(default)]
     pub landed: bool,
+    /// Set when a spark arcs on from a charged foe instead of leaving a hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_npc: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -613,6 +627,7 @@ mod tests {
             resources: vec![],
             fires: vec![],
             casts: vec![],
+            marks: vec![],
         });
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -808,6 +823,7 @@ mod tests {
             resources: vec![],
             fires: vec![],
             casts: vec![],
+            marks: vec![],
         }))
         .unwrap();
         let object = value.as_object_mut().unwrap();

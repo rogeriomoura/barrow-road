@@ -3,6 +3,7 @@ use crate::map::{self};
 use crate::proto::{ItemKind, QuestStage};
 
 use crate::world::combat::MELEE;
+use crate::world::statuses::has;
 use crate::world::World;
 
 pub const ID_MARSHAL: u64 = 1;
@@ -328,6 +329,13 @@ impl World {
 
     fn npc_act(&mut self, index: usize) {
         if !self.npcs[index].alive {
+            return;
+        }
+        let effects = &self.npcs[index].statuses;
+        if has(effects, Status::Frozen) {
+            return;
+        }
+        if has(effects, Status::Chilled) && !(self.tick + self.npcs[index].id).is_multiple_of(2) {
             return;
         }
         if !self.npcs[index].kind.hostile() {

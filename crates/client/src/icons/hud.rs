@@ -24,11 +24,12 @@ pub(crate) enum HudIcon {
     Flame,
     Tide,
     Spark,
+    Frost,
     Weather,
 }
 
 #[cfg(test)]
-pub(crate) const ALL_HUD_ICONS: [HudIcon; 20] = [
+pub(crate) const ALL_HUD_ICONS: [HudIcon; 21] = [
     HudIcon::Bag,
     HudIcon::Helm,
     HudIcon::Skills,
@@ -48,6 +49,7 @@ pub(crate) const ALL_HUD_ICONS: [HudIcon; 20] = [
     HudIcon::Flame,
     HudIcon::Tide,
     HudIcon::Spark,
+    HudIcon::Frost,
     HudIcon::Weather,
 ];
 
@@ -191,14 +193,39 @@ pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
             layers.extend(bolt((0.5, 0.5), 1.0));
             layers
         }
+        HudIcon::Frost => {
+            let mut layers = stone(0x3a5468);
+            layers.extend(flake((0.5, 0.5), 1.0));
+            layers
+        }
         HudIcon::Weather => {
             let mut layers = vec![(Circle((0.5, 0.5), 0.42), 0x2e2a36)];
-            layers.extend(flame((0.3, 0.6), 0.55));
-            layers.extend(drop((0.7, 0.6), 0.55));
-            layers.extend(bolt((0.5, 0.3), 0.55));
+            layers.extend(flame((0.31, 0.33), 0.5));
+            layers.extend(drop((0.69, 0.33), 0.5));
+            layers.extend(bolt((0.31, 0.69), 0.5));
+            layers.extend(flake((0.69, 0.69), 0.5));
             layers
         }
     }
+}
+
+fn flake(center: (f32, f32), size: f32) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    let mut layers = Vec::new();
+    for arm in 0..3 {
+        let angle = arm as f32 * std::f32::consts::PI / 3.0 + 0.3;
+        let (dx, dy) = (angle.cos() * 0.25 * size, angle.sin() * 0.25 * size);
+        layers.push((
+            Capsule(
+                (center.0 - dx, center.1 - dy),
+                (center.0 + dx, center.1 + dy),
+                0.035 * size,
+            ),
+            0xdff4ff,
+        ));
+    }
+    layers.push((Circle(center, 0.07 * size), 0x9fd8ff));
+    layers
 }
 
 fn stone(face: u32) -> Vec<(Shape, u32)> {

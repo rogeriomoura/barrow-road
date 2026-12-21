@@ -6,8 +6,8 @@ use barrow_proto::gear::Worn;
 use barrow_proto::ground;
 use barrow_proto::proto::Appearance;
 use barrow_proto::proto::{
-    ActorView, CastView, Channel, FireView, Gear, GroundItemView, Message, ResourceView, SelfView,
-    ServerMsg, Snapshot, XpGain,
+    ActorView, CastView, Channel, FireView, Gear, GroundItemView, GroundMark, Message,
+    ResourceView, SelfView, ServerMsg, Snapshot, XpGain,
 };
 
 use crate::hud::sheets::{skill_name, xp_color};
@@ -26,6 +26,7 @@ pub(crate) struct Bolt {
     pub(crate) to: (f32, f32),
     pub(crate) elements: Vec<Element>,
     pub(crate) landed: bool,
+    pub(crate) arc: bool,
     pub(crate) born: Instant,
 }
 
@@ -129,6 +130,7 @@ pub(crate) struct View {
     pub(crate) resources: Vec<ResourceView>,
     pub(crate) fires: Vec<FireView>,
     pub(crate) bolts: Vec<Bolt>,
+    pub(crate) marks: Vec<GroundMark>,
 }
 
 pub(crate) struct Popup {
@@ -168,6 +170,7 @@ impl View {
             resources: Vec::new(),
             fires: Vec::new(),
             bolts: Vec::new(),
+            marks: Vec::new(),
         }
     }
 
@@ -235,6 +238,7 @@ impl View {
         self.fires = snapshot.fires.clone();
         self.note_swings(&snapshot, now);
         self.absorb_casts(&snapshot, now, tick);
+        self.marks = snapshot.marks.clone();
         if snapshot.you.hp <= 0 {
             if self.you_down.is_none() {
                 self.you_down = Some(now);
@@ -280,20 +284,25 @@ impl View {
         self.bolts
             .retain(|bolt| now.saturating_duration_since(bolt.born) < BOLT_LIFE);
         for cast in &snapshot.casts {
-            let Some(from) = self.player_place(cast.caster, snapshot, now, tick) else {
+            let from = match cast.from_npc {
+                Some(npc) => self.npc_place(npc, snapshot, now, tick),
+                None => self.player_place(cast.caster, snapshot, now, tick),
+            };
+            let Some(from) = from else {
                 continue;
             };
             let to = cast
                 .target
                 .and_then(|id| self.npc_place(id, snapshot, now, tick))
                 .unwrap_or(from);
-            if cast.caster == snapshot.you.id {
+            let thrown = cast.from_npc.is_none();
+            if thrown && cast.caster == snapshot.you.id {
                 self.you_swing = Some(now);
                 if cast.target.is_some() {
                     self.you_focus = cast.target;
                     self.you_combat = Some(now + COMBAT_HOLD);
                 }
-            } else if let Some(sprite) = self.others.get_mut(&cast.caster) {
+            } else if let Some(sprite) = self.others.get_mut(&cast.caster).filter(|_| thrown) {
                 sprite.swing_started = Some(now);
             }
             self.bolts.push(bolt_of(cast, from, to, now));
@@ -493,6 +502,7 @@ fn bolt_of(cast: &CastView, from: (f32, f32), to: (f32, f32), now: Instant) -> B
         to,
         elements: cast.elements.clone(),
         landed: cast.landed,
+        arc: cast.from_npc.is_some(),
         born: now,
     }
 }

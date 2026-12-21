@@ -10,25 +10,32 @@ pub enum Element {
     Flame,
     Tide,
     Spark,
+    Frost,
 }
 
 impl Element {
-    pub const ALL: [Element; 3] = [Element::Flame, Element::Tide, Element::Spark];
+    pub const ALL: [Element; 4] = [
+        Element::Flame,
+        Element::Tide,
+        Element::Spark,
+        Element::Frost,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Element::Flame => "Flame",
             Element::Tide => "Tide",
             Element::Spark => "Spark",
+            Element::Frost => "Frost",
         }
     }
 
-    /// The element that cancels this one in a queue, quietly.
-    pub fn opposite(self) -> Option<Element> {
+    /// The elements that cancel this one in a queue, quietly, one for one.
+    pub fn opposites(self) -> &'static [Element] {
         match self {
-            Element::Flame => Some(Element::Tide),
-            Element::Tide => Some(Element::Flame),
-            Element::Spark => None,
+            Element::Flame => &[Element::Tide, Element::Frost],
+            Element::Tide | Element::Frost => &[Element::Flame],
+            Element::Spark => &[],
         }
     }
 
@@ -37,7 +44,7 @@ impl Element {
         match self {
             Element::Tide => Some(Element::Spark),
             Element::Spark => Some(Element::Tide),
-            Element::Flame => None,
+            Element::Flame | Element::Frost => None,
         }
     }
 }
@@ -47,6 +54,9 @@ impl Element {
 pub enum Status {
     Soaked,
     Burning,
+    Chilled,
+    Frozen,
+    Charged,
 }
 
 impl Status {
@@ -54,6 +64,9 @@ impl Status {
         match self {
             Status::Soaked => "soaked",
             Status::Burning => "burning",
+            Status::Chilled => "chilled",
+            Status::Frozen => "frozen",
+            Status::Charged => "charged",
         }
     }
 }
@@ -63,6 +76,12 @@ pub const CAST_REACH: i32 = 6;
 pub const CAST_SPEED: u32 = 5;
 pub const SOAK_TICKS: u32 = 10;
 pub const BURN_TICKS: u32 = 3;
+pub const CHILL_TICKS: u32 = 6;
+pub const FREEZE_TICKS: u32 = 4;
+pub const CHARGE_TICKS: u32 = 8;
+pub const MELT_TICKS: u32 = 6;
+pub const PUDDLE_TICKS: u32 = 12;
+pub const ARC_REACH: i32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Queued {
@@ -81,11 +100,11 @@ pub fn queue_stone(queue: &mut Vec<Element>, stone: Element) -> Queued {
             return Queued::Fizzled(clash);
         }
     }
-    if let Some(opposite) = stone.opposite() {
-        if let Some(at) = queue.iter().rposition(|queued| *queued == opposite) {
-            queue.remove(at);
-            return Queued::Cancelled(opposite);
-        }
+    if let Some(at) = queue
+        .iter()
+        .rposition(|queued| stone.opposites().contains(queued))
+    {
+        return Queued::Cancelled(queue.remove(at));
     }
     if queue.len() >= QUEUE_MAX {
         return Queued::Full;
@@ -104,31 +123,41 @@ pub fn mix_name(queue: &[Element]) -> &'static str {
     let flame = count(queue, Element::Flame);
     let tide = count(queue, Element::Tide);
     let spark = count(queue, Element::Spark);
-    match (flame, tide, spark) {
-        (0, 0, 0) => "Nothing",
-        (1, 0, 0) => "Ember",
-        (2, 0, 0) => "Flare",
-        (_, 0, 0) => "Blaze",
-        (0, 1, 0) => "Splash",
-        (0, 2, 0) => "Drench",
-        (0, _, 0) => "Deluge",
-        (0, 0, 1) => "Spark",
-        (0, 0, 2) => "Crackle",
-        (0, 0, _) => "Thunderclap",
-        (1, 0, 1) => "Flashfire",
-        (2, 0, 1) => "Stormfire",
-        (1, 0, 2) => "Forkfire",
+    let frost = count(queue, Element::Frost);
+    match (flame, tide, spark, frost) {
+        (0, 0, 0, 0) => "Nothing",
+        (1, 0, 0, 0) => "Ember",
+        (2, 0, 0, 0) => "Flare",
+        (_, 0, 0, 0) => "Blaze",
+        (0, 1, 0, 0) => "Splash",
+        (0, 2, 0, 0) => "Drench",
+        (0, _, 0, 0) => "Deluge",
+        (0, 0, 1, 0) => "Spark",
+        (0, 0, 2, 0) => "Crackle",
+        (0, 0, _, 0) => "Thunderclap",
+        (0, 0, 0, 1) => "Chill",
+        (0, 0, 0, 2) => "Rime",
+        (0, 0, 0, _) => "Hoarfrost",
+        (1, 0, 1, 0) => "Flashfire",
+        (2, 0, 1, 0) => "Stormfire",
+        (1, 0, 2, 0) => "Forkfire",
+        (0, 1, 0, 1) => "Sleet",
+        (0, 2, 0, 1) => "Floe",
+        (0, 1, 0, 2) => "Hail",
+        (0, 0, 1, 1) => "Glint",
+        (0, 0, 2, 1) => "Crackfrost",
+        (0, 0, 1, 2) => "Icefork",
         _ => "Tangle",
     }
 }
 
 /// Bonus to the top of a bolt's hit roll from its stones: spark hits
-/// hardest, flame less and leaves a burn, tide barely and leaves a soak.
+/// hardest, flame and frost less and leave a mark, tide barely.
 pub fn bolt_bonus(queue: &[Element]) -> i32 {
     queue
         .iter()
         .map(|element| match element {
-            Element::Flame => 1,
+            Element::Flame | Element::Frost => 1,
             Element::Tide => 0,
             Element::Spark => 2,
         })
@@ -137,15 +166,21 @@ pub fn bolt_bonus(queue: &[Element]) -> i32 {
 
 /// A short line naming what the mix does, for the stone bar's hover.
 pub fn mix_hint(queue: &[Element]) -> &'static str {
-    let flame = count(queue, Element::Flame) > 0;
-    let tide = count(queue, Element::Tide) > 0;
-    let spark = count(queue, Element::Spark) > 0;
-    match (flame, tide, spark) {
-        (false, false, false) => "Queue stones, then click a foe.",
-        (true, false, false) => "Sets the target burning.",
-        (false, true, false) => "Soaks the target; puts out a burn.",
-        (false, false, true) => "Hits hard; harder on the soaked.",
-        (true, false, true) => "Hits hard and sets it burning.",
+    let has = |element| count(queue, element) > 0;
+    match (
+        has(Element::Flame),
+        has(Element::Tide),
+        has(Element::Spark),
+        has(Element::Frost),
+    ) {
+        (false, false, false, false) => "Queue stones, then click a foe.",
+        (true, false, false, false) => "Sets it burning; thaws ice.",
+        (false, true, false, false) => "Soaks it and leaves a puddle; puts out a burn.",
+        (false, false, true, false) => "Hits hard, twice on the soaked; arcs from the charged.",
+        (false, false, false, true) => "Chills it slow; freezes the soaked solid.",
+        (true, false, true, false) => "Hits hard and sets it burning.",
+        (false, true, false, true) => "Soaks and freezes it in one.",
+        (false, false, true, true) => "Hits hard and chills.",
         _ => "An odd mix.",
     }
 }
@@ -224,7 +259,24 @@ mod tests {
             }
         }
         assert!(seen > 0);
-        assert_eq!(names.len(), 12);
+        assert_eq!(names.len(), 21);
+    }
+
+    #[test]
+    fn flame_cancels_frost_too_but_frost_sits_with_tide_and_spark() {
+        let mut queue = vec![Element::Frost];
+        assert_eq!(
+            queue_stone(&mut queue, Element::Flame),
+            Queued::Cancelled(Element::Frost)
+        );
+        assert!(queue.is_empty());
+        assert_eq!(queue_stone(&mut queue, Element::Tide), Queued::Added);
+        assert_eq!(queue_stone(&mut queue, Element::Frost), Queued::Added);
+        assert_eq!(mix_name(&queue), "Sleet");
+        let mut queue = vec![Element::Spark, Element::Frost];
+        assert_eq!(mix_name(&queue), "Glint");
+        assert_eq!(queue_stone(&mut queue, Element::Frost), Queued::Added);
+        assert_eq!(mix_name(&queue), "Icefork");
     }
 
     #[test]

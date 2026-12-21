@@ -101,6 +101,7 @@ pub(crate) fn tiny_world() -> View {
 
             fires: vec![],
             casts: vec![],
+            marks: vec![],
         })),
         Instant::now(),
     );
