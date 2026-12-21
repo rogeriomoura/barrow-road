@@ -223,6 +223,7 @@ impl World {
     }
 
     pub(crate) fn on_kill(&mut self, id: u64, kind: NpcKind, tile: (i32, i32)) {
+        self.note_kill(id, kind);
         let noun = kind.noun();
         match kind {
             NpcKind::Bandit => {

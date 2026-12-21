@@ -16,6 +16,7 @@ pub(crate) mod reach;
 pub(crate) mod saves;
 pub(crate) mod settings;
 pub(crate) mod shop;
+pub(crate) mod square;
 pub(crate) mod stacks;
 
 use std::fs;

@@ -1,6 +1,6 @@
 use barrow_proto::proto::{QuestId, QuestProgress, QuestStage, SelfView, SideStage};
 
-use barrow_proto::quests::{progress_in, DEEP_CUT_COAL, WARDEN_MARKED};
+use barrow_proto::quests::{progress_in, DEEP_CUT_COAL, WARDEN_MARKED, WOLVES_TO_CULL};
 
 use crate::hud::quest_marks::quest_objective;
 use crate::layout::{INV_ROWS, SLOT_PX};
@@ -13,7 +13,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 17] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 19] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -59,6 +59,8 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 17] = [
         "stones",
         "soak a beast with tide, then hit it with a spark",
     ),
+    (QuestId::Rope, "rope", "two hides and a log for Nell's well"),
+    (QuestId::Wolves, "wolves", "kill wolves east of the square"),
 ];
 
 fn objective(progress: &QuestProgress, base: &str) -> String {
@@ -67,6 +69,8 @@ fn objective(progress: &QuestProgress, base: &str) -> String {
         QuestId::WardenBlade if progress.step >= WARDEN_MARKED => {
             "collect your marked blade from the Marshal".into()
         }
+        QuestId::Wolves if progress.count >= WOLVES_TO_CULL => "tell Rowan it is quiet".into(),
+        QuestId::Wolves => format!("{base} ({}/{WOLVES_TO_CULL})", progress.count),
         QuestId::Stones if progress.step >= 1 => "tell Oss the spark ran through".into(),
         _ => base.into(),
     }

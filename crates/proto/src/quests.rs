@@ -1,7 +1,7 @@
 use crate::proto::{QuestId, QuestProgress, QuestStage, SideStage, Skill};
 
 impl QuestId {
-    pub const ALL: [QuestId; 17] = [
+    pub const ALL: [QuestId; 19] = [
         QuestId::Hides,
         QuestId::Lantern,
         QuestId::Herbs,
@@ -19,6 +19,8 @@ impl QuestId {
         QuestId::WatchMail,
         QuestId::WardenBlade,
         QuestId::Stones,
+        QuestId::Rope,
+        QuestId::Wolves,
     ];
 
     pub fn index(self) -> usize {
@@ -33,6 +35,9 @@ pub const WATCH_MAIL_TIER: u8 = 1;
 pub const WARDEN_TIER: u8 = 2;
 pub const WARDEN_GRADE: u8 = 2;
 pub const WARDEN_MARKED: u8 = 1;
+pub const ROPE_HIDES: u32 = 2;
+pub const ROPE_LOGS: u32 = 1;
+pub const WOLVES_TO_CULL: u32 = 5;
 
 pub fn title(quest: QuestId) -> &'static str {
     match quest {
@@ -53,6 +58,8 @@ pub fn title(quest: QuestId) -> &'static str {
         QuestId::WatchMail => "Mail for the Watch",
         QuestId::WardenBlade => "The Warden's Blade",
         QuestId::Stones => "Weather in the Hand",
+        QuestId::Rope => "A Rope for the Well",
+        QuestId::Wolves => "Five Fewer Wolves",
     }
 }
 
@@ -81,7 +88,9 @@ pub fn needs(id: QuestId) -> Needs {
             | QuestId::Timber
             | QuestId::Quarry
             | QuestId::Catch
-            | QuestId::Stones => (&[], &[], false),
+            | QuestId::Stones
+            | QuestId::Rope
+            | QuestId::Wolves => (&[], &[], false),
         };
     Needs {
         quests,
@@ -113,6 +122,8 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
         QuestId::WatchMail => &[(Skill::Defence, 200)],
         QuestId::WardenBlade => &[(Skill::Attack, 300), (Skill::Blacksmithing, 300)],
         QuestId::Stones => &[(Skill::Casting, 250), (Skill::Hitpoints, 60)],
+        QuestId::Rope => &[(Skill::Woodworking, 50)],
+        QuestId::Wolves => &[(Skill::Attack, 100)],
     }
 }
 

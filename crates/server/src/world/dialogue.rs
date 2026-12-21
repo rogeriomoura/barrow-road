@@ -174,18 +174,17 @@ impl World {
             self.clear_intent(id);
             return;
         };
-        let (text, options): (&str, &[&str]) = match title.as_str() {
-            "Rowan" => (
-                "Wolves den east of the square.",
-                &["Which way?", "Not now."],
+        match title.as_str() {
+            "Rowan" => self.talk_rowan(id, npc_id),
+            "Nell" => self.talk_nell(id, npc_id),
+            _ => self.say_menu(
+                id,
+                npc_id,
+                &title,
+                "The square is quiet today.",
+                &["Not now."],
             ),
-            "Nell" => (
-                "The well water is cold and clean.",
-                &["Is the square safe?", "Not now."],
-            ),
-            _ => ("The square is quiet today.", &["Not now."]),
-        };
-        self.say_menu(id, npc_id, &title, text, options);
+        }
     }
 
     fn choose_townsfolk(&mut self, id: u64, npc_id: u64, choice: &str) {
@@ -195,21 +194,9 @@ impl World {
             .find(|npc| npc.id == npc_id)
             .map(|npc| npc.title.clone())
             .unwrap_or_default();
-        match (title.as_str(), choice) {
-            ("Rowan", "Which way?") => self.say_menu(
-                id,
-                npc_id,
-                "Rowan",
-                "East, past the gate. Don't take the south road alone.",
-                &["Goodbye."],
-            ),
-            ("Nell", "Is the square safe?") => self.say_menu(
-                id,
-                npc_id,
-                "Nell",
-                "Come back to the square if you hear howling.",
-                &["Goodbye."],
-            ),
+        match title.as_str() {
+            "Rowan" => self.choose_rowan(id, npc_id, choice),
+            "Nell" => self.choose_nell(id, npc_id, choice),
             _ => self.clear_dialogue(id),
         }
     }

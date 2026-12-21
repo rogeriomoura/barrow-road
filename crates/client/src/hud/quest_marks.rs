@@ -3,8 +3,8 @@ use std::time::Instant;
 use barrow_proto::ground;
 use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage, Skill};
 use barrow_proto::quests::{
-    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER,
-    WATCH_MAIL_TIER,
+    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, ROPE_HIDES, ROPE_LOGS, WARDEN_GRADE,
+    WARDEN_MARKED, WARDEN_TIER, WATCH_MAIL_TIER, WOLVES_TO_CULL,
 };
 
 use crate::camera::Camera;
@@ -29,7 +29,7 @@ pub(crate) fn paint_quest_marks(
         .npcs
         .values()
         .filter_map(|sprite| {
-            let mark = quest_mark(you, &sprite.kind)?;
+            let mark = quest_mark(you, &giver(&sprite.kind, &sprite.name))?;
             let (x, y) = sprite.motion.at(now, tick);
             let phase = sprite.id as f32 * 1.7;
             quest_mark_box(
@@ -105,6 +105,14 @@ pub(crate) enum QuestMark {
     TurnIn,
 }
 
+/// Who a mark belongs to: the kind, or the name for townsfolk, who share one.
+pub(crate) fn giver(kind: &str, name: &str) -> String {
+    match kind {
+        "townsfolk" => name.to_lowercase(),
+        _ => kind.to_string(),
+    }
+}
+
 pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
     let after = |id: QuestId| journal_stage(you, id) == SideStage::Done;
     match kind {
@@ -118,6 +126,20 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
             SideStage::NotStarted => offered(you, QuestId::DeepCut),
             SideStage::Accepted => (carried(you, ItemKind::Coal) > 0).then_some(QuestMark::TurnIn),
             SideStage::Done => None,
+        },
+        "nell" => match journal_stage(you, QuestId::Rope) {
+            SideStage::NotStarted => offered(you, QuestId::Rope),
+            SideStage::Accepted => (carried(you, ItemKind::Hide) >= ROPE_HIDES
+                && carried(you, ItemKind::Log) >= ROPE_LOGS)
+                .then_some(QuestMark::TurnIn),
+            SideStage::Done => None,
+        },
+        "rowan" => match progress_in(&you.journal, QuestId::Wolves).map(|p| (p.stage, p.count)) {
+            None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::Wolves),
+            Some((SideStage::Accepted, felled)) => {
+                (felled >= WOLVES_TO_CULL).then_some(QuestMark::TurnIn)
+            }
+            Some((SideStage::Done, _)) => None,
         },
         "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
         "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
