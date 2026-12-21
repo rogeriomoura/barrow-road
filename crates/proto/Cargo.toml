@@ -1,0 +1,11 @@
+[package]
+name = "barrow-proto"
+version.workspace = true
+edition.workspace = true
+description = "Wire types, tile legend, and animation shared by the Barrow Road server and client"
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

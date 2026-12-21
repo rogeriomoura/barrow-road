@@ -1,0 +1,17 @@
+[package]
+name = "barrow-client"
+version.workspace = true
+edition.workspace = true
+description = "Software-rendered window client for The Barrow Road"
+
+[[bin]]
+name = "client"
+path = "src/main.rs"
+
+[dependencies]
+barrow-proto.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+winit.workspace = true
+softbuffer.workspace = true
+fontdue.workspace = true

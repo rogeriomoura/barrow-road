@@ -1,17 +1,25 @@
-[package]
-name = "barrow-road"
+[workspace]
+members = ["crates/proto", "crates/server", "crates/client"]
+resolver = "2"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
-description = "Tick-based multiplayer server for The Barrow Road"
-default-run = "barrow-road"
 
-[profile.dev.package.barrow-road]
-opt-level = 3
-
-[dependencies]
+[workspace.dependencies]
+barrow-proto = { path = "crates/proto" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 winit = "0.30"
 softbuffer = "0.4"
 fontdue = "0.9.5"
+
+[profile.dev.package.barrow-proto]
+opt-level = 3
+
+[profile.dev.package.barrow-road]
+opt-level = 3
+
+[profile.dev.package.barrow-client]
+opt-level = 3

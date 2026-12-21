@@ -1,0 +1,12 @@
+[package]
+name = "barrow-road"
+version.workspace = true
+edition.workspace = true
+description = "Tick-based multiplayer server for The Barrow Road"
+default-run = "barrow-road"
+
+[dependencies]
+barrow-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

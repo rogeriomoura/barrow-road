@@ -1,0 +1,8 @@
+//! Code shared by the Barrow Road server and client: the wire protocol,
+//! the tile legend, and the animation poses both sides agree on.
+
+#![forbid(unsafe_code)]
+
+pub mod anim;
+pub mod ground;
+pub mod proto;

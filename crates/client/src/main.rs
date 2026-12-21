@@ -7,9 +7,9 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use barrow_road::anim::{self, Limb};
-use barrow_road::ground;
-use barrow_road::proto::{
+use barrow_proto::anim::{self, Limb};
+use barrow_proto::ground;
+use barrow_proto::proto::{
     xp_until_next, ActorView, Channel, ClientMsg, Dialogue, FireView, Gear, GroundItemView,
     ItemKind, Message, QuestId, QuestProgress, QuestStage, Recipe, ResourceKind, ResourceView,
     SelfView, ServerMsg, SideStage, Skill, SkillState, SlotState, Snapshot, XpGain,
@@ -190,7 +190,7 @@ impl View {
             height: 0,
             tiles: Vec::new(),
             view_radius: 15,
-            tick_ms: barrow_road::proto::TICK_MS,
+            tick_ms: barrow_proto::proto::TICK_MS,
             server_tick: 0,
             you: None,
             you_motion: None,
@@ -8496,7 +8496,7 @@ fn draw_quest_tracker(panel_x: i32, top: i32, you: &SelfView, max_w: i32) {
     }
 }
 
-fn coin_total(slots: &[barrow_road::proto::SlotState]) -> u32 {
+fn coin_total(slots: &[barrow_proto::proto::SlotState]) -> u32 {
     slots
         .iter()
         .filter(|slot| slot.kind == ItemKind::Coin)
@@ -10412,8 +10412,14 @@ const TEXT_PX: f32 = 11.0;
 const LINE: i32 = 14;
 const CAP_HEIGHT: f32 = 0.727;
 const GLYPH_CACHE_LIMIT: usize = 4096;
-const INTER_REGULAR: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
-const INTER_SEMIBOLD: &[u8] = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf");
+const INTER_REGULAR: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/fonts/Inter-Regular.ttf"
+));
+const INTER_SEMIBOLD: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/fonts/Inter-SemiBold.ttf"
+));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Weight {
@@ -11932,7 +11938,7 @@ mod tests {
     #[test]
     fn coins_add_across_the_bag() {
         let slots = [
-            barrow_road::proto::SlotState {
+            barrow_proto::proto::SlotState {
                 index: 0,
                 kind: ItemKind::Coin,
                 count: 12,
@@ -11940,7 +11946,7 @@ mod tests {
                 tier: 0,
                 grade: 0,
             },
-            barrow_road::proto::SlotState {
+            barrow_proto::proto::SlotState {
                 index: 1,
                 kind: ItemKind::Meat,
                 count: 2,
@@ -11948,7 +11954,7 @@ mod tests {
                 tier: 0,
                 grade: 0,
             },
-            barrow_road::proto::SlotState {
+            barrow_proto::proto::SlotState {
                 index: 2,
                 kind: ItemKind::Coin,
                 count: 5,
@@ -12112,7 +12118,7 @@ mod tests {
     }
 
     fn ned_dialogue() -> Dialogue {
-        let offer = |kind, price| barrow_road::proto::Offer { kind, price };
+        let offer = |kind, price| barrow_proto::proto::Offer { kind, price };
         Dialogue {
             npc: 13,
             name: "Ned".into(),
@@ -12333,7 +12339,7 @@ mod tests {
     fn the_shop_window_stays_inside_the_view_at_any_scale() {
         let mut ned = ned_dialogue();
         for kind in ALL_ITEMS {
-            ned.shop.push(barrow_road::proto::Offer { kind, price: 9 });
+            ned.shop.push(barrow_proto::proto::Offer { kind, price: 9 });
         }
         for (sw, sh, factor, zoom) in [
             (2200, 1520, 2.0, 0),
@@ -12387,7 +12393,7 @@ mod tests {
                 blit_icon(&mut sheet, size, at, &icon);
             }
         }
-        std::fs::write("target/icon_sheet.png", encode_png(&sheet, w as u32, h as u32)).unwrap();
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/icon_sheet.png"), encode_png(&sheet, w as u32, h as u32)).unwrap();
     }
 
     #[test]

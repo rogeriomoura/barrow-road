@@ -6,14 +6,13 @@
 
 #![forbid(unsafe_code)]
 
-pub mod anim;
 mod command;
-pub mod ground;
 mod map;
 mod net;
-pub mod proto;
 mod sim;
 mod world;
+
+pub use barrow_proto::{anim, ground, proto};
 
 use std::io;
 use std::net::SocketAddr;
