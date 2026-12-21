@@ -1,7 +1,26 @@
 use crate::proto::{Channel, ItemKind};
 
 use crate::world::npcs::{ID_HOB, ID_NED};
-use crate::world::tests::{count, open_ned, stand, world};
+use crate::world::shop::{SHOPKEEPERS, THANE_RING_PRICE};
+use crate::world::tests::{count, heard, open_ned, stand, world};
+
+#[test]
+fn nothing_sells_for_as_much_as_it_costs_at_any_counter() {
+    let ring = [(ItemKind::ThaneRing, THANE_RING_PRICE)];
+    for keeper in &SHOPKEEPERS {
+        assert!(!keeper.sells.is_empty(), "npc {}", keeper.npc);
+        for &(kind, cost) in keeper.sells {
+            for (bought, price) in SHOPKEEPERS
+                .iter()
+                .flat_map(|other| other.buys)
+                .chain(&ring)
+                .copied()
+            {
+                assert!(bought != kind || price < cost, "{kind:?} at {cost}");
+            }
+        }
+    }
+}
 
 #[test]
 fn a_new_player_buys_a_lantern_when_they_have_the_coins() {
@@ -108,6 +127,7 @@ fn selling_only_works_while_talking_to_ned() {
     world.give(id, ItemKind::Bone, 1);
     let coins = count(&world, id, ItemKind::Coin);
     world.sell(id, ItemKind::Bone);
+    assert!(heard(&world, id, "Nobody is buying that."));
     assert_eq!(count(&world, id, ItemKind::Bone), 1);
     stand(&mut world, id, ID_HOB);
     world.talk(id, ID_HOB);

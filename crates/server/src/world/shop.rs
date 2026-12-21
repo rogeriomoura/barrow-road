@@ -1,13 +1,51 @@
-use crate::proto::{Channel, Dialogue, ItemKind, Offer, QuestId, SideStage};
+use crate::proto::{Channel, ItemKind, Offer, QuestId, SideStage};
 use crate::quests::RING_KEPT;
 
 use crate::world::items::{add_stack, can_hold, count_items, item_name, take_items};
 use crate::world::npcs::ID_NED;
 use crate::world::World;
 
-const THANE_RING_PRICE: u32 = 150;
+pub(crate) const THANE_RING_PRICE: u32 = 150;
+
+type Prices = &'static [(ItemKind, u32)];
+
+/// What one NPC sells and buys, per item. The client shows a counter only
+/// for someone with goods, so `sells` is never empty. Nobody may buy a thing
+/// for as much as anyone sells it, which a test checks across the table.
+pub(crate) struct Shopkeeper {
+    pub(crate) npc: u64,
+    pub(crate) sells: Prices,
+    pub(crate) buys: Prices,
+}
+
+pub(crate) const SHOPKEEPERS: [Shopkeeper; 1] = [Shopkeeper {
+    npc: ID_NED,
+    sells: &[(ItemKind::Meat, 5), (ItemKind::Lantern, 30)],
+    buys: &[
+        (ItemKind::Hide, 3),
+        (ItemKind::Bone, 1),
+        (ItemKind::Herb, 2),
+        (ItemKind::Meat, 2),
+    ],
+}];
 
 impl World {
+    /// Opens a shopkeeper's counter under their words.
+    pub(crate) fn open_shop(&mut self, id: u64, npc_id: u64, name: &str, text: &str) {
+        self.say_menu(id, npc_id, name, text, &["Goodbye."]);
+        let Some(keeper) = SHOPKEEPERS.iter().find(|keeper| keeper.npc == npc_id) else {
+            return;
+        };
+        if let Some(dialogue) = self
+            .players
+            .get_mut(&id)
+            .and_then(|player| player.dialogue.as_mut())
+        {
+            dialogue.shop = offers(keeper.sells);
+            dialogue.buys = offers(keeper.buys);
+        }
+    }
+
     pub(crate) fn talk_ned(&mut self, id: u64, npc_id: u64) {
         let pointing = self.side(id, QuestId::Lantern) == SideStage::Accepted
             && self.items(id, ItemKind::Lantern) == 0;
@@ -39,14 +77,17 @@ impl World {
         };
         let ring = self.progress(id, QuestId::Thane);
         let takes_ring = ring.stage == SideStage::Done && ring.step == RING_KEPT;
-        self.say_menu(id, npc_id, "Ned", text, &["Goodbye."]);
-        if let Some(dialogue) = self
-            .players
-            .get_mut(&id)
-            .and_then(|player| player.dialogue.as_mut())
-        {
-            dialogue.shop = ned_offers();
-            dialogue.buys = ned_buys(takes_ring);
+        self.open_shop(id, npc_id, "Ned", text);
+        if takes_ring {
+            if let Some(dialogue) = self
+                .players
+                .get_mut(&id)
+                .and_then(|player| player.dialogue.as_mut())
+            {
+                dialogue
+                    .buys
+                    .extend(offers(&[(ItemKind::ThaneRing, THANE_RING_PRICE)]));
+            }
         }
     }
 
@@ -55,7 +96,10 @@ impl World {
             let Some(player) = self.players.get_mut(&id) else {
                 return;
             };
-            let price = ned_price(player.dialogue.as_ref(), kind);
+            let price = player
+                .dialogue
+                .as_ref()
+                .and_then(|dialogue| price_of(&dialogue.shop, kind));
             if let Some(price) = price {
                 if count_items(&player.slots, ItemKind::Coin) < price {
                     Some("You don't have enough coins.")
@@ -86,9 +130,21 @@ impl World {
             let Some(player) = self.players.get_mut(&id) else {
                 return;
             };
-            match ned_buy_price(player.dialogue.as_ref(), kind) {
-                None => Err("Ned won't buy that."),
-                Some(_) if count_items(&player.slots, kind) == 0 => Err("You don't have any."),
+            let price = player
+                .dialogue
+                .as_ref()
+                .and_then(|dialogue| price_of(&dialogue.buys, kind));
+            match price {
+                None => Err(player
+                    .dialogue
+                    .as_ref()
+                    .filter(|dialogue| !dialogue.shop.is_empty())
+                    .map_or("Nobody is buying that.".to_string(), |dialogue| {
+                        format!("{} won't buy that.", dialogue.name)
+                    })),
+                Some(_) if count_items(&player.slots, kind) == 0 => {
+                    Err("You don't have any.".to_string())
+                }
                 Some(price) => {
                     take_items(&mut player.slots, kind, 1);
                     if can_hold(&player.slots, ItemKind::Coin, price) {
@@ -96,7 +152,7 @@ impl World {
                         Ok(price)
                     } else {
                         add_stack(&mut player.slots, kind, 1);
-                        Err("Your pack is full.")
+                        Err("Your pack is full.".to_string())
                     }
                 }
             }
@@ -112,52 +168,15 @@ impl World {
     }
 }
 
-fn ned_offers() -> Vec<Offer> {
-    vec![
-        Offer {
-            kind: ItemKind::Meat,
-            price: 5,
-        },
-        Offer {
-            kind: ItemKind::Lantern,
-            price: 30,
-        },
-    ]
-}
-
-fn ned_buys(takes_ring: bool) -> Vec<Offer> {
-    let ring = takes_ring.then_some((ItemKind::ThaneRing, THANE_RING_PRICE));
-    [
-        (ItemKind::Hide, 3),
-        (ItemKind::Bone, 1),
-        (ItemKind::Herb, 2),
-        (ItemKind::Meat, 2),
-    ]
-    .into_iter()
-    .chain(ring)
-    .map(|(kind, price)| Offer { kind, price })
-    .collect()
-}
-
-fn ned_buy_price(dialogue: Option<&Dialogue>, kind: ItemKind) -> Option<u32> {
-    let dialogue = dialogue?;
-    if dialogue.npc != ID_NED {
-        return None;
-    }
-    dialogue
-        .buys
+fn offers(prices: &[(ItemKind, u32)]) -> Vec<Offer> {
+    prices
         .iter()
-        .find(|offer| offer.kind == kind)
-        .map(|offer| offer.price)
+        .map(|&(kind, price)| Offer { kind, price })
+        .collect()
 }
 
-fn ned_price(dialogue: Option<&Dialogue>, kind: ItemKind) -> Option<u32> {
-    let dialogue = dialogue?;
-    if dialogue.npc != ID_NED {
-        return None;
-    }
-    dialogue
-        .shop
+fn price_of(offers: &[Offer], kind: ItemKind) -> Option<u32> {
+    offers
         .iter()
         .find(|offer| offer.kind == kind)
         .map(|offer| offer.price)
