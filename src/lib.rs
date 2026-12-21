@@ -23,8 +23,10 @@ use tokio::net::TcpListener;
 use crate::command::Command;
 
 pub async fn run() -> io::Result<()> {
-    let sim = sim::launch(std::path::PathBuf::from("saves"));
-    let listener = TcpListener::bind("127.0.0.1:7070").await?;
+    let saves = std::env::var("BARROW_SAVES").unwrap_or_else(|_| "saves".into());
+    let addr = std::env::var("BARROW_ADDR").unwrap_or_else(|_| "127.0.0.1:7070".into());
+    let sim = sim::launch(std::path::PathBuf::from(saves));
+    let listener = TcpListener::bind(addr).await?;
     print_banner(listener.local_addr()?);
 
     let commands = sim.sender();

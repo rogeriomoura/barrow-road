@@ -420,6 +420,7 @@ pub struct World {
     next_item_id: u64,
     resources: Vec<ResourceNode>,
     fires: Vec<Campfire>,
+    dev: bool,
 }
 
 struct ResourceNode {
@@ -476,6 +477,7 @@ impl World {
             next_item_id: 1,
             resources: resource_nodes(),
             fires: Vec::new(),
+            dev: std::env::var_os("BARROW_DEV").is_some(),
         }
     }
 
@@ -737,6 +739,37 @@ impl World {
         }
     }
 
+    fn dev_command(&mut self, id: u64, line: &str) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words.as_slice() {
+            ["tp", x, y] => {
+                let (Ok(x), Ok(y)) = (x.parse::<i32>(), y.parse::<i32>()) else {
+                    return;
+                };
+                if !self.passable(x, y) {
+                    self.log(id, Channel::System, "That tile is blocked.");
+                    return;
+                }
+                if let Some(player) = self.players.get_mut(&id) {
+                    player.x = x;
+                    player.y = y;
+                    player.path.clear();
+                    player.intent = Intent::None;
+                }
+            }
+            ["give", kind, rest @ ..] => {
+                let count = rest.first().and_then(|n| n.parse().ok()).unwrap_or(1);
+                match serde_json::from_value::<ItemKind>(serde_json::Value::String(kind.to_string())) {
+                    Ok(kind) => {
+                        self.give(id, kind, count);
+                    }
+                    Err(_) => self.log(id, Channel::System, "No such item."),
+                }
+            }
+            _ => self.log(id, Channel::System, "Dev: ::tp x y, ::give kind [count]"),
+        }
+    }
+
     pub fn say(&mut self, id: u64, text: String) {
         let Some(speaker) = self.players.get(&id) else {
             return;
@@ -744,6 +777,12 @@ impl World {
         let text = clean_say(&text);
         if text.is_empty() {
             return;
+        }
+        if self.dev {
+            if let Some(rest) = text.strip_prefix("::") {
+                self.dev_command(id, rest);
+                return;
+            }
         }
         let origin = (speaker.x, speaker.y);
         let line = format!("{}: {text}", speaker.name);

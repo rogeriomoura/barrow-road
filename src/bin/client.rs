@@ -9566,8 +9566,220 @@ async fn write_msg(write: &mut OwnedWriteHalf, message: &ClientMsg) -> io::Resul
     write.write_all(line.as_bytes()).await
 }
 
+struct ShotPlan {
+    path: String,
+    screen_w: u32,
+    screen_h: u32,
+    scale: u32,
+    says: Vec<String>,
+    talk: Option<u64>,
+    choose: Vec<u8>,
+    sheet: Option<Sheet>,
+    cursor: Option<(f64, f64)>,
+    camera: Camera,
+    wait: Duration,
+}
+
+fn shot_plan(args: &[String]) -> Option<ShotPlan> {
+    let mut plan = ShotPlan {
+        path: String::new(),
+        screen_w: 1600,
+        screen_h: 1000,
+        scale: 1,
+        says: Vec::new(),
+        talk: None,
+        choose: Vec::new(),
+        sheet: None,
+        cursor: None,
+        camera: Camera::new(),
+        wait: Duration::from_millis(2500),
+    };
+    let mut found = false;
+    let mut iter = args.iter();
+    while let Some(flag) = iter.next() {
+        let mut value = || iter.next().cloned().unwrap_or_default();
+        match flag.as_str() {
+            "--shot" => {
+                plan.path = value();
+                found = true;
+            }
+            "--size" => {
+                let v = value();
+                if let Some((w, h)) = v.split_once('x') {
+                    plan.screen_w = w.parse().unwrap_or(plan.screen_w);
+                    plan.screen_h = h.parse().unwrap_or(plan.screen_h);
+                }
+            }
+            "--scale" => plan.scale = value().parse().unwrap_or(1).max(1),
+            "--say" => plan.says.push(value()),
+            "--talk" => plan.talk = value().parse().ok(),
+            "--choose" => plan.choose.extend(value().parse::<u8>().ok()),
+            "--sheet" => {
+                plan.sheet = match value().as_str() {
+                    "inventory" => Some(Sheet::Inventory),
+                    "equipment" => Some(Sheet::Equipment),
+                    "skills" => Some(Sheet::Skills),
+                    "quests" => Some(Sheet::Quests),
+                    _ => None,
+                }
+            }
+            "--cursor" => {
+                let v = value();
+                if let Some((x, y)) = v.split_once(',') {
+                    plan.cursor = x.parse().ok().zip(y.parse().ok());
+                }
+            }
+            "--yaw" => plan.camera.yaw = value().parse().unwrap_or(plan.camera.yaw),
+            "--pitch" => plan.camera.pitch = value().parse().unwrap_or(plan.camera.pitch),
+            "--distance" => {
+                plan.camera.distance = value().parse().unwrap_or(plan.camera.distance)
+            }
+            "--wait" => plan.wait = Duration::from_millis(value().parse().unwrap_or(2500)),
+            _ => {}
+        }
+    }
+    found.then_some(plan)
+}
+
+fn take_shot(name: String, addr: String, plan: ShotPlan) {
+    let (cmds, incoming) = spawn_net(name.clone(), addr.clone());
+    let mut view = View::new(&name, &addr);
+    let epoch = Instant::now();
+    let pump = |view: &mut View, until: Instant| {
+        while Instant::now() < until {
+            while let Ok(message) = incoming.try_recv() {
+                view.apply(message, Instant::now());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    pump(&mut view, Instant::now() + Duration::from_millis(400));
+    for text in &plan.says {
+        let _ = cmds.send(Cmd::Say { text: text.clone() });
+        pump(&mut view, Instant::now() + Duration::from_millis(700));
+    }
+    if let Some(npc) = plan.talk {
+        let _ = cmds.send(Cmd::Talk { npc });
+        pump(&mut view, Instant::now() + Duration::from_millis(1500));
+    }
+    for option in &plan.choose {
+        let _ = cmds.send(Cmd::Choose { option: *option });
+        pump(&mut view, Instant::now() + Duration::from_millis(1300));
+    }
+    pump(&mut view, Instant::now() + plan.wait);
+    let size = FrameSize {
+        width: plan.screen_w / plan.scale,
+        height: plan.screen_h / plan.scale,
+        scale: plan.scale,
+        screen_w: plan.screen_w,
+        screen_h: plan.screen_h,
+    };
+    let mut frame = vec![BG; (size.width * size.height) as usize];
+    let mut scene = SceneBuffer::new();
+    scene.scale = scene_scale(size);
+    let now = Instant::now();
+    view.settle_destination(now);
+    let cursor = plan.cursor.map(|(x, y)| PhysicalPosition::new(x, y));
+    paint(
+        &mut frame,
+        size.width,
+        size.height,
+        &mut scene,
+        &mut view,
+        &plan.camera,
+        "",
+        cursor,
+        now,
+        now.saturating_duration_since(epoch).as_secs_f32(),
+        plan.sheet,
+        None,
+        None,
+    );
+    let mut screen = vec![0u32; (size.screen_w * size.screen_h) as usize];
+    if scene.live {
+        let layout = layout(size.width, size.height);
+        composite(&frame, size, Some((&scene, &layout)), &mut screen);
+    } else {
+        upscale(&frame, size, &mut screen);
+    }
+    flush_text(&mut screen, size);
+    if let Err(err) = std::fs::write(&plan.path, encode_png(&screen, size.screen_w, size.screen_h)) {
+        eprintln!("cannot write {}: {err}", plan.path);
+        std::process::exit(1);
+    }
+    println!("{}", view.status);
+}
+
+fn encode_png(pixels: &[u32], width: u32, height: u32) -> Vec<u8> {
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in bytes {
+            crc ^= byte as u32;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let crc = crc32(&out[start..]);
+        out.extend_from_slice(&crc.to_be_bytes());
+    }
+    let mut raw = Vec::with_capacity((width * 3 + 1) as usize * height as usize);
+    for row in pixels.chunks(width as usize) {
+        raw.push(0);
+        for &px in row {
+            raw.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, px as u8]);
+        }
+    }
+    let mut zlib = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
+    for (i, block) in blocks.iter().enumerate() {
+        zlib.push((i + 1 == blocks.len()) as u8);
+        let len = block.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &raw {
+        a = (a + byte as u32) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 2, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &header);
+    chunk(&mut out, b"IDAT", &zlib);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
 fn main() {
-    let mut args = std::env::args().skip(1);
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    let positional: Vec<String> = all
+        .iter()
+        .scan(false, |skip, arg| {
+            let keep = !*skip && !arg.starts_with("--");
+            *skip = arg.starts_with("--");
+            Some(keep.then(|| arg.clone()))
+        })
+        .flatten()
+        .collect();
+    let mut args = positional.into_iter();
+    if let Some(plan) = shot_plan(&all) {
+        let name = args.next().unwrap_or_else(|| "Shot".into());
+        let addr = args.next().unwrap_or_else(|| "127.0.0.1:7070".into());
+        take_shot(name, addr, plan);
+        return;
+    }
     let name = args.next().unwrap_or_else(|| "Ada".into());
     let addr = args.next().unwrap_or_else(|| "127.0.0.1:7070".into());
     let (cmds, incoming) = spawn_net(name.clone(), addr.clone());
