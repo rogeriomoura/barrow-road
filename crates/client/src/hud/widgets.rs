@@ -23,27 +23,33 @@ pub(crate) fn paint_panel(
         return;
     }
     let span = (frame.h - 2).max(1) as f32;
-    for row in 1..frame.h - 1 {
-        let y = frame.y + row;
-        if y < 0 || y as u32 >= height {
-            continue;
-        }
-        let base = mix_color(PANEL_TOP, PANEL_BOTTOM, (row - 1) as f32 / span);
-        for col in 1..frame.w - 1 {
-            let x = frame.x + col;
-            if x < 0 || x as u32 >= width {
+    let x0 = (frame.x + 1).max(0);
+    let x1 = (frame.x + frame.w - 1).min(width as i32);
+    GRAIN.with(|grain| {
+        let mut grain = grain.borrow_mut();
+        grain.fit(width, height);
+        for row in 1..frame.h - 1 {
+            let y = frame.y + row;
+            if y < 0 || y as u32 >= height || x1 <= x0 {
                 continue;
             }
-            let grain = (hash2(x, y) % 7) as i32 - 3;
-            let color = shift_color(base, grain);
-            let pixel = &mut buffer[(y as u32 * width + x as u32) as usize];
-            *pixel = if opacity >= 1.0 {
-                color
+            let base = mix_color(PANEL_TOP, PANEL_BOTTOM, (row - 1) as f32 / span);
+            let shades: [u32; 7] = std::array::from_fn(|k| shift_color(base, k as i32 - 3));
+            let start = (y as u32 * width) as usize;
+            let (x0, x1) = (x0 as usize, x1 as usize);
+            let noise = &grain.row(y as u32)[x0..x1];
+            let pixels = &mut buffer[start + x0..start + x1];
+            if opacity >= 1.0 {
+                for (pixel, &k) in pixels.iter_mut().zip(noise) {
+                    *pixel = shades[k as usize];
+                }
             } else {
-                mix_color(*pixel, color, opacity)
-            };
+                for (pixel, &k) in pixels.iter_mut().zip(noise) {
+                    *pixel = mix_color(*pixel, shades[k as usize], opacity);
+                }
+            }
         }
-    }
+    });
     bevel(
         buffer,
         width,
@@ -55,6 +61,43 @@ pub(crate) fn paint_panel(
     stroke_rect(
         buffer, width, height, frame.x, frame.y, frame.w, frame.h, PANEL_RIM,
     );
+}
+
+/// `hash2(x, y) % 7` for every screen pixel, filled a row at a time on first
+/// use, so a panel's grain costs a table read instead of a hash.
+#[derive(Default)]
+struct Grain {
+    width: u32,
+    height: u32,
+    cells: Vec<u8>,
+    filled: Vec<bool>,
+}
+
+impl Grain {
+    fn fit(&mut self, width: u32, height: u32) {
+        if (self.width, self.height) != (width, height) {
+            self.width = width;
+            self.height = height;
+            self.cells = vec![0; (width * height) as usize];
+            self.filled = vec![false; height as usize];
+        }
+    }
+
+    fn row(&mut self, y: u32) -> &[u8] {
+        let start = (y * self.width) as usize;
+        let row = &mut self.cells[start..start + self.width as usize];
+        if !self.filled[y as usize] {
+            for (x, cell) in row.iter_mut().enumerate() {
+                *cell = (hash2(x as i32, y as i32) % 7) as u8;
+            }
+            self.filled[y as usize] = true;
+        }
+        row
+    }
+}
+
+thread_local! {
+    static GRAIN: std::cell::RefCell<Grain> = std::cell::RefCell::new(Grain::default());
 }
 
 pub(crate) fn bevel(
