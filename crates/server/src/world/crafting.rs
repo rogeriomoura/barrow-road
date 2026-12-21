@@ -31,6 +31,7 @@ impl World {
             if !station_beside(station, pos) {
                 match self.nearest_station(station, pos) {
                     Some(tile) => {
+                        self.clear_dialogue(id);
                         let player = self.players.get_mut(&id).unwrap();
                         player.intent = Intent::Craft(recipe, tier, tile);
                         player.path.clear();

@@ -14,6 +14,9 @@ use winit::window::{Window, WindowId};
 
 use crate::camera::{focus_point, Camera};
 use crate::frame::{paint, Hud};
+use crate::hud::bank::{
+    bank_action, bank_menu, bank_window, banking, counter_frame, trading, BankDesk,
+};
 use crate::hud::buttons::{button_at, toggle_sheet};
 use crate::hud::create::{apply_choice, create_hit};
 use crate::hud::death::death_hit;
@@ -26,7 +29,6 @@ use crate::hud::menus::{
 };
 use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
-use crate::hud::shop::{shop_window, shopping};
 use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
 use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::world_map;
@@ -124,15 +126,15 @@ impl App {
         while let Ok(incoming) = self.incoming.try_recv() {
             self.view.apply(incoming, now);
         }
-        let shopping = self
-            .view
-            .you
-            .as_ref()
-            .is_some_and(|you| shopping(you).is_some());
-        if shopping && !self.saw_shop {
+        let trading = self.view.you.as_ref().is_some_and(trading);
+        if trading && !self.saw_shop {
             self.sheet = Some(Sheet::Inventory);
+            self.view.bank_desk = BankDesk {
+                scroll: 0.0,
+                ..self.view.bank_desk
+            };
         }
-        self.saw_shop = shopping;
+        self.saw_shop = trading;
     }
 
     pub(crate) fn frame_size(&self) -> Option<FrameSize> {
@@ -186,6 +188,26 @@ impl App {
                 }
             }
             UiAction::Unequip(slot) => self.send(Cmd::Unequip { slot }),
+            UiAction::Deposit(slot) => self.send(Cmd::Deposit {
+                slot,
+                count: self.view.bank_desk.amount.count(),
+            }),
+            UiAction::DepositPack => {
+                let filled: Vec<u8> = self.view.you.as_ref().map_or_else(Vec::new, |you| {
+                    you.slots.iter().map(|item| item.index).collect()
+                });
+                for slot in filled {
+                    self.send(Cmd::Deposit {
+                        slot,
+                        count: u32::MAX,
+                    });
+                }
+            }
+            UiAction::Withdraw(piece) => self.send(Cmd::Withdraw {
+                piece,
+                count: self.view.bank_desk.amount.count(),
+            }),
+            UiAction::SetAmount(amount) => self.view.bank_desk.amount = amount,
             UiAction::Refuse(kind) => {
                 let shopkeeper = self
                     .view
@@ -304,6 +326,16 @@ impl App {
             Some(StoneHit::Frame) => return,
             None => {}
         }
+        let desk = self.view.bank_desk;
+        if let Some(action) = self
+            .view
+            .you
+            .as_ref()
+            .and_then(|you| bank_action(&layout, you, desk, position))
+        {
+            self.act(action);
+            return;
+        }
         let sheet = self.sheet;
         if let Some(slot) = filled_bag_slot(&layout, &self.view, sheet, position) {
             self.drag = Some(BagDrag {
@@ -411,12 +443,14 @@ impl App {
         let dx = position.x - drag.origin.x;
         let dy = position.y - drag.origin.y;
         let slipped = dx * dx + dy * dy >= 16.0;
+        let covered = self.view.you.as_ref().is_some_and(|you| {
+            counter_frame(&layout, you).is_some_and(|frame| frame.contains(position))
+        });
+        if covered && self.view.you.as_ref().is_some_and(banking) {
+            self.act(UiAction::Deposit(drag.slot));
+            return;
+        }
         let target = if self.sheet == Some(Sheet::Inventory) {
-            let covered = self.view.you.as_ref().is_some_and(|you| {
-                shopping(you)
-                    .and_then(|shop| shop_window(&layout, shop))
-                    .is_some_and(|window| window.frame.contains(position))
-            });
             if covered {
                 None
             } else {
@@ -482,10 +516,15 @@ impl App {
             return;
         }
         let bag_rows = self.view.you.as_ref().and_then(|you| {
-            let shop_hit = shopping(you)
-                .and_then(|shop| shop_window(&layout, shop))
-                .is_some_and(|window| window.frame.contains(position));
-            if shop_hit || self.sheet != Some(Sheet::Inventory) {
+            if let Some(window) = bank_window(&layout, you, self.view.bank_desk) {
+                if window.frame.contains(position) {
+                    return window
+                        .stack_at(you, position)
+                        .map(|(_, stack)| bank_menu(stack));
+                }
+            }
+            let covered = counter_frame(&layout, you).is_some_and(|frame| frame.contains(position));
+            if covered || self.sheet != Some(Sheet::Inventory) {
                 return None;
             }
             let bag = bag_chrome(&layout);
@@ -534,6 +573,22 @@ impl App {
         ));
     }
 
+    /// Scrolls the bank's shelves when the pointer is over them.
+    fn scroll_bank(&mut self, rows: f32) -> bool {
+        let (Some(position), Some(size)) = (self.cursor, self.frame_size()) else {
+            return false;
+        };
+        let layout = layout(size.width, size.height);
+        let Some(you) = self.view.you.as_ref().filter(|you| banking(you)) else {
+            return false;
+        };
+        if !counter_frame(&layout, you).is_some_and(|frame| frame.contains(position)) {
+            return false;
+        }
+        self.view.bank_desk.scroll_by(&layout, you, rows);
+        true
+    }
+
     fn run_menu(&mut self, act: MenuAct) {
         match act {
             MenuAct::Attack(npc) => {
@@ -573,6 +628,8 @@ impl App {
             MenuAct::Make { recipe, tier } => self.send(Cmd::Make { recipe, tier }),
             MenuAct::Sell(kind) => self.send(Cmd::Sell { kind }),
             MenuAct::Refuse(kind) => self.act(UiAction::Refuse(kind)),
+            MenuAct::Deposit { slot, count } => self.send(Cmd::Deposit { slot, count }),
+            MenuAct::Withdraw { piece, count } => self.send(Cmd::Withdraw { piece, count }),
             MenuAct::Cancel => {}
         }
     }
@@ -684,10 +741,16 @@ impl ApplicationHandler for App {
                 self.cursor = Some(position);
             }
             WindowEvent::MouseWheel { delta, .. } => match delta {
-                MouseScrollDelta::LineDelta(_, y) => self.camera.zoom(y * 1.15),
+                MouseScrollDelta::LineDelta(_, y) => {
+                    if !self.scroll_bank(-y) {
+                        self.camera.zoom(y * 1.15);
+                    }
+                }
                 MouseScrollDelta::PixelDelta(offset) => {
-                    self.camera
-                        .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
+                    if !self.scroll_bank(-offset.y as f32 / 80.0) {
+                        self.camera
+                            .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
+                    }
                 }
             },
             WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => {

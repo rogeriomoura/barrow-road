@@ -10,6 +10,7 @@ use barrow_proto::proto::{
     ResourceView, SelfView, ServerMsg, Snapshot, XpGain,
 };
 
+use crate::hud::bank::BankDesk;
 use crate::hud::sheets::{skill_name, xp_color};
 use crate::net::Incoming;
 use crate::pick::peaceful;
@@ -134,6 +135,7 @@ pub(crate) struct View {
     pub(crate) fires: Vec<FireView>,
     pub(crate) bolts: Vec<Bolt>,
     pub(crate) marks: Vec<GroundMark>,
+    pub(crate) bank_desk: BankDesk,
 }
 
 pub(crate) struct Popup {
@@ -174,6 +176,7 @@ impl View {
             fires: Vec::new(),
             bolts: Vec::new(),
             marks: Vec::new(),
+            bank_desk: BankDesk::default(),
         }
     }
 

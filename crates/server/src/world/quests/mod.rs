@@ -24,6 +24,7 @@ pub(crate) struct Line<'a> {
 impl World {
     pub(crate) fn locket_out(&self, id: u64) -> bool {
         self.items(id, ItemKind::Locket) > 0
+            || self.banked(id, ItemKind::Locket) > 0
             || self.ground.iter().any(|item| {
                 item.kind == ItemKind::Locket && item.owner.is_none_or(|owner| owner == id)
             })

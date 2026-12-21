@@ -2929,6 +2929,17 @@ pub(crate) fn npc_look(kind: &str) -> Look {
                 ..plain(0x3a2416)
             },
         ),
+        "banker" => human(
+            0x2f4668,
+            0x26262e,
+            Dress {
+                hat: Hat::Bun,
+                garb: Garb::Robe,
+                trinket: Trinket::Stole(0xc9a24a),
+                prop: Prop::Book,
+                ..plain(0x5a2e1c)
+            },
+        ),
         "apothecary" => human(
             0x3f8a7a,
             0x2a4a44,

@@ -2,7 +2,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::casting::{Element, Shape};
 use crate::gear::GearSlot;
-use crate::proto::{ItemKind, Recipe, Snapshot};
+use crate::proto::{Gear, ItemKind, Recipe, Snapshot};
 use crate::settings::SettingKey;
 
 pub enum Command {
@@ -112,6 +112,16 @@ pub enum Command {
         player: u64,
         mix: Vec<Element>,
     },
+    Deposit {
+        player: u64,
+        slot: u8,
+        count: u32,
+    },
+    Withdraw {
+        player: u64,
+        piece: Gear,
+        count: u32,
+    },
     Disconnect {
         player: u64,
     },
@@ -145,7 +155,9 @@ impl Command {
             | Command::Unqueue { player }
             | Command::Cast { player, .. }
             | Command::Loose { player, .. }
-            | Command::Recall { player, .. } => Some(*player),
+            | Command::Recall { player, .. }
+            | Command::Deposit { player, .. }
+            | Command::Withdraw { player, .. } => Some(*player),
         }
     }
 }

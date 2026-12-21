@@ -41,6 +41,7 @@ fn neighbors_talk_and_monsters_fight() {
         "grovehand",
         "quarryhand",
         "pondhand",
+        "banker",
     ] {
         assert!(matches!(interact(4, kind), Cmd::Talk { npc: 4 }), "{kind}");
     }
@@ -92,7 +93,7 @@ fn villagers_are_told_apart_by_their_tunics() {
     unique.sort_unstable();
     unique.dedup();
     assert_eq!(unique.len(), tunics.len());
-    assert_eq!(tunics.len(), 14);
+    assert_eq!(tunics.len(), 15);
 }
 
 #[test]

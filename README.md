@@ -49,6 +49,7 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
   - The same queue can take four shapes: a **bolt** at the foe you click, a **spray** at every foe within a step (weaker, and tide puddles the ground around you), a **ward** wrapped around you (each stone adds a point of defence, and whatever strikes you gets the mix back), or an **imbue** on the blade or bow in hand (the next hit that lands carries the mix and its weight).
   - Every mix you loose goes into your mix book (21 to find). Open it from the book at the end of the stone bar and click a mix to put it back in your hands in one go.
   - Bolts fly and burst. Statuses show as drips, flames, frost, ice, and crackles, on foes and players alike. A ward circles you, and an imbue glows at your weapon hand.
+- **Bank what you carry.** Maren keeps the bank in town, by the market. Talking to her opens it: 120 different stacks, and everything piles up in there, gear included, as long as metal and grade match. Pick 1, 5, 10, or All and click to move that many, right-click for a one-off amount, drag from the bag, or empty the whole pack in one click. Only you can see it, and it is saved with your character.
 - **Meet the valley.** A walled town with a market, well, and chapel. A crenellated keep. The barrow mound and its crypt. A graveyard, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower, and the farm. Higher-tier ore is guarded: copper and tin in a pit by town, iron by the ruined watchtower, coal on the barrow mound.
 - **Fight things that fight back.** Hitsplats, from level-3 rats up to level-27 barrow wights. Some hunt you. Foxes and bears only fight back. A killing blow drops the body. A mob lies there, then is gone. When you fall, a notice names what killed you, and Respawn wakes you in town. Kill loot is visible to the killer first. Items you drop are visible to everyone at once and vanish after 60 seconds.
 
@@ -110,6 +111,8 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Book at the end of the stone bar, then click a mix | Queue a mix you have cast before |
 | Tabs at the bottom right | Inventory, equipment, skills, quests, and settings |
 | Drag in the bag | Rearrange items |
+| Click, or drag from the bag, with the bank open | Store or take out the amount picked under the shelves |
+| Mouse wheel or trackpad scroll over the bank | Scroll the shelves |
 | Right-click a bag item, Drop | Drop the whole stack on your tile |
 | Shift-click a bag item | Drop it at once |
 | Click a worn piece | Take it off |

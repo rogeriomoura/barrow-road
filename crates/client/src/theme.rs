@@ -73,6 +73,7 @@ pub(crate) fn kind_color(kind: &str) -> u32 {
         "grovehand" => 0x6aaa55,
         "quarryhand" => 0xb09070,
         "pondhand" => 0x6ec4b0,
+        "banker" => 0xd8b45a,
         "player" => OTHER,
         _ => INK,
     }

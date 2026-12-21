@@ -298,7 +298,8 @@ impl World {
             | NpcKind::Fisher
             | NpcKind::Grovehand
             | NpcKind::Quarryhand
-            | NpcKind::Pondhand => {}
+            | NpcKind::Pondhand
+            | NpcKind::Banker => {}
             _ => self.drop_mob_loot(id, kind, tile),
         }
     }

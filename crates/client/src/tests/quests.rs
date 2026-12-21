@@ -44,6 +44,7 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
         "grovehand",
         "quarryhand",
         "pondhand",
+        "banker",
     ] {
         assert!(!offers_quest(&fresh, kind), "{kind}");
     }
