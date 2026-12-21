@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use barrow_proto::casting::Status;
 use barrow_proto::ground;
 
 use barrow_proto::proto::Skill;
@@ -26,6 +27,7 @@ pub(crate) fn paint_popups(
         focus,
         viewport,
     } = sight;
+    paint_warnings(layout, view, sight, now);
     for popup in &view.popups {
         let age = now.duration_since(popup.born).as_secs_f32();
         if age > 2.2 {
@@ -46,6 +48,8 @@ pub(crate) fn paint_popups(
         let side = LINE + 9;
         let icon = if popup.text == "0" {
             HudIcon::Block
+        } else if popup.text.starts_with('+') {
+            HudIcon::Mend
         } else {
             HudIcon::Splat
         };
@@ -60,6 +64,36 @@ pub(crate) fn paint_popups(
         );
         let text_w = text_width_bold(&popup.text);
         draw_text_bold(wx - text_w / 2, wy - 1, &popup.text, 0xffffff);
+    }
+}
+
+const WARNING: i32 = 22;
+
+/// A mark over every foe that is about to land its worst blow.
+fn paint_warnings(layout: &Layout, view: &View, sight: Sight, now: Instant) {
+    for sprite in view.npcs.values() {
+        if sprite.down_since.is_some() || !sprite.statuses.contains(&Status::Poised) {
+            continue;
+        }
+        let (x, y) = sprite.motion.at(now, view.tick());
+        let top = ground::foot_z(x, y) + 1.15;
+        let Some(screen) =
+            sight
+                .camera
+                .project((x + 0.5, y + 0.5, top), sight.focus, sight.viewport)
+        else {
+            continue;
+        };
+        let (wx, wy) = scene_to_window(layout, screen.x, screen.y);
+        paint_icon(
+            Picture::Hud(HudIcon::Poised),
+            HitBox {
+                x: wx - WARNING / 2,
+                y: wy - WARNING - 4,
+                w: WARNING,
+                h: WARNING,
+            },
+        );
     }
 }
 

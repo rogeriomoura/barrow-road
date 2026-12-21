@@ -213,7 +213,7 @@ impl NpcKind {
             Self::Brute => mob(13, 22, 3, 5, 5),
             Self::DireWolf => mob(14, 18, 2, 7, 5),
             Self::Bear => shy(mob(18, 28, 3, 7, 5)),
-            Self::Thane => mob(30, 90, 5, 16, 10),
+            Self::Thane => mob(30, 80, 5, 16, 10),
             Self::Spider => mob(21, 24, 3, 10, 6),
             Self::Wight => mob(27, 34, 4, 12, 9),
             Self::Lieutenant => mob(15, 30, 3, 8, 5),
@@ -335,6 +335,8 @@ pub(crate) struct Npc {
     pub(crate) statuses: Vec<Effect>,
     /// The one player this body is there for, when a quest brought it.
     pub(crate) owner: Option<u64>,
+    /// Swings since the fight began or since its last trick.
+    pub(crate) swings: u8,
 }
 
 /// A status on a body until `ticks` run out. `by` is the player whose cast
@@ -371,6 +373,7 @@ impl World {
             self.npc_wander(index);
             return;
         }
+        let falling = self.npcs[index].attack_cooldown == 1;
         if self.npcs[index].attack_cooldown > 0 {
             self.npcs[index].attack_cooldown -= 1;
         }
@@ -407,8 +410,12 @@ impl World {
         }
         self.npcs[index].target = target;
 
+        let staked = has(&self.npcs[index].statuses, Status::Staked);
         let Some(player_id) = target else {
-            self.npc_wander(index);
+            self.npcs[index].swings = 0;
+            if !staked {
+                self.npc_wander(index);
+            }
             return;
         };
         let Some(player_pos) = self
@@ -419,11 +426,14 @@ impl World {
             self.npcs[index].target = None;
             return;
         };
-        if map::chebyshev(pos, player_pos) <= MELEE {
+        let gap = map::chebyshev(pos, player_pos);
+        if gap <= MELEE {
             if cooldown == 0 {
                 self.hit_player(index, player_id);
             }
-        } else if let Some(step) = self.first_step(pos, player_pos, MELEE) {
+        } else if gap == MELEE + 1 && falling && self.npcs[index].poised() {
+            self.swing_wide(index, player_id);
+        } else if let Some(step) = self.first_step(pos, player_pos, MELEE).filter(|_| !staked) {
             if self.passable(step.0, step.1) {
                 self.npcs[index].x = step.0;
                 self.npcs[index].y = step.1;
@@ -540,6 +550,7 @@ impl World {
                 npc.watch_ticks = 0;
                 npc.talked = 0;
                 npc.statuses.clear();
+                npc.swings = 0;
             }
         }
     }
@@ -702,5 +713,6 @@ pub(crate) fn npc(id: u64, kind: NpcKind, tile: (i32, i32), title: &str) -> Npc 
         talked: 0,
         statuses: Vec::new(),
         owner: None,
+        swings: 0,
     }
 }

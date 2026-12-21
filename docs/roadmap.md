@@ -54,7 +54,7 @@ These facts shape every item below.
 | 7 | Accessibility basics | near | S | everyone |
 | 7a | World map: a full-screen map of the valley on Ctrl+M | near | S | finding places, quest givers, and the road home |
 | 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
-| 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
+| 9 | Combat styles and special attacks (done) | mid | M | combat depth, gear variety |
 | 9a | Elemental casting: a queued mix, a shape, and statuses the next tick can see (done: all four steps) | mid | M | a magician's loop that sits on the 600 ms tick |
 | 10 | Crafting leftovers (tanning rack, a use for bones) and the Firemaking question. Hide armour, including on the figure, has shipped | mid | S–M | uses for `Hide`, `Bone`, logs |
 | 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
@@ -215,12 +215,12 @@ givers and dungeon doors somewhere to be marked.
 ## Mid term
 
 ### 8. Persistence on SQLite
-
 **Done:** `world/store.rs`. One row per player: the save as a JSON body, the password hash
 in its own column, total xp and times, plus an `audit` table. Writes and loads run on their
 own thread. `save_together` writes two players and an audit row in one transaction, ready
 for trading. Old JSON saves are imported on first join. `--export NAME` prints a save.
 Still open: leaderboards, and a way to load a rescued or exported save back in.
+
 **Why:** One JSON file per player works until two players trade. A trade must change both
 saves atomically, and there is no audit trail.
 
@@ -235,8 +235,9 @@ saves atomically, and there is no audit trail.
 ### 9. Combat styles and special attacks
 **Why:** Combat today is click and wait, and the melee xp split is fixed.
 
-**Partly done:** gear now has six bonuses from one table (`proto/gear.rs`), and bows
-use their own Ranged skill. Styles and specials are still open.
+**Done:** gear has six bonuses from one table (`proto/gear.rs`), and bows use their own
+Ranged skill. Four styles, a vigour bar, Reap and Stake, and fourth-swing tricks for the
+skeleton and the Hollow Thane. Numbers are in `proto/styles.rs` and `world/tricks.rs`.
 
 **Scope:**
 - Add a style toggle (accurate, aggressive, defensive) that picks which skill gets the xp
@@ -379,6 +380,8 @@ counter it needs is in `quests/square.rs` (`quarry`, `note_kill`).
    Loot ownership extends to the party (`GroundItem::owner` becomes a set).
 
 ### 14. Day and night, then weather
+**Done:** step 1, the clock (`proto/clock.rs`, `world/clock.rs`, `hud/clock.rs`).
+
 **Why:** The valley is always at noon. A world clock that all clients share gives the
 light, the town (14a), and quests something to follow.
 

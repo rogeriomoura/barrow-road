@@ -2,6 +2,7 @@ pub(crate) mod actors;
 pub(crate) mod bank;
 pub(crate) mod create;
 pub(crate) mod dialogue;
+pub(crate) mod fight;
 pub(crate) mod hud;
 pub(crate) mod icons;
 pub(crate) mod loot;
@@ -92,6 +93,7 @@ pub(crate) fn tiny_world() -> View {
         imbue: vec![],
         mixes: vec![],
         bank: vec![],
+        fight: Default::default(),
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Box::new(Snapshot {
@@ -225,6 +227,7 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         imbue: vec![],
         mixes: vec![],
         bank: vec![],
+        fight: Default::default(),
     }
 }
 
@@ -280,6 +283,7 @@ pub(crate) fn traveler(
         imbue: vec![],
         mixes: vec![],
         bank: vec![],
+        fight: Default::default(),
     }
 }
 

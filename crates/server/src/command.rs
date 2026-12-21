@@ -4,6 +4,7 @@ use crate::casting::{Element, Shape};
 use crate::gear::GearSlot;
 use crate::proto::{Gear, ItemKind, Recipe, Snapshot};
 use crate::settings::SettingKey;
+use crate::styles::FightStyle;
 
 pub enum Command {
     Join {
@@ -122,6 +123,13 @@ pub enum Command {
         piece: Gear,
         count: u32,
     },
+    Style {
+        player: u64,
+        style: FightStyle,
+    },
+    Special {
+        player: u64,
+    },
     Disconnect {
         player: u64,
     },
@@ -157,7 +165,9 @@ impl Command {
             | Command::Loose { player, .. }
             | Command::Recall { player, .. }
             | Command::Deposit { player, .. }
-            | Command::Withdraw { player, .. } => Some(*player),
+            | Command::Withdraw { player, .. }
+            | Command::Style { player, .. }
+            | Command::Special { player } => Some(*player),
         }
     }
 }
