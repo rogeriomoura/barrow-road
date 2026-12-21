@@ -9,7 +9,7 @@ use crate::math::{add, scale, P3};
 use crate::render::composite::{blit_scene, composite, upscale};
 use crate::render::horizon::Backdrop;
 use crate::render::materials::{sample, tile_of, GroundCache, GROUND_TEXELS};
-use crate::render::painter::Painter;
+use crate::render::painter::{Facet, Painter};
 use crate::render::props::{
     draw_lamp_post, within_reach, world_changes, WorldChange, DRAUGHT_AT, LAMP_AT, LOCKET_AT,
     MILL_WHEEL_AT, WAYSTONE_AT,
@@ -19,7 +19,7 @@ use crate::render::raster::{
     Sky,
 };
 use crate::render::render_world;
-use crate::render::terrain::surface_at;
+use crate::render::terrain::{draw_tile, surface_at};
 use crate::tests::{field_with_a_wall, render_tiny, shopper, side, tiny_world};
 use crate::theme::BG;
 use crate::view::View;
@@ -486,4 +486,75 @@ fn a_finished_quest_relic_can_be_examined_on_its_tile() {
     let banner = tile_menu(&view, 5, 4, now);
     assert_eq!(banner[0].parts[1].0, "Banner");
     assert!(tile_menu(&view, 58, 24, now).is_empty());
+}
+
+/// The static triangles a tile draws, as they are kept in the mesh.
+fn tile_facets(view: &View, x: i32, y: i32) -> Vec<Facet> {
+    let viewport = Viewport {
+        x: 0.0,
+        y: 0.0,
+        w: 200.0,
+        h: 150.0,
+    };
+    let mut p = Painter {
+        lens: Camera::new().lens((x as f32, y as f32, 0.0), viewport),
+        width: 200,
+        height: 150,
+        tris: Vec::new(),
+        dynamic: Vec::new(),
+        live: false,
+        record: Some(Vec::new()),
+    };
+    draw_tile(&mut p, view, x, y, false);
+    p.record.take().unwrap_or_default()
+}
+
+fn covers(facet: &Facet, x: f32, y: f32) -> bool {
+    let [a, b, c] = facet.points;
+    let side = |p: P3, q: P3| (q.0 - p.0) * (y - p.1) - (q.1 - p.1) * (x - p.0);
+    let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+    area > 1e-6 && side(a, b) >= 0.0 && side(b, c) >= 0.0 && side(c, a) >= 0.0
+}
+
+#[test]
+fn no_solid_tile_leaves_a_hole_in_the_ground() {
+    let rows = [
+        "############",
+        "#....KKKK..#",
+        "#.RR.K..K..#",
+        "#.RR.....W.#",
+        "#....R...W.#",
+        "#.f..R.Q...#",
+        "#.S..RRQQ..#",
+        "#..........#",
+        "#.BBBBBBB..#",
+        "#.BcccccB..#",
+        "#.BccBccB..#",
+        "#.BcccccB..#",
+        "#.BBBBBBB..#",
+        "############",
+    ];
+    let mut view = View::new("Ada", "test");
+    view.width = 12;
+    view.height = rows.len() as i32;
+    view.tiles = rows.concat().chars().collect();
+    for y in 1..view.height - 1 {
+        for x in 1..view.width - 1 {
+            let facets = tile_facets(&view, x, y);
+            for (u, v) in [
+                (0.03, 0.04),
+                (0.96, 0.05),
+                (0.51, 0.53),
+                (0.04, 0.97),
+                (0.95, 0.96),
+            ] {
+                let (px, py) = (x as f32 + u, y as f32 + v);
+                assert!(
+                    facets.iter().any(|facet| covers(facet, px, py)),
+                    "{} at {x},{y} is open at {u},{v}",
+                    view.tile_at(x, y)
+                );
+            }
+        }
+    }
 }

@@ -184,7 +184,10 @@ pub(crate) fn draw_tile(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool)
         'W' | 'K' => draw_rampart(p, view, x, y, ch, dim),
         'B' => draw_bank(p, view, x, y, dim),
         'H' | 'p' => draw_house(p, view, x, y, dim),
-        'R' => draw_ruin(p, view, x, y, dim),
+        'R' => {
+            draw_ground(p, x, y, floor_under(view, x, y), dim);
+            draw_ruin(p, view, x, y, dim);
+        }
         'Q' => draw_quarry_face(p, view, x, y, dim),
         'b' | '@' => draw_mound(p, view, x, y, dim),
         _ if ground::tree_tier(ch).is_some() => {
@@ -312,10 +315,6 @@ fn draw_cliff(p: &mut Painter, view: &View, x: i32, y: i32, z: f32, dim: bool) {
             (along, along + size * 1.3),
             -size * 0.7,
             (0.0, 0.0),
-        );
-        let (lo, hi) = (
-            (lo.0.min(hi.0), lo.1.min(hi.1)),
-            (lo.0.max(hi.0), lo.1.max(hi.1)),
         );
         let g = base_at(side);
         draw_box(p, (lo.0, lo.1, g), (hi.0, hi.1, g + size * 1.4), rock);
@@ -445,14 +444,20 @@ pub(crate) fn slab(
     );
 }
 
+/// The low and high corners of a box lying against one side of a tile,
+/// `depth` into it, or out past it when `depth` is negative.
 fn side_box(x: f32, y: f32, side: Side, along: (f32, f32), depth: f32, z: (f32, f32)) -> (P3, P3) {
     let (a0, a1) = along;
-    match side {
+    let (a, b): (P3, P3) = match side {
         Side::East => ((x + 1.0 - depth, y + a0, z.0), (x + 1.0, y + a1, z.1)),
         Side::West => ((x, y + a0, z.0), (x + depth, y + a1, z.1)),
         Side::South => ((x + a0, y + 1.0 - depth, z.0), (x + a1, y + 1.0, z.1)),
         Side::North => ((x + a0, y, z.0), (x + a1, y + depth, z.1)),
-    }
+    };
+    (
+        (a.0.min(b.0), a.1.min(b.1), a.2.min(b.2)),
+        (a.0.max(b.0), a.1.max(b.1), a.2.max(b.2)),
+    )
 }
 
 fn across(side: Side) -> bool {
@@ -637,8 +642,16 @@ fn draw_bank(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
     if Side::ALL.iter().all(|&side| inner(side)) {
         slab(
             p,
-            (xf + 0.08, yf + 0.08, xf + 0.92, yf + 0.92),
-            (z - 0.3, z + 2.3),
+            (xf, yf, xf + 1.0, yf + 1.0),
+            (z - 0.3, z + 0.16),
+            stone,
+            Paint::dim(Material::Flat(0x6a645c), dim),
+            |_| true,
+        );
+        slab(
+            p,
+            (xf + 0.1, yf + 0.1, xf + 0.9, yf + 0.9),
+            (z + 0.16, z + 2.3),
             stone,
             turf,
             |_| true,
@@ -679,10 +692,6 @@ fn draw_bank(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
         for (k, along) in [0.12f32, 0.58].into_iter().enumerate() {
             let w = 0.12 + hashf(x, y, 60 + k as i32 + side as i32 * 2) * 0.08;
             let (lo, hi) = side_box(xf, yf, side, (along, along + w * 1.8), w, (0.0, 0.0));
-            let (lo, hi) = (
-                (lo.0.min(hi.0), lo.1.min(hi.1)),
-                (lo.0.max(hi.0), lo.1.max(hi.1)),
-            );
             draw_box(p, (lo.0, lo.1, z - 0.04), (hi.0, hi.1, z + w * 1.2), rock);
         }
     }
@@ -738,11 +747,14 @@ fn draw_ruin(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
     let z = ground::elevation(x, y);
     let (xf, yf) = (x as f32, y as f32);
     let ruin = |dx: i32, dy: i32| view.tile_at(x + dx, y + dy) == 'R';
-    let block = [(0, 0), (-1, 0), (0, -1), (-1, -1)]
-        .iter()
-        .any(|&(ox, oy)| {
-            ruin(ox, oy) && ruin(ox + 1, oy) && ruin(ox, oy + 1) && ruin(ox + 1, oy + 1)
-        });
+    let block_at = |dx: i32, dy: i32| {
+        [(0, 0), (-1, 0), (0, -1), (-1, -1)]
+            .iter()
+            .map(|&(ox, oy)| (ox + dx, oy + dy))
+            .any(|(ox, oy)| {
+                ruin(ox, oy) && ruin(ox + 1, oy) && ruin(ox, oy + 1) && ruin(ox + 1, oy + 1)
+            })
+    };
     let grave = !(x >= 40 && y <= 14);
     let stone = Paint::dim(
         if grave {
@@ -754,15 +766,31 @@ fn draw_ruin(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
     );
     let cap = Paint::dim(Material::Moss, dim);
     let rock = Paint::dim(Material::Rock, dim);
-    if block {
-        let h = 2.1 + hashf(x, y, 4) * 0.9;
-        slab(
-            p,
-            (xf, yf, xf + 1.0, yf + 1.0),
-            (z - 0.3, z + h),
-            stone,
+    if block_at(0, 0) {
+        let height = |tx: i32, ty: i32| 2.1 + hashf(tx, ty, 4) * 0.9;
+        let h = height(x, y);
+        for side in Side::ALL {
+            let (dx, dy) = side.step();
+            let shared = if block_at(dx, dy) {
+                height(x + dx, y + dy)
+            } else {
+                -0.3
+            };
+            if shared < h {
+                p.face(
+                    &side.rect(xf, yf, (0.0, 1.0), (z + shared, z + h), 0.0),
+                    stone,
+                );
+            }
+        }
+        p.face(
+            &[
+                (xf, yf, z + h),
+                (xf + 1.0, yf, z + h),
+                (xf + 1.0, yf + 1.0, z + h),
+                (xf, yf + 1.0, z + h),
+            ],
             cap,
-            |_| true,
         );
         let (ox, oy) = (hashf(x, y, 5) * 0.5, hashf(x, y, 6) * 0.5);
         slab(
@@ -1047,13 +1075,7 @@ fn draw_barrow_door(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
             let top = 1.0 - k as f32 * 0.3;
             let (lo, hi) = side_box(xf, yf, back, along, reach + 0.3, (z - 0.05, z + top));
             let shift = |v: P3| (v.0 - dx as f32 * reach, v.1 - dy as f32 * reach, v.2);
-            let (lo, hi) = (shift(lo), shift(hi));
-            draw_box(
-                p,
-                (lo.0.min(hi.0), lo.1.min(hi.1), lo.2),
-                (lo.0.max(hi.0), lo.1.max(hi.1), hi.2),
-                wall,
-            );
+            draw_box(p, shift(lo), shift(hi), wall);
         }
     }
 }
