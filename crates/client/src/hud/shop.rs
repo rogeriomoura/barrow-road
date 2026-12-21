@@ -1,7 +1,7 @@
 use barrow_proto::proto::{Dialogue, ItemKind, SelfView};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::widgets::{engrave, inset, paint_chrome, paint_raised, paint_well};
+use crate::hud::widgets::{engrave, inset, paint_chrome, paint_raised, paint_well, Canvas};
 use crate::icons::paint_item_icon;
 use crate::layout::{message_panel, HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, LINE};
@@ -110,20 +110,18 @@ pub(crate) fn sell_price(dialogue: &Dialogue, kind: ItemKind) -> Option<u32> {
         .map(|offer| offer.price)
 }
 
-pub(crate) fn paint_shop_window(buffer: &mut [u32], width: u32, height: u32, window: &ShopWindow) {
+pub(crate) fn paint_shop_window(canvas: &mut Canvas, window: &ShopWindow) {
     let frame = window.frame;
-    paint_chrome(buffer, width, height, frame);
+    paint_chrome(canvas, frame);
     draw_text_bold(window.title_at.0, window.title_at.1, &window.title, GOLD);
     engrave(
-        buffer,
-        width,
-        height,
+        canvas,
         frame.x + 6,
         frame.y + SHOP_PAD + LINE + 3,
         frame.w - 12,
     );
     let close = window.close;
-    paint_raised(buffer, width, height, close, false);
+    paint_raised(canvas, close, false);
     draw_text(
         close.x + (close.w - text_width("Close")) / 2,
         close.y + (close.h - 8) / 2 - 1,
@@ -131,7 +129,7 @@ pub(crate) fn paint_shop_window(buffer: &mut [u32], width: u32, height: u32, win
         PARCHMENT,
     );
     for &(cell, kind, price) in &window.slots {
-        paint_well(buffer, width, height, cell);
+        paint_well(canvas, cell);
         let label = price.to_string();
         paint_item_icon(
             kind,

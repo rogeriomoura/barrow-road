@@ -3,7 +3,7 @@
 use barrow_proto::proto::SelfView;
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::widgets::{paint_chrome, paint_raised, paint_title};
+use crate::hud::widgets::{paint_chrome, paint_raised, paint_title, Canvas};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, hide_text_under, wrap};
 use crate::theme::{GOLD, INK};
@@ -29,9 +29,7 @@ fn button(frame: HitBox) -> HitBox {
 }
 
 pub(crate) fn paint_death(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
     you: &SelfView,
     cursor: Option<PhysicalPosition<f64>>,
@@ -42,15 +40,15 @@ pub(crate) fn paint_death(
     let frame = death_frame(layout);
     let button = button(frame);
     hide_text_under(frame);
-    paint_chrome(buffer, width, height, frame);
-    paint_title(buffer, width, height, frame, "You have fallen");
+    paint_chrome(canvas, frame);
+    paint_title(canvas, frame, "You have fallen");
     let mut y = frame.y + 40;
     for row in wrap(line, frame.w - 32) {
         draw_text(frame.x + 16, y, &row, INK);
         y += 18;
     }
     let hot = cursor.is_some_and(|position| button.contains(position));
-    paint_raised(buffer, width, height, button, hot);
+    paint_raised(canvas, button, hot);
     draw_text_bold(button.x + 150, button.y + 7, "Respawn", GOLD);
 }
 

@@ -4,7 +4,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use crate::hud::minimap::BRASS;
 use crate::hud::shop::{paint_shop_window, shop_window};
-use crate::hud::widgets::{engrave, fill_rect, paint_chrome, paint_well, stroke_rect};
+use crate::hud::widgets::{engrave, fill_rect, paint_chrome, paint_well, stroke_rect, Canvas};
 use crate::layout::{message_panel, HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, wrap, LINE};
 use crate::theme::{DIM, GOLD, HOVER, INK, MARSHAL};
@@ -162,32 +162,19 @@ pub(crate) fn dialogue_key(dialogue: &Dialogue, key: &Key, say_empty: bool) -> O
 const LINK: u32 = 0x8cc8ff;
 
 pub(crate) fn paint_dialogue(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
     dialogue: &Dialogue,
     cursor: Option<PhysicalPosition<f64>>,
 ) {
     let chrome = dialogue_chrome(layout, dialogue);
     let frame = chrome.frame;
-    paint_chrome(buffer, width, height, frame);
-    fill_rect(
-        buffer,
-        width,
-        height,
-        frame.x + 1,
-        frame.y + 1,
-        frame.w - 2,
-        2,
-        BRASS,
-    );
+    paint_chrome(canvas, frame);
+    fill_rect(canvas, frame.x + 1, frame.y + 1, frame.w - 2, 2, BRASS);
     draw_text_bold(chrome.name_at.0, chrome.name_at.1, &dialogue.name, GOLD);
     draw_text(chrome.hint_at.0, chrome.hint_at.1, &chrome.hint, DIM);
     engrave(
-        buffer,
-        width,
-        height,
+        canvas,
         frame.x + DIALOGUE_PAD,
         chrome.rule_y - 1,
         frame.w - DIALOGUE_PAD * 2,
@@ -205,22 +192,13 @@ pub(crate) fn paint_dialogue(
     for (index, (label, row)) in chrome.labels.iter().zip(&chrome.options).enumerate() {
         let lit = hot == Some(index);
         if lit {
-            fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, 0x4a3d24);
-            stroke_rect(buffer, width, height, row.x, row.y, row.w, row.h, HOVER);
+            fill_rect(canvas, row.x, row.y, row.w, row.h, 0x4a3d24);
+            stroke_rect(canvas, row.x, row.y, row.w, row.h, HOVER);
         } else {
-            paint_well(buffer, width, height, *row);
+            paint_well(canvas, *row);
         }
         if lit {
-            fill_rect(
-                buffer,
-                width,
-                height,
-                row.x + 1,
-                row.y + 1,
-                3,
-                row.h - 2,
-                HOVER,
-            );
+            fill_rect(canvas, row.x + 1, row.y + 1, 3, row.h - 2, HOVER);
         }
         let text_y = row.y + (row.h - 8) / 2;
         if chrome.closes {
@@ -247,6 +225,6 @@ pub(crate) fn paint_dialogue(
         }
     }
     if let Some(window) = shop_window(layout, dialogue) {
-        paint_shop_window(buffer, width, height, &window);
+        paint_shop_window(canvas, &window);
     }
 }

@@ -4,11 +4,11 @@ use std::time::Instant;
 use barrow_proto::proto::ItemKind;
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::Camera;
+use crate::camera::{Camera, Sight};
 use crate::hud::inventory::paint_item_hover;
 use crate::hud::menus::{resource_label, station_at, station_label};
 use crate::hud::sheets::{blocks_ground, Sheet};
-use crate::hud::widgets::{blend_rect, stroke_rect};
+use crate::hud::widgets::{blend_rect, stroke_rect, Canvas};
 use crate::items::ground_name;
 use crate::layout::{scene_mouse, HitBox, Layout, Viewport};
 use crate::pick::{actor_at, ground_tile, npc_on_tile, peaceful};
@@ -115,22 +115,31 @@ fn hovered_actor<'a>(
 }
 
 pub(crate) fn paint_hover(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
     view: &View,
-    camera: &Camera,
-    focus: (f32, f32, f32),
-    viewport: Viewport,
+    sight: Sight,
     cursor: Option<PhysicalPosition<f64>>,
     now: Instant,
     sheet: Option<Sheet>,
 ) {
+    let Sight {
+        camera,
+        focus,
+        viewport,
+    } = sight;
     let (Some(position), Some(you)) = (cursor, view.you.as_ref()) else {
         return;
     };
-    if paint_item_hover(layout, width, height, view, you, position, sheet) {
+    if paint_item_hover(
+        layout,
+        canvas.width,
+        canvas.height,
+        view,
+        you,
+        position,
+        sheet,
+    ) {
         return;
     }
     if blocks_ground(layout, sheet, Some(you), position) {
@@ -186,10 +195,8 @@ pub(crate) fn paint_hover(
         layout,
     );
     hide_text_under(frame);
-    blend_rect(buffer, width, height, frame, TIP_BG, 0.86);
-    stroke_rect(
-        buffer, width, height, frame.x, frame.y, frame.w, frame.h, TIP_EDGE,
-    );
+    blend_rect(canvas, frame, TIP_BG, 0.86);
+    stroke_rect(canvas, frame.x, frame.y, frame.w, frame.h, TIP_EDGE);
     let mut x = frame.x + 5;
     for (text, color) in &label.parts {
         draw_text(x, frame.y + (frame.h - 8) / 2, text, *color);

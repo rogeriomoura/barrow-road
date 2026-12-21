@@ -6,6 +6,7 @@ use crate::world::items::{
     add_stack, can_hold, can_hold_piece, gear_phrase, item_name, item_phrase, take_items,
 };
 use crate::world::movement::STEP_DIRS;
+use crate::world::quests::Line;
 use crate::world::skills::{grade_for, tier_level, BLACKSMITHING, COOKING, CRAFTING, WOODWORKING};
 use crate::world::{Intent, World};
 
@@ -395,9 +396,7 @@ impl World {
         quest: QuestId,
         index: usize,
         coins: u32,
-        npc: u64,
-        name: &str,
-        text: &str,
+        thanks: Line,
     ) {
         let Some(player) = self.players.get_mut(&id) else {
             return;
@@ -409,7 +408,7 @@ impl World {
             return;
         }
         self.complete_quest(id, quest);
-        self.say_menu(id, npc, name, text, &["Goodbye."]);
+        self.say_menu(id, thanks.npc, thanks.name, thanks.text, &["Goodbye."]);
     }
 
     fn fire_beside(&self, x: i32, y: i32) -> bool {

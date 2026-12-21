@@ -228,10 +228,8 @@ pub(crate) fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool
         );
         draw_prism(
             p,
-            (tx, ty, peak + 0.75),
-            (tx, ty, peak + 1.25),
-            round(0.3),
-            round(0.01),
+            ((tx, ty, peak + 0.75), (tx, ty, peak + 1.25)),
+            (round(0.3), round(0.01)),
             (1.0, 0.0, 0.0),
             4,
             roof,
@@ -294,10 +292,8 @@ pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: 
             soft_shadow(p, cx + 0.12, cy + 0.06, 0.5 * s, 0.42 * s);
             draw_prism(
                 p,
-                (cx, cy, z - 0.05),
-                (cx + lean * 0.3, cy, z + 0.82 * s),
-                round(0.09 * s),
-                round(0.055 * s),
+                ((cx, cy, z - 0.05), (cx + lean * 0.3, cy, z + 0.82 * s)),
+                (round(0.09 * s), round(0.055 * s)),
                 (1.0, 0.0, 0.0),
                 7,
                 tree_bark(0, dim),
@@ -316,8 +312,7 @@ pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: 
                     (crown + offset.0 * s, cy + offset.1 * s, z + offset.2 * s),
                     world,
                     scale(radii, s),
-                    9,
-                    5,
+                    (9, 5),
                     FULL_TURN,
                     leaves,
                 );
@@ -330,10 +325,8 @@ pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: 
             let top = (cx + lean * 0.2, cy, z + 0.7 * s);
             draw_prism(
                 p,
-                (cx, cy, z - 0.05),
-                top,
-                round(0.15 * s),
-                round(0.1 * s),
+                ((cx, cy, z - 0.05), top),
+                (round(0.15 * s), round(0.1 * s)),
                 (1.0, 0.0, 0.0),
                 8,
                 bark,
@@ -342,10 +335,8 @@ pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: 
             for (dx, dy) in [(0.3, -0.12), (-0.26, 0.16), (0.04, 0.3)] {
                 draw_prism(
                     p,
-                    top,
-                    (top.0 + dx * s, top.1 + dy * s, top.2 + 0.28 * s),
-                    round(0.07 * s),
-                    round(0.04 * s),
+                    (top, (top.0 + dx * s, top.1 + dy * s, top.2 + 0.28 * s)),
+                    (round(0.07 * s), round(0.04 * s)),
                     UP,
                     6,
                     bark,
@@ -366,8 +357,7 @@ pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: 
                     (top.0 + offset.0 * s, cy + offset.1 * s, z + offset.2 * s),
                     world,
                     scale(radii, s),
-                    9,
-                    4,
+                    (9, 4),
                     FULL_TURN,
                     leaves,
                 );
@@ -378,10 +368,8 @@ pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: 
             soft_shadow(p, cx + 0.1, cy + 0.06, 0.44 * s, 0.38 * s);
             draw_prism(
                 p,
-                (cx, cy, z - 0.05),
-                (cx, cy, z + 0.6 * s),
-                round(0.1 * s),
-                round(0.08 * s),
+                ((cx, cy, z - 0.05), (cx, cy, z + 0.6 * s)),
+                (round(0.1 * s), round(0.08 * s)),
                 (1.0, 0.0, 0.0),
                 7,
                 tree_bark(2, dim),
@@ -397,10 +385,8 @@ pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: 
                 let twist = (seed >> (index * 3)) as f32 * 0.37;
                 draw_prism(
                     p,
-                    (cx, cy, z + base * s),
-                    (cx, cy, z + (base + height) * s),
-                    round(radius * s),
-                    round(0.015),
+                    ((cx, cy, z + base * s), (cx, cy, z + (base + height) * s)),
+                    (round(radius * s), round(0.015)),
                     (twist.cos(), twist.sin(), 0.0),
                     9,
                     leaves,
@@ -408,10 +394,8 @@ pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: 
                 );
                 draw_prism(
                     p,
-                    (cx, cy, z + base * s - 0.06),
-                    (cx, cy, z + base * s),
-                    round(radius * s * 0.7),
-                    round(radius * s),
+                    ((cx, cy, z + base * s - 0.06), (cx, cy, z + base * s)),
+                    (round(radius * s * 0.7), round(radius * s)),
                     (twist.cos(), twist.sin(), 0.0),
                     9,
                     leaves,
@@ -435,10 +419,8 @@ pub(crate) fn draw_stump(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim:
     let height = 0.2 + (seed % 7) as f32 / 100.0;
     draw_prism(
         p,
-        (cx, cy, z - 0.05),
-        (cx, cy, z + height),
-        round(radius * 1.15),
-        round(radius),
+        ((cx, cy, z - 0.05), (cx, cy, z + height)),
+        (round(radius * 1.15), round(radius)),
         (1.0, 0.0, 0.0),
         9,
         tree_bark(tier, dim),
@@ -446,10 +428,8 @@ pub(crate) fn draw_stump(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim:
     );
     draw_prism(
         p,
-        (cx, cy, z + height),
-        (cx, cy, z + height + 0.01),
-        round(radius * 0.98),
-        round(radius * 0.98),
+        ((cx, cy, z + height), (cx, cy, z + height + 0.01)),
+        (round(radius * 0.98), round(radius * 0.98)),
         (1.0, 0.0, 0.0),
         9,
         Paint::dim(Material::Flat(0xd2b48a), dim),
@@ -457,10 +437,8 @@ pub(crate) fn draw_stump(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim:
     );
     draw_prism(
         p,
-        (cx, cy, z + height + 0.01),
-        (cx, cy, z + height + 0.016),
-        round(radius * 0.45),
-        round(radius * 0.45),
+        ((cx, cy, z + height + 0.01), (cx, cy, z + height + 0.016)),
+        (round(radius * 0.45), round(radius * 0.45)),
         (1.0, 0.0, 0.0),
         8,
         Paint::dim(Material::Flat(0xb08c60), dim),
@@ -515,8 +493,7 @@ pub(crate) fn draw_ore_rock(p: &mut Painter, x: i32, y: i32, ore: u8, spent: boo
             (lx, ly, z + radii.2 * 0.55),
             axes,
             radii,
-            8,
-            4,
+            (8, 4),
             FULL_TURN,
             stone,
         );
@@ -549,8 +526,7 @@ pub(crate) fn draw_ore_rock(p: &mut Painter, x: i32, y: i32, ore: u8, spent: boo
             (lx, ly, z + dz),
             axes,
             (r, r * 0.9, r * 0.7),
-            6,
-            3,
+            (6, 3),
             FULL_TURN,
             Paint::dim(Material::Flat(shine), dim),
         );
@@ -597,8 +573,7 @@ pub(crate) fn draw_furnace(p: &mut Painter, x: i32, y: i32, front: (f32, f32), d
         at(0.0, -0.03, 0.84),
         axes,
         (0.41, 0.38, 0.24),
-        10,
-        3,
+        (10, 3),
         (0.0, std::f32::consts::FRAC_PI_2),
         stone,
     );
@@ -677,8 +652,7 @@ pub(crate) fn draw_furnace_fire(p: &mut Painter, view: &View, x: i32, y: i32, ti
             at(drift, -0.17, 1.66 + rise * 0.8),
             [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP],
             (size, size, size * 0.85),
-            8,
-            3,
+            (8, 3),
             FULL_TURN,
             Paint::glaze(Material::Flat(0xb8b4ae), 0.45 * (1.0 - rise)),
         );
@@ -694,10 +668,8 @@ pub(crate) fn draw_anvil(p: &mut Painter, x: i32, y: i32, dim: bool) {
     soft_shadow(p, cx + 0.05, cy + 0.04, 0.36, 0.28);
     draw_prism(
         p,
-        (cx, cy, z - 0.04),
-        (cx, cy, z + 0.3),
-        round(0.2),
-        round(0.17),
+        ((cx, cy, z - 0.04), (cx, cy, z + 0.3)),
+        (round(0.2), round(0.17)),
         (1.0, 0.0, 0.0),
         9,
         Paint::dim(Material::Bark, dim),
@@ -705,10 +677,8 @@ pub(crate) fn draw_anvil(p: &mut Painter, x: i32, y: i32, dim: bool) {
     );
     draw_prism(
         p,
-        (cx, cy, z + 0.3),
-        (cx, cy, z + 0.305),
-        round(0.17),
-        round(0.17),
+        ((cx, cy, z + 0.3), (cx, cy, z + 0.305)),
+        (round(0.17), round(0.17)),
         (1.0, 0.0, 0.0),
         9,
         Paint::dim(Material::Flat(0xb89868), dim),
@@ -726,10 +696,8 @@ pub(crate) fn draw_anvil(p: &mut Painter, x: i32, y: i32, dim: bool) {
     );
     draw_prism(
         p,
-        (cx + 0.18, cy, z + 0.53),
-        (cx + 0.38, cy, z + 0.56),
-        (0.07, 0.045),
-        (0.008, 0.008),
+        ((cx + 0.18, cy, z + 0.53), (cx + 0.38, cy, z + 0.56)),
+        ((0.07, 0.045), (0.008, 0.008)),
         UP,
         6,
         iron,
@@ -744,10 +712,11 @@ pub(crate) fn draw_anvil(p: &mut Painter, x: i32, y: i32, dim: bool) {
     );
     draw_prism(
         p,
-        (cx - 0.12, cy + 0.02, z + 0.6),
-        (cx + 0.02, cy + 0.2, z + 0.6),
-        round(0.015),
-        round(0.015),
+        (
+            (cx - 0.12, cy + 0.02, z + 0.6),
+            (cx + 0.02, cy + 0.2, z + 0.6),
+        ),
+        (round(0.015), round(0.015)),
         UP,
         5,
         Paint::dim(Material::Flat(0x6b4428), dim),
@@ -824,8 +793,7 @@ fn draw_fishing(p: &mut Painter, x: f32, y: f32, time_secs: f32) {
             (cx, cy, z + 0.015 + phase * 0.01),
             axes,
             (radius, radius * 0.62, 0.008),
-            8,
-            2,
+            (8, 2),
             FULL_TURN,
             Paint::of(Material::Flat(0xc5e6ee)),
         );

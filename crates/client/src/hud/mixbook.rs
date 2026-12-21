@@ -5,7 +5,7 @@ use winit::dpi::PhysicalPosition;
 use crate::hud::inventory::{ItemHover, UiAction};
 use crate::hud::sheets::{sheet_box, sheet_room, SHEET_PAD};
 use crate::hud::stones::{casting_level, icon_of};
-use crate::hud::widgets::{paint_chrome, paint_title, paint_well, TITLE_H};
+use crate::hud::widgets::{paint_chrome, paint_title, paint_well, Canvas, TITLE_H};
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, LINE};
@@ -53,16 +53,10 @@ pub(crate) fn mixbook_chrome(layout: &Layout, you: Option<&SelfView>) -> MixBook
     }
 }
 
-pub(crate) fn paint_mixbook(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    layout: &Layout,
-    you: &SelfView,
-) {
+pub(crate) fn paint_mixbook(canvas: &mut Canvas, layout: &Layout, you: &SelfView) {
     let book = mixbook_chrome(layout, Some(you));
-    paint_chrome(buffer, width, height, book.frame);
-    paint_title(buffer, width, height, book.frame, "Mixes");
+    paint_chrome(canvas, book.frame);
+    paint_title(canvas, book.frame, "Mixes");
     let x = book.frame.x + SHEET_PAD;
     let line_y = book.frame.y + TITLE_H + 4;
     let found = format!("{} of {MIX_COUNT} found", you.mixes.len());
@@ -72,7 +66,7 @@ pub(crate) fn paint_mixbook(
         return;
     }
     for (hit, mix) in &book.rows {
-        paint_well(buffer, width, height, *hit);
+        paint_well(canvas, *hit);
         let open = casting_level(you) >= mix_level(mix);
         for (slot, element) in mix.iter().enumerate() {
             let picture = if open {

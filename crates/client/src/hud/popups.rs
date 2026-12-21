@@ -2,36 +2,37 @@ use std::time::Instant;
 
 use barrow_proto::ground;
 
-use crate::camera::Camera;
 use barrow_proto::proto::Skill;
 
+use crate::camera::Sight;
 use crate::hud::sheets::skill_name;
 use crate::hud::skills::skill_picture;
-use crate::hud::widgets::paint_panel;
+use crate::hud::widgets::{paint_panel, Canvas};
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
-use crate::layout::{scene_to_window, scene_viewport, HitBox, Layout, Viewport};
+use crate::layout::{scene_to_window, scene_viewport, HitBox, Layout};
 use crate::text::{draw_text_bold, text_width_bold, LINE};
 use crate::view::{Popup, View};
 
 pub(crate) fn paint_popups(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
     view: &View,
-    camera: &Camera,
-    focus: (f32, f32, f32),
-    viewport: Viewport,
+    sight: Sight,
     now: Instant,
 ) {
+    let Sight {
+        camera,
+        focus,
+        viewport,
+    } = sight;
     for popup in &view.popups {
         let age = now.duration_since(popup.born).as_secs_f32();
         if age > 2.2 {
             continue;
         }
         if popup.xp {
-            paint_xp_gain(buffer, width, height, layout, view, popup, age);
+            paint_xp_gain(canvas, layout, view, popup, age);
             continue;
         }
         let height_z = ground::foot_z(popup.x, popup.y) + 1.35;
@@ -93,15 +94,7 @@ fn drop_width(text: &str) -> i32 {
     text_width_bold(text) + 16 + DROP_ICON + 4
 }
 
-fn paint_xp_gain(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    layout: &Layout,
-    view: &View,
-    popup: &Popup,
-    age: f32,
-) {
+fn paint_xp_gain(canvas: &mut Canvas, layout: &Layout, view: &View, popup: &Popup, age: f32) {
     let peers: Vec<&Popup> = view
         .popups
         .iter()
@@ -130,7 +123,7 @@ fn paint_xp_gain(
         w: bar_w,
         h: LINE + 6,
     };
-    paint_panel(buffer, width, height, chip, 0.9);
+    paint_panel(canvas, chip, 0.9);
     if let Some(skill) = drop_skill(&popup.text) {
         paint_icon(
             skill_picture(skill),

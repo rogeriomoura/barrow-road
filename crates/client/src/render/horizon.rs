@@ -622,10 +622,11 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32) {
                 spire(p, (xf + 0.5, yf + 0.5, z + 0.3), 1.9, 0.6, color);
                 draw_prism(
                     p,
-                    (xf + 0.5, yf + 0.5, z - 0.05),
-                    (xf + 0.5, yf + 0.5, z + 0.4),
-                    (0.08, 0.08),
-                    (0.07, 0.07),
+                    (
+                        (xf + 0.5, yf + 0.5, z - 0.05),
+                        (xf + 0.5, yf + 0.5, z + 0.4),
+                    ),
+                    ((0.08, 0.08), (0.07, 0.07)),
                     (1.0, 0.0, 0.0),
                     3,
                     Paint::of(Material::Bark),
@@ -640,10 +641,8 @@ fn draw_conifer(p: &mut Painter, at: P3, size: f32) {
     let leaves = Paint::of(Material::Leaves(1));
     draw_prism(
         p,
-        (at.0, at.1, at.2 - 0.05),
-        (at.0, at.1, at.2 + 0.5 * size),
-        (0.08 * size, 0.08 * size),
-        (0.06 * size, 0.06 * size),
+        ((at.0, at.1, at.2 - 0.05), (at.0, at.1, at.2 + 0.5 * size)),
+        ((0.08 * size, 0.08 * size), (0.06 * size, 0.06 * size)),
         (1.0, 0.0, 0.0),
         3,
         Paint::of(Material::Bark),
@@ -652,10 +651,11 @@ fn draw_conifer(p: &mut Painter, at: P3, size: f32) {
     for (base, top, r) in [(0.35f32, 1.6f32, 0.55f32), (1.1, 2.5, 0.38)] {
         draw_prism(
             p,
-            (at.0, at.1, at.2 + base * size),
-            (at.0, at.1, at.2 + top * size),
-            (r * size, r * size),
-            (0.02, 0.02),
+            (
+                (at.0, at.1, at.2 + base * size),
+                (at.0, at.1, at.2 + top * size),
+            ),
+            ((r * size, r * size), (0.02, 0.02)),
             (1.0, 0.0, 0.0),
             5,
             leaves,

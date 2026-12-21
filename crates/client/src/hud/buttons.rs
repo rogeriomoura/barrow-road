@@ -1,7 +1,7 @@
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::sheets::Sheet;
-use crate::hud::widgets::{fill_rect, inset, paint_raised};
+use crate::hud::widgets::{fill_rect, inset, paint_raised, Canvas};
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{HitBox, Layout, HUD_INSET, TABS, TAB_GAP, TAB_H, TAB_W};
@@ -59,29 +59,14 @@ pub(crate) fn toggle_sheet(open: Option<Sheet>, hit: Sheet) -> Option<Sheet> {
     }
 }
 
-pub(crate) fn paint_buttons(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    layout: &Layout,
-    open: Option<Sheet>,
-) {
+pub(crate) fn paint_buttons(canvas: &mut Canvas, layout: &Layout, open: Option<Sheet>) {
     for button in hud_buttons(layout) {
         let hit = button.hit;
         let lit = open == Some(button.sheet);
         hide_text_under(hit);
-        paint_raised(buffer, width, height, hit, lit);
+        paint_raised(canvas, hit, lit);
         if lit {
-            fill_rect(
-                buffer,
-                width,
-                height,
-                hit.x + 3,
-                hit.y + hit.h - 3,
-                hit.w - 6,
-                1,
-                GOLD,
-            );
+            fill_rect(canvas, hit.x + 3, hit.y + hit.h - 3, hit.w - 6, 1, GOLD);
         }
         let side = (hit.h - 8).min(hit.w - 8);
         let icon = inset(

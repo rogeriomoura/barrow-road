@@ -1,5 +1,6 @@
 use crate::proto::{ItemKind, QuestId, SideStage};
 
+use crate::world::quests::Line;
 use crate::world::World;
 
 impl World {
@@ -60,9 +61,11 @@ impl World {
                     ItemKind::Hide,
                     3,
                     0,
-                    npc_id,
-                    "Hob",
-                    "Three hides. The mill can use these.",
+                    Line {
+                        npc: npc_id,
+                        name: "Hob",
+                        text: "Three hides. The mill can use these.",
+                    },
                 );
             }
             _ => self.clear_dialogue(id),
@@ -122,9 +125,11 @@ impl World {
                     ItemKind::Lantern,
                     1,
                     0,
-                    npc_id,
-                    "Bram",
-                    "That lantern will light the camp. Thank you.",
+                    Line {
+                        npc: npc_id,
+                        name: "Bram",
+                        text: "That lantern will light the camp. Thank you.",
+                    },
                 );
             }
             _ => self.clear_dialogue(id),
@@ -185,9 +190,11 @@ impl World {
                     ItemKind::Herb,
                     2,
                     0,
-                    npc_id,
-                    "Willa",
-                    "Two herbs. I can finish the draught.",
+                    Line {
+                        npc: npc_id,
+                        name: "Willa",
+                        text: "Two herbs. I can finish the draught.",
+                    },
                 );
             }
             _ => self.clear_dialogue(id),
@@ -252,9 +259,11 @@ impl World {
                     ItemKind::Locket,
                     1,
                     0,
-                    npc_id,
-                    "Oss",
-                    "My locket. You have my thanks.",
+                    Line {
+                        npc: npc_id,
+                        name: "Oss",
+                        text: "My locket. You have my thanks.",
+                    },
                 );
             }
             _ => self.clear_dialogue(id),

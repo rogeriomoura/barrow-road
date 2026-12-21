@@ -54,6 +54,15 @@ impl Camera {
     }
 }
 
+/// How the scene is looked at this frame: the camera, the point it orbits,
+/// and the viewport it fills.
+#[derive(Clone, Copy)]
+pub(crate) struct Sight<'a> {
+    pub(crate) camera: &'a Camera,
+    pub(crate) focus: (f32, f32, f32),
+    pub(crate) viewport: Viewport,
+}
+
 /// The eye, then the right, up and forward unit vectors.
 pub(crate) type Axes = (
     (f32, f32, f32),

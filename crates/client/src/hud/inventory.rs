@@ -14,7 +14,7 @@ use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::skills::skills_hover;
 use crate::hud::status::status_hover;
 use crate::hud::stones::stones_hover;
-use crate::hud::widgets::{inset, paint_well};
+use crate::hud::widgets::{inset, paint_well, Canvas};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
     bar_of, hide_word, item_title, metal_word, needs_met, piece_label, skill_level_of,
@@ -531,17 +531,10 @@ pub(crate) fn slot_under(panel_x: i32, top: i32, position: PhysicalPosition<f64>
     Some((row * INV_COLS + col) as u8)
 }
 
-pub(crate) fn draw_inventory(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    panel_x: i32,
-    top: i32,
-    slots: &[SlotState],
-) {
+pub(crate) fn draw_inventory(canvas: &mut Canvas, panel_x: i32, top: i32, slots: &[SlotState]) {
     for slot in 0..(INV_ROWS * INV_COLS) as u8 {
         let cell = bag_cell(panel_x, top, slot);
-        paint_well(buffer, width, height, cell);
+        paint_well(canvas, cell);
         let Some(item) = slots
             .iter()
             .find(|item| item.index == slot && item.count > 0)

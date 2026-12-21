@@ -8,6 +8,7 @@ use crate::hud::minimap::{
     actor_ink, follow_map, map_chrome, map_ink, map_pick, paint_map, player_ink, player_origin,
     screen_basis, screen_offset, terrain_ink, world_offset, MapChrome, MapPick, NEEDLE,
 };
+use crate::hud::widgets::Canvas;
 use crate::layout::{layout, Layout, Viewport, MARGIN};
 use crate::net::Cmd;
 use crate::tests::tiny_world;
@@ -109,7 +110,17 @@ fn the_needle_points_north_and_the_map_scrolls_with_it() {
     let mut camera = Camera::new();
     camera.face_north();
     let mut buffer = vec![BG; (width * height) as usize];
-    paint_map(&mut buffer, width, height, &view, &camera, &layout, now);
+    paint_map(
+        &mut Canvas {
+            buffer: &mut buffer,
+            width,
+            height,
+        },
+        &view,
+        &camera,
+        &layout,
+        now,
+    );
     let (_, ny) = needle_mean(&buffer, width, chrome);
     assert!(
         ny < chrome.compass.1 - 3,
@@ -136,7 +147,17 @@ fn the_needle_points_north_and_the_map_scrolls_with_it() {
     assert!(map_pick(&chrome, camera, origin, PhysicalPosition::new(4.0, 4.0)).is_none());
     camera.yaw = std::f32::consts::PI;
     buffer.fill(BG);
-    paint_map(&mut buffer, width, height, &view, &camera, &layout, now);
+    paint_map(
+        &mut Canvas {
+            buffer: &mut buffer,
+            width,
+            height,
+        },
+        &view,
+        &camera,
+        &layout,
+        now,
+    );
     let (_, sy) = needle_mean(&buffer, width, chrome);
     assert!(
         sy > chrome.compass.1 + 3,
@@ -170,9 +191,11 @@ fn paint_center(view: &View, layout: &Layout, width: u32, height: u32) -> Vec<u3
     camera.face_north();
     let mut buffer = vec![BG; (width * height) as usize];
     paint_map(
-        &mut buffer,
-        width,
-        height,
+        &mut Canvas {
+            buffer: &mut buffer,
+            width,
+            height,
+        },
         view,
         &camera,
         layout,

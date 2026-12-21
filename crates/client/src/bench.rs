@@ -2,8 +2,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use crate::camera::Camera;
-use crate::frame::paint;
+use crate::frame::{paint, Hud};
 use crate::hud::sheets::Sheet;
+use crate::hud::widgets::Canvas;
 use crate::layout::{layout, FrameSize};
 use crate::render::composite::{composite, upscale};
 use crate::render::raster::{scene_scale, SceneBuffer};
@@ -80,20 +81,23 @@ pub(crate) fn run_bench(frames: usize, scene: BenchScene) {
             }
             take();
             let start = Instant::now();
+            let hud = Hud {
+                sheet: scene.sheet,
+                ..Hud::default()
+            };
+            let mut canvas = Canvas {
+                buffer: &mut frame,
+                width: size.width,
+                height: size.height,
+            };
             paint(
-                &mut frame,
-                size.width,
-                size.height,
+                &mut canvas,
                 &mut buffer,
                 scene.view,
                 &scene.camera,
-                "",
-                None,
+                hud,
                 scene.now,
                 scene.time_secs,
-                scene.sheet,
-                None,
-                None,
             );
             let painted = Instant::now();
             if buffer.live {

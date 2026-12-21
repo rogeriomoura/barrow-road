@@ -2,21 +2,17 @@ use std::time::Instant;
 
 use barrow_proto::ground;
 
-use crate::camera::Camera;
-use crate::hud::widgets::{fill_rect, stroke_rect};
-use crate::layout::{scene_to_window, Layout, Viewport};
+use crate::camera::Sight;
+use crate::hud::widgets::{fill_rect, stroke_rect, Canvas};
+use crate::layout::{scene_to_window, Layout};
 use crate::theme::{HP_BACK, HP_FILL, PANEL_RIM};
 use crate::view::View;
 
 pub(crate) fn paint_bars(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
     view: &View,
-    camera: &Camera,
-    focus: (f32, f32, f32),
-    viewport: Viewport,
+    sight: Sight,
     now: Instant,
 ) {
     let tick = view.tick();
@@ -26,13 +22,9 @@ pub(crate) fn paint_bars(
         }
         let (x, y) = sprite.motion.at(now, tick);
         paint_bar(
-            buffer,
-            width,
-            height,
+            canvas,
             layout,
-            camera,
-            focus,
-            viewport,
+            sight,
             (x + 0.5, y + 0.5, ground::foot_z(x, y) + 1.15),
             sprite.hp,
             sprite.max_hp,
@@ -42,13 +34,9 @@ pub(crate) fn paint_bars(
         if bar_visible(you.hp, you.max_hp, view.you_combat, now) {
             let (x, y) = motion.at(now, tick);
             paint_bar(
-                buffer,
-                width,
-                height,
+                canvas,
                 layout,
-                camera,
-                focus,
-                viewport,
+                sight,
                 (x + 0.5, y + 0.5, ground::foot_z(x, y) + 1.15),
                 you.hp,
                 you.max_hp,
@@ -62,17 +50,18 @@ fn bar_visible(hp: i32, max_hp: i32, combat_until: Option<Instant>, now: Instant
 }
 
 fn paint_bar(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
-    camera: &Camera,
-    focus: (f32, f32, f32),
-    viewport: Viewport,
+    sight: Sight,
     point: (f32, f32, f32),
     hp: i32,
     max_hp: i32,
 ) {
+    let Sight {
+        camera,
+        focus,
+        viewport,
+    } = sight;
     let Some(screen) = camera.project(point, focus, viewport) else {
         return;
     };
@@ -84,17 +73,8 @@ fn paint_bar(
         ((bar_w * hp.clamp(0, max_hp) + max_hp - 1) / max_hp).min(bar_w)
     };
     let x = wx - bar_w / 2;
-    stroke_rect(
-        buffer,
-        width,
-        height,
-        x - 1,
-        wy - 1,
-        bar_w + 2,
-        6,
-        PANEL_RIM,
-    );
-    fill_rect(buffer, width, height, x, wy, bar_w, 4, HP_BACK);
-    fill_rect(buffer, width, height, x, wy, filled, 4, HP_FILL);
-    fill_rect(buffer, width, height, x, wy, filled, 1, 0x9be69a);
+    stroke_rect(canvas, x - 1, wy - 1, bar_w + 2, 6, PANEL_RIM);
+    fill_rect(canvas, x, wy, bar_w, 4, HP_BACK);
+    fill_rect(canvas, x, wy, filled, 4, HP_FILL);
+    fill_rect(canvas, x, wy, filled, 1, 0x9be69a);
 }

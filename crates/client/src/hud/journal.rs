@@ -6,7 +6,7 @@ use crate::hud::inventory::ItemHover;
 use crate::hud::quest_marks::quest_label;
 use crate::hud::sheets::{sheet_box, sheet_room, SHEET_PAD};
 use crate::hud::tracker::{main_objective, side_objective, side_quests, side_stage};
-use crate::hud::widgets::{paint_chrome, paint_title, TITLE_H};
+use crate::hud::widgets::{paint_chrome, paint_title, Canvas, TITLE_H};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, text_width, LINE};
 use crate::theme::{DIM, INK, QUEST_DONE, QUEST_OPEN, QUEST_TODO};
@@ -115,16 +115,10 @@ pub(crate) fn journal_chrome(layout: &Layout, you: Option<&SelfView>) -> Journal
     }
 }
 
-pub(crate) fn paint_journal(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    layout: &Layout,
-    you: &SelfView,
-) {
+pub(crate) fn paint_journal(canvas: &mut Canvas, layout: &Layout, you: &SelfView) {
     let chrome = journal_chrome(layout, Some(you));
-    paint_chrome(buffer, width, height, chrome.frame);
-    paint_title(buffer, width, height, chrome.frame, "Quests");
+    paint_chrome(canvas, chrome.frame);
+    paint_title(canvas, chrome.frame, "Quests");
     let mut last = chrome.frame.y + TITLE_H + 6;
     for row in &chrome.rows {
         if row.heading {

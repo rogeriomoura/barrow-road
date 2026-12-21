@@ -13,6 +13,14 @@ use crate::world::World;
 
 pub(crate) const WAYSTONE: (i32, i32) = (58, 24);
 
+/// Something an NPC says: who says it, under what name, and the words.
+#[derive(Clone, Copy)]
+pub(crate) struct Line<'a> {
+    pub(crate) npc: u64,
+    pub(crate) name: &'a str,
+    pub(crate) text: &'a str,
+}
+
 impl World {
     pub(crate) fn locket_out(&self, id: u64) -> bool {
         self.items(id, ItemKind::Locket) > 0
@@ -28,16 +36,14 @@ impl World {
         item: ItemKind,
         count: u32,
         coins: u32,
-        npc: u64,
-        name: &str,
-        text: &str,
+        thanks: Line,
     ) {
         self.take_kind(id, item, count);
         self.complete_quest(id, quest);
         if coins > 0 {
             self.give(id, ItemKind::Coin, coins);
         }
-        self.say_menu(id, npc, name, text, &["Goodbye."]);
+        self.say_menu(id, thanks.npc, thanks.name, thanks.text, &["Goodbye."]);
     }
 
     pub(crate) fn lend(&mut self, id: u64, quest: QuestId, tool: ItemKind) -> Lend {

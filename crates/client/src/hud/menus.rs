@@ -11,7 +11,7 @@ use crate::camera::Camera;
 use crate::hud::hover::{loot_name, HoverLabel};
 use crate::hud::minimap::BRASS;
 use crate::hud::quest_marks::carried;
-use crate::hud::widgets::{engrave, fill_rect, paint_chrome};
+use crate::hud::widgets::{engrave, fill_rect, paint_chrome, Canvas};
 use crate::items::{
     bar_of, item_title, metal_word, skill_level_of, smelt_inputs, tier_need, wood_word,
 };
@@ -586,38 +586,20 @@ pub(crate) fn open_menu(rows: Vec<MenuRow>, at: (i32, i32), win_w: u32, win_h: u
 }
 
 pub(crate) fn paint_menu(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     menu: &ActionMenu,
     cursor: Option<PhysicalPosition<f64>>,
 ) {
     let frame = menu.frame;
-    paint_chrome(buffer, width, height, frame);
+    paint_chrome(canvas, frame);
     draw_text_bold(frame.x + 9, frame.y + 5, MENU_TITLE, GOLD);
-    engrave(
-        buffer,
-        width,
-        height,
-        frame.x + 4,
-        frame.y + MENU_HEAD - 3,
-        frame.w - 8,
-    );
+    engrave(canvas, frame.x + 4, frame.y + MENU_HEAD - 3, frame.w - 8);
     let hot = cursor.and_then(|position| menu.row_at(position));
     for (index, row) in menu.rows.iter().enumerate() {
         let y = menu.row_top(index);
         if hot == Some(index) {
-            fill_rect(
-                buffer,
-                width,
-                height,
-                frame.x + 2,
-                y,
-                frame.w - 4,
-                menu.row_h,
-                0x4a3d24,
-            );
-            fill_rect(buffer, width, height, frame.x + 2, y, 2, menu.row_h, HOVER);
+            fill_rect(canvas, frame.x + 2, y, frame.w - 4, menu.row_h, 0x4a3d24);
+            fill_rect(canvas, frame.x + 2, y, 2, menu.row_h, HOVER);
         }
         let mut x = frame.x + 9;
         for (text, color) in &row.parts {

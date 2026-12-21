@@ -13,7 +13,7 @@ use crate::net::Cmd;
 use crate::pick::{interact, peaceful};
 use crate::render::actors::{
     bend, draw_figure, draw_look, gear_color, grade_trim, held, mail_color, mail_tones, npc_look,
-    player_aim, Breed, Garb, Hat, Held, Look, Prop, Trinket,
+    player_aim, Breed, Garb, Hat, Held, Kit, Look, Prop, Trinket,
 };
 use crate::render::horizon::Backdrop;
 use crate::render::materials::GroundCache;
@@ -342,16 +342,15 @@ fn sheet_models() -> Vec<(String, DrawModel)> {
             Box::new(move |p: &mut Painter, at: P3, pose: &anim::Pose| {
                 draw_figure(
                     p,
-                    at.0,
-                    at.1,
-                    at.2,
-                    (YOU, 0x1d3f6e, SKIN),
+                    at,
                     pose,
-                    weapon,
-                    armor,
-                    worn,
+                    Kit {
+                        weapon,
+                        armor,
+                        worn,
+                        work,
+                    },
                     Appearance::default(),
-                    work,
                 )
             }),
         ));
@@ -394,16 +393,15 @@ fn sheet_models() -> Vec<(String, DrawModel)> {
             Box::new(move |p: &mut Painter, at: P3, pose: &anim::Pose| {
                 draw_figure(
                     p,
-                    at.0,
-                    at.1,
-                    at.2,
-                    (YOU, 0x1d3f6e, SKIN),
+                    at,
                     pose,
-                    None,
-                    None,
-                    Worn::default(),
+                    Kit {
+                        weapon: None,
+                        armor: None,
+                        worn: Worn::default(),
+                        work: None,
+                    },
                     appearance,
-                    None,
                 )
             }),
         ));
@@ -535,16 +533,15 @@ fn death_frames() {
                 } else {
                     draw_figure(
                         p,
-                        at.0,
-                        at.1,
-                        at.2,
-                        (YOU, 0x1d3f6e, SKIN),
+                        at,
                         &pose,
-                        None,
-                        None,
-                        Worn::default(),
+                        Kit {
+                            weapon: None,
+                            armor: None,
+                            worn: Worn::default(),
+                            work: None,
+                        },
                         Appearance::default(),
-                        None,
                     );
                 }
             });

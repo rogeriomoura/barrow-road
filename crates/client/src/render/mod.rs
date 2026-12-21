@@ -23,7 +23,7 @@ use crate::camera::Camera;
 use crate::hud::quest_marks::quest_marks;
 use crate::math::{add, normalize, scale, P3};
 use crate::render::actors::{
-    draw_figure, draw_npc, monster_aim, player_aim, pose_for, pose_sprite,
+    draw_figure, draw_npc, monster_aim, player_aim, pose_for, pose_sprite, Kit, Stance,
 };
 use crate::render::casting::{body_height, draw_bolts, draw_charms, draw_puddle, draw_statuses};
 use crate::render::effects::{
@@ -38,7 +38,6 @@ use crate::render::props::{
 use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey, MESH_CHUNK};
 use crate::render::scenery::{draw_furnace_fire, draw_resource};
 use crate::render::terrain::{draw_tile, draw_water, wet};
-use crate::theme::{OTHER, SKIN, YOU};
 use crate::view::{occupied, walk_path, View};
 
 pub(crate) fn render_world(
@@ -231,37 +230,37 @@ pub(crate) fn render_world(
         }
         draw_figure(
             &mut p,
-            x,
-            y,
-            feet,
-            (OTHER, 0x245e58, SKIN),
+            (x, y, feet),
             &pose,
-            sprite.weapon,
-            sprite.armor,
-            sprite.worn,
+            Kit {
+                weapon: sprite.weapon,
+                armor: sprite.armor,
+                worn: sprite.worn,
+                work: None,
+            },
             sprite.appearance,
-            None,
         );
     }
     if let Some(motion) = view.you_motion {
-        let mut facing = view.you_facing;
-        let mut swing = view.you_swing;
-        let mut flinch = view.you_flinch;
+        let mut stance = Stance {
+            facing: view.you_facing,
+            swing: view.you_swing,
+            flinch: view.you_flinch,
+        };
         let aim = player_aim(view, now, tick);
         let ((x, y, feet), pose) = pose_for(
-            &mut facing,
+            &mut stance,
             &motion,
-            &mut swing,
-            &mut flinch,
             view.you_down,
             now,
             tick,
             time_secs,
             aim,
         );
-        view.you_facing = facing;
-        view.you_swing = swing;
-        view.you_flinch = flinch;
+        let facing = stance.facing;
+        view.you_facing = stance.facing;
+        view.you_swing = stance.swing;
+        view.you_flinch = stance.flinch;
         if let Some(you) = view.you.as_ref().filter(|you| you.hp > 0) {
             draw_statuses(&mut p, (x, y), &you.statuses, 1.5, time_secs);
             draw_charms(&mut p, (x, y), facing, &you.ward, &you.imbue, time_secs);
@@ -273,16 +272,15 @@ pub(crate) fn render_world(
             .unwrap_or((None, None, Worn::default(), Appearance::default(), None));
         draw_figure(
             &mut p,
-            x,
-            y,
-            feet,
-            (YOU, 0x1d3f6e, SKIN),
+            (x, y, feet),
             &pose,
-            weapon,
-            armor,
-            worn,
+            Kit {
+                weapon,
+                armor,
+                worn,
+                work: work.map(|kind| (kind, time_secs)),
+            },
             appearance,
-            work.map(|kind| (kind, time_secs)),
         );
     }
     draw_bolts(&mut p, view, now, time_secs);

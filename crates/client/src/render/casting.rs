@@ -32,8 +32,7 @@ fn orb(p: &mut Painter, center: P3, radius: f32, color: u32, blend: f32) {
         center,
         UP,
         (radius, radius, radius),
-        6,
-        3,
+        (6, 3),
         (-PI / 2.0, PI / 2.0),
         paint,
     );
