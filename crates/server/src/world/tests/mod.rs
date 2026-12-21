@@ -1,5 +1,6 @@
 pub(crate) mod combat;
 pub(crate) mod crafting;
+pub(crate) mod forge;
 pub(crate) mod gathering;
 pub(crate) mod items;
 pub(crate) mod players;
@@ -14,7 +15,6 @@ use crate::proto::{xp_for_level, ItemKind, QuestId, ResourceKind, SideStage};
 use crate::world::gathering::ResourceNode;
 use crate::world::items::{GroundItem, Stack};
 use crate::world::npcs::{NpcKind, ID_NED};
-use crate::world::quests::quest_index;
 use crate::world::World;
 
 pub(crate) fn world(label: &str) -> World {
@@ -88,7 +88,7 @@ pub(crate) fn stand(world: &mut World, id: u64, npc_id: u64) {
 }
 
 pub(crate) fn side(world: &World, id: u64, quest: QuestId) -> SideStage {
-    world.players[&id].journal[quest_index(quest)]
+    world.players[&id].journal[quest.index()].stage
 }
 
 pub(crate) fn open_ned(world: &mut World, id: u64) {
@@ -128,8 +128,7 @@ pub(crate) fn plant(world: &mut World, kind: ResourceKind, x: i32, y: i32) -> u6
 }
 
 pub(crate) fn mark(world: &mut World, id: u64, quest: QuestId, stage: SideStage) {
-    let index = quest_index(quest);
-    world.players.get_mut(&id).unwrap().journal[index] = stage;
+    world.players.get_mut(&id).unwrap().journal[quest.index()].stage = stage;
 }
 
 pub(crate) fn place(world: &mut World, id: u64, x: i32, y: i32) {

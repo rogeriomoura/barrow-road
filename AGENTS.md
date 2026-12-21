@@ -20,10 +20,11 @@ Every crate is split into small modules so parallel agents can each own differen
 - `proto.rs`: wire types (`ClientMsg`, `ServerMsg`, `Snapshot`, `ItemKind`, `Recipe`, `ResourceKind`, `QuestId`, skills and xp math). A new `ItemKind`, `Recipe`, or `ResourceKind` variant must be handled on both sides; the compiler's exhaustive matches point at each place.
 - `ground.rs`: the tile legend. `blocks` decides walls. Trees are `^` pale, `T` thorn, `Y` ironwood; rocks are `u` copper, `n` tin, `e` iron, `k` coal; `F` furnace, `A` anvil.
 - `anim.rs`: limb poses shared by both sides.
+- `quests.rs`: `QuestId::ALL` (the journal's order), `needs` (each quest's prerequisites: quests done, skill levels, main quest done), `reward_xp`, `title`, `can_start`, and quest numbers both sides need (`DEEP_CUT_COAL`, `WARDEN_GRADE`, ...). Server givers and client quest marks both read it.
 
 ### `crates/server` (package `barrow-road`, binary `barrow-road`)
 
-- `lib.rs` re-exports `barrow_proto::{anim, ground, proto}`, so server code says `crate::proto::...`.
+- `lib.rs` re-exports `barrow_proto::{anim, ground, proto, quests}`, so server code says `crate::proto::...`.
 - `map.rs`: the tile grid (`WIDTH` x `HEIGHT`), walls, POI placement. Trees (`TREES`), ore rocks (`ROCKS`), `FURNACES` and `ANVILS` are placed here as tiles. `World::new` turns every tree and rock tile into a resource node, so a tree or rock is added by placing its tile here. Felled trees and spent rocks stay solid.
 - `command.rs`, `net.rs`, `sim.rs`: plumbing from sockets to the world thread.
 - `world/`: all game rules. One thread, 600ms ticks. `impl World` is split into one block per file:
@@ -34,9 +35,9 @@ Every crate is split into small modules so parallel agents can each own differen
   - `skills.rs`: skill indexes, xp, levels, grades. `gathering.rs`: resource nodes (trees, rocks, fishing), tools, yields.
   - `crafting.rs`: recipes, stations (furnace, anvil), fires, smelting, smithing, fletching, cooking.
   - `dialogue.rs`: talk/choose routing, dialogue state, townsfolk chatter. `dev.rs`: the `::` dev commands.
-  - `quests/mod.rs`: journal plumbing (side stages, lending tools). `quests/marshal.rs`: the main quest. `quests/town.rs`: Hob, Bram, Willa, Oss, Pellin. `quests/trades.rs`: Holt, Sela, Nim (skill quests). A new quest arc gets its own file in `quests/`.
+  - `quests/mod.rs`: journal plumbing (side stages, lending tools). `quests/marshal.rs`: the main quest. `quests/town.rs`: Hob, Bram, Willa, Oss, Pellin. `quests/trades.rs`: Holt, Sela, Nim (skill quests). `quests/forge.rs`: Arc A, Sela's Forge (`bellows`, `deep_cut` with Tam, `watch_mail` with the Marshal, `warden_blade`). A new quest arc gets its own file in `quests/`. The journal is `Vec<QuestProgress>` indexed by `QuestId::index()`; each entry has `stage`, `step` and `count` for per-quest state. Offer a quest only when `can_start`; finish it with `complete_quest` (it grants the `reward_xp`).
   - `saves.rs`: `SaveFile`, reading and writing `saves/*.json`.
-  - `tests/`: one file per area (`combat`, `items`, `quests`, ...); shared helpers (`world`, `give`, `place`, `plant`, ...) live in `tests/mod.rs`.
+  - `tests/`: one file per area (`combat`, `items`, `quests`, ...); shared helpers (`world`, `give`, `place`, `plant`, ...) live in `tests/mod.rs`. `tests/fixtures/` holds real old saves that must keep loading.
 
 ### `crates/client` (package `barrow-client`, binary `client`)
 
@@ -51,14 +52,14 @@ A software rasterizer (no GPU).
 
 ### Other
 
-- `docs/`: design plans (storyline and roadmap). Read them before adding quests or features. They were written before the workspace split, so `src/world.rs` there means `crates/server/src/world/` and `src/bin/client.rs` means `crates/client/src/`.
+- `docs/`: design plans (storyline and roadmap). Read them before adding quests or features. `storyline.md` uses workspace paths; `roadmap.md` was written before the workspace split, so `src/world.rs` there means `crates/server/src/world/` and `src/bin/client.rs` means `crates/client/src/`.
 - `scripts/shots.sh` and `scripts/compare_shots.py`: render a fixed set of scenes and compare two builds pixel by pixel (see below).
 
 ## Ownership: where a change goes
 
 | Change | Files |
 | --- | --- |
-| New quest or quest arc | new file in `crates/server/src/world/quests/`, `QuestId` in `proto.rs`, client tracker text in `hud/tracker.rs`, quest marks in `hud/quest_marks.rs` |
+| New quest or quest arc | new file in `crates/server/src/world/quests/`, `QuestId` in `proto.rs` plus `QuestId::ALL`, `needs` and `reward_xp` in `proto/quests.rs`, client tracker text in `hud/tracker.rs`, quest marks in `hud/quest_marks.rs`. The full checklist is section 8 of `docs/storyline.md`. |
 | New NPC or monster | `world/npcs.rs` (kind, stats, spawn), `render/actors.rs` (model), `theme.rs` (colour) |
 | Combat rules | `world/combat.rs`; client hitsplats in `hud/popups.rs` |
 | New item | `ItemKind` in `proto.rs`, `world/items.rs`, `icons/items.rs` (`icon_layers`, `ALL_ITEMS`), names in client `items.rs` |
@@ -100,7 +101,7 @@ kill $SERVER_PID
 
 - Then open `target/a.png` and look at it. If your agent cannot view images, say so in your report instead of claiming the visuals are fine.
 - Shot flags: `--size WxH`, `--scale N`, `--say TEXT` (repeatable, sent in order), `--use SLOT` (repeatable; uses a bag slot, which equips gear), `--talk NPC_ID`, `--choose N` (repeatable), `--sheet inventory|equipment|skills|quests`, `--cursor X,Y` (shows hover; in logical pixels, i.e. divided by `--scale`), `--yaw`, `--pitch`, `--distance` (8 is closest), `--wait MS`, `--time SECS` (fixes the animation clock so water, fire, and idle motion render the same every run).
-- Dev chat commands (only when the server runs with `BARROW_DEV` set): `::tp x y`, `::give kind [count] [tier] [grade]` with a snake_case `ItemKind` (e.g. `tin_ore`, `iron_bar`), `::level skill n` (e.g. `::level blacksmithing 30`), `::fell x y` (fells the tree or empties the rock on that tile, to see stumps). Gear (blade, mail, bow) needs tier and grade. Bag slot 0 holds the starting coins, so the first given item usually lands in slot 1.
+- Dev chat commands (only when the server runs with `BARROW_DEV` set): `::tp x y`, `::give kind [count] [tier] [grade]` with a snake_case `ItemKind` (e.g. `tin_ore`, `iron_bar`), `::level skill n` (e.g. `::level blacksmithing 30`), `::fell x y` (fells the tree or empties the rock on that tile, to see stumps), `::quest id stage [step] [count]` with a snake_case `QuestId` and `not_started|accepted|done` (e.g. `::quest warden_blade accepted 1 3`), `::quest main stage` with a snake_case `QuestStage` (e.g. `::quest main done`). Gear (blade, mail, bow) needs tier and grade. Bag slot 0 holds the starting coins, so the first given item usually lands in slot 1.
 - NPC ids for `--talk` are the `ID_*` constants in `crates/server/src/world/npcs.rs` (the marshal is 1). `--talk` waits until that NPC's dialogue is open, so `--choose` after it works.
 - `cargo test --release -p barrow-client icon_sheet -- --ignored` writes `target/icon_sheet.png`: every item icon at 24/48/96px plus metal tiers. Check it after touching icons.
 - `cargo test --release -p barrow-client actor_sheet -- --ignored --nocapture` writes `target/actor_sheet/*.png` without a server: the player (bare, each metal tier, a fine blade, a bow, chopping, mining, fishing), every NPC and every mob, from the front, three-quarter, side and back, mid-walk, mid-swing, and at roughly default zoom. It also prints each model's triangle count. Set `ACTORS=wolf,boar` to render only some, `ACTOR_SHEET_DIR=...` to write elsewhere. Check it after touching `render/actors.rs` or `anim.rs`. `models_stay_within_their_triangle_budget` caps each model.

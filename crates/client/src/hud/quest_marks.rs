@@ -1,7 +1,11 @@
 use std::time::Instant;
 
 use barrow_proto::ground;
-use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage};
+use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage, Skill};
+use barrow_proto::quests::{
+    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER,
+    WATCH_MAIL_TIER,
+};
 
 use crate::camera::Camera;
 use crate::icons::{paint_icon, Picture};
@@ -107,7 +111,13 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
         "marshal" => match you.quest {
             QuestStage::NotStarted | QuestStage::TurnedIn => Some(QuestMark::Available),
             QuestStage::SealFound | QuestStage::CaptainDown => Some(QuestMark::TurnIn),
+            QuestStage::Done => marshal_forge_mark(you),
             _ => None,
+        },
+        "quarryhand" => match journal_stage(you, QuestId::DeepCut) {
+            SideStage::NotStarted => offered(you, QuestId::DeepCut),
+            SideStage::Accepted => (carried(you, ItemKind::Coal) > 0).then_some(QuestMark::TurnIn),
+            SideStage::Done => None,
         },
         "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
         "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
@@ -130,13 +140,77 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
                 after(QuestId::Edge)
                     .then(|| gear_offer(you, QuestId::Redblade, ItemKind::Blade, 1))
                     .flatten()
-            }),
+            })
+            .or_else(|| sela_forge_mark(you)),
         "fisher" => count_offer(you, QuestId::Catch, ItemKind::Fish, 3).or_else(|| {
             after(QuestId::Catch)
                 .then(|| count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
                 .flatten()
         }),
         _ => None,
+    }
+}
+
+fn offered(you: &SelfView, id: QuestId) -> Option<QuestMark> {
+    can_start(&you.journal, you.quest, id, |skill| level_of(you, skill))
+        .then_some(QuestMark::Available)
+}
+
+fn level_of(you: &SelfView, skill: Skill) -> u32 {
+    you.skills
+        .iter()
+        .find(|state| state.skill == skill)
+        .map(|state| state.level)
+        .unwrap_or(1)
+}
+
+fn sela_forge_mark(you: &SelfView) -> Option<QuestMark> {
+    match journal_stage(you, QuestId::Bellows) {
+        SideStage::NotStarted => return offered(you, QuestId::Bellows),
+        SideStage::Accepted => {
+            return (carried(you, ItemKind::Hide) >= BELLOWS_HIDES
+                && carried(you, ItemKind::Log) >= BELLOWS_LOGS)
+                .then_some(QuestMark::TurnIn)
+        }
+        SideStage::Done => {}
+    }
+    let warden = progress_in(&you.journal, QuestId::WardenBlade);
+    match warden.map(|progress| (progress.stage, progress.step)) {
+        None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::WardenBlade),
+        Some((SideStage::Accepted, 0)) => warden_steel(you).then_some(QuestMark::TurnIn),
+        _ => None,
+    }
+}
+
+fn warden_steel(you: &SelfView) -> bool {
+    let fits = |kind: ItemKind, tier: u8, grade: u8| {
+        kind == ItemKind::Blade && tier >= WARDEN_TIER && grade >= WARDEN_GRADE
+    };
+    you.slots
+        .iter()
+        .any(|slot| slot.count > 0 && fits(slot.kind, slot.tier, slot.grade))
+        || you
+            .weapon
+            .is_some_and(|gear| fits(gear.kind, gear.tier, gear.grade))
+}
+
+fn marshal_forge_mark(you: &SelfView) -> Option<QuestMark> {
+    let warden = progress_in(&you.journal, QuestId::WardenBlade);
+    if warden.is_some_and(|progress| {
+        progress.stage == SideStage::Accepted && progress.step >= WARDEN_MARKED
+    }) {
+        return Some(QuestMark::TurnIn);
+    }
+    match journal_stage(you, QuestId::WatchMail) {
+        SideStage::NotStarted => offered(you, QuestId::WatchMail),
+        SideStage::Accepted => you
+            .slots
+            .iter()
+            .any(|slot| {
+                slot.kind == ItemKind::Mail && slot.count > 0 && slot.tier >= WATCH_MAIL_TIER
+            })
+            .then_some(QuestMark::TurnIn),
+        SideStage::Done => None,
     }
 }
 

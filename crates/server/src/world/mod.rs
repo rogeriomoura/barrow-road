@@ -30,7 +30,7 @@ use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
     level_for_xp, ActorView, Channel, Dialogue, FireView, Gear, GroundItemView, Hitsplat, ItemKind,
-    Message, QuestStage, Recipe, ResourceView, SelfView, SideStage, Snapshot, XpGain,
+    Message, QuestProgress, QuestStage, Recipe, ResourceView, SelfView, Snapshot, XpGain,
 };
 
 use crate::world::combat::{hit_visible, PLAYER_HP};
@@ -45,7 +45,7 @@ use crate::world::npcs::{
     ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH,
     ID_WOLF_SOUTH, ID_WREN,
 };
-use crate::world::quests::{journal_from_save, shown_journal};
+use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
 use crate::world::saves::{read_save, skills_from_save, slots_from_save, valid_name};
 use crate::world::skills::{player_level, skill_states, starting_xp};
 
@@ -71,7 +71,7 @@ pub(crate) struct Player {
     pub(crate) hp: i32,
     pub(crate) max_hp: i32,
     pub(crate) quest: QuestStage,
-    pub(crate) journal: [SideStage; 12],
+    pub(crate) journal: Vec<QuestProgress>,
     pub(crate) waystone_seen: bool,
     pub(crate) dialogue: Option<Dialogue>,
     pub(crate) slots: [Option<Stack>; SLOTS],
@@ -214,7 +214,7 @@ impl World {
         let mut quest = QuestStage::NotStarted;
         let mut slots = empty_slots();
         let mut xp = starting_xp();
-        let mut journal = [SideStage::NotStarted; 12];
+        let mut journal = fresh_journal();
         let mut waystone_seen = false;
         let mut weapon = None;
         let mut armor = None;

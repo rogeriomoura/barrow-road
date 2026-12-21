@@ -242,7 +242,7 @@ pub(crate) fn stack(kind: ItemKind, count: u32) -> SlotState {
 }
 
 pub(crate) fn side(id: QuestId, stage: SideStage) -> QuestProgress {
-    QuestProgress { id, stage }
+    QuestProgress::new(id, stage)
 }
 
 pub(crate) fn actor(id: u64, kind: &str, x: i32, y: i32) -> ActorView {

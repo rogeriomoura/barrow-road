@@ -53,9 +53,8 @@ impl World {
             NpcKind::Woodcutter => self.choose_holt(id, npc_id, &choice),
             NpcKind::Mason => self.choose_sela(id, npc_id, &choice),
             NpcKind::Fisher => self.choose_nim(id, npc_id, &choice),
-            NpcKind::Grovehand | NpcKind::Quarryhand | NpcKind::Pondhand => {
-                self.choose_neighbor(id, npc_id, &choice)
-            }
+            NpcKind::Quarryhand => self.choose_tam(id, npc_id, &choice),
+            NpcKind::Grovehand | NpcKind::Pondhand => self.choose_neighbor(id, npc_id, &choice),
             NpcKind::Wolf
             | NpcKind::Bandit
             | NpcKind::Captain
@@ -140,9 +139,8 @@ impl World {
             NpcKind::Woodcutter => self.talk_holt(id, npc_id),
             NpcKind::Mason => self.talk_sela(id, npc_id),
             NpcKind::Fisher => self.talk_nim(id, npc_id),
-            NpcKind::Grovehand | NpcKind::Quarryhand | NpcKind::Pondhand => {
-                self.talk_neighbor(id, npc_id)
-            }
+            NpcKind::Quarryhand => self.talk_tam(id, npc_id),
+            NpcKind::Grovehand | NpcKind::Pondhand => self.talk_neighbor(id, npc_id),
             NpcKind::Wolf
             | NpcKind::Bandit
             | NpcKind::Captain
@@ -247,7 +245,7 @@ impl World {
         }
     }
 
-    fn talk_neighbor(&mut self, id: u64, npc_id: u64) {
+    pub(crate) fn talk_neighbor(&mut self, id: u64, npc_id: u64) {
         let Some(title) = self
             .npcs
             .iter()
@@ -275,7 +273,7 @@ impl World {
         self.say_menu(id, npc_id, &title, text, options);
     }
 
-    fn choose_neighbor(&mut self, id: u64, npc_id: u64, choice: &str) {
+    pub(crate) fn choose_neighbor(&mut self, id: u64, npc_id: u64, choice: &str) {
         let title = self
             .npcs
             .iter()
