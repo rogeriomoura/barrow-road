@@ -1146,6 +1146,27 @@ impl ApplicationHandler for App {
                 if self.arrows.set(&event.logical_key, pressed) || !pressed {
                     return;
                 }
+                let answer = if self.command_held {
+                    None
+                } else {
+                    self.view
+                        .you
+                        .as_ref()
+                        .and_then(|you| you.dialogue.as_ref())
+                        .and_then(|dialogue| {
+                            dialogue_key(dialogue, &event.logical_key, self.say.is_empty())
+                        })
+                };
+                if let Some(answer) = answer {
+                    if !event.repeat {
+                        match answer {
+                            DialogueKey::Choose(option) => self.send(Cmd::Choose { option }),
+                            DialogueKey::Close => self.send(Cmd::Close),
+                            DialogueKey::Swallow => {}
+                        }
+                    }
+                    return;
+                }
                 match event.logical_key {
                     Key::Character(text) if self.command_held => {
                         let step = match text.as_str() {
@@ -1173,6 +1194,11 @@ impl ApplicationHandler for App {
                     }
                     Key::Named(NamedKey::Backspace) => {
                         self.say.pop();
+                    }
+                    Key::Named(NamedKey::Space) => {
+                        if !self.say.is_empty() && self.say.chars().count() < 80 {
+                            self.say.push(' ');
+                        }
                     }
                     Key::Named(NamedKey::Escape) => {
                         if self
@@ -7764,15 +7790,23 @@ impl HitBox {
     }
 }
 
+const DIALOGUE_PAD: i32 = 8;
+const OPTION_H: i32 = LINE + 8;
+const OPTION_GAP: i32 = 3;
+
 struct DialogueChrome {
     frame: HitBox,
     name_at: (i32, i32),
+    hint: String,
+    hint_at: (i32, i32),
+    rule_y: i32,
     text_x: i32,
     text_y: i32,
     lines: Vec<String>,
     labels: Vec<String>,
     options: Vec<HitBox>,
     continue_row: bool,
+    closes: bool,
 }
 
 enum DialogueHit {
@@ -7787,60 +7821,122 @@ impl DialogueChrome {
         if !self.frame.contains(position) {
             return DialogueHit::Outside;
         }
-        if let Some(index) = self.options.iter().position(|row| row.contains(position)) {
-            if self.continue_row {
-                return DialogueHit::Close;
-            }
-            return DialogueHit::Choose(index as u8);
+        match self.options.iter().position(|row| row.contains(position)) {
+            Some(_) if self.closes => DialogueHit::Close,
+            Some(index) => DialogueHit::Choose(index as u8),
+            None => DialogueHit::Frame,
         }
-        DialogueHit::Frame
     }
 }
 
 fn dialogue_chrome(layout: &Layout, dialogue: &Dialogue) -> DialogueChrome {
-    let frame = message_panel(layout);
-    let pad = 8;
-    let text_w = (frame.w - pad * 2).max(40);
-    let continue_row = dialogue.options.is_empty();
-    let labels: Vec<String> = if continue_row {
-        vec!["Click to continue".into()]
-    } else {
-        dialogue.options.clone()
+    let base = message_panel(layout);
+    let pad = DIALOGUE_PAD;
+    let text_w = (base.w - pad * 2).max(40);
+    let closes = dialogue.options.is_empty();
+    let continue_row = dialogue.options.len() <= 1;
+    let labels: Vec<String> = match (closes, dialogue.shop.is_empty()) {
+        (true, true) => vec!["Click here to continue".into()],
+        (true, false) => vec!["Click here to close the shop".into()],
+        (false, _) => dialogue.options.clone(),
     };
-    let option_h = LINE + 4;
-    let name_h = LINE + 2;
-    let text_top = frame.y + pad + name_h;
-    let reserved = labels.len() as i32 * option_h + 4 + pad;
-    let text_budget = (frame.y + frame.h - reserved - text_top).max(0);
-    let max_lines = (text_budget / LINE).max(0) as usize;
+    let shop = !dialogue.shop.is_empty();
+    let hint = match labels.len() {
+        _ if shop => "Esc to leave".to_string(),
+        1 => "Space to continue".to_string(),
+        count => format!("Press 1-{} to answer", count.min(9)),
+    };
+    let header_h = LINE + 6;
+    let rows_h = labels.len() as i32 * (OPTION_H + OPTION_GAP) - OPTION_GAP;
     let mut lines = wrap(&dialogue.text, text_w);
+    let max_h = (layout.view_h / 2).max(base.h);
+    let fixed = pad + header_h + 6 + 6 + rows_h + pad;
+    let max_lines = ((max_h - fixed) / LINE).max(1) as usize;
     if lines.len() > max_lines {
         lines.truncate(max_lines);
-    }
-    let mut y = text_top + lines.len() as i32 * LINE + 4;
-    let mut options = Vec::new();
-    for _ in &labels {
-        if y + option_h > frame.y + frame.h - 2 {
-            break;
+        if let Some(last) = lines.last_mut() {
+            last.push('…');
         }
-        options.push(HitBox {
-            x: frame.x + 4,
-            y,
-            w: frame.w - 8,
-            h: option_h,
-        });
-        y += option_h;
     }
-    let shown = options.len();
+    let height = (fixed + lines.len() as i32 * LINE).max(base.h);
+    let frame = HitBox {
+        y: base.y + base.h - height,
+        h: height,
+        ..base
+    };
+    let rule_y = frame.y + pad + header_h;
+    let text_y = rule_y + 6;
+    let mut y = frame.y + frame.h - pad - rows_h;
+    let mut options = Vec::with_capacity(labels.len());
+    for _ in &labels {
+        options.push(HitBox {
+            x: frame.x + pad - 2,
+            y,
+            w: frame.w - (pad - 2) * 2,
+            h: OPTION_H,
+        });
+        y += OPTION_H + OPTION_GAP;
+    }
     DialogueChrome {
         frame,
-        name_at: (frame.x + pad, frame.y + pad),
+        name_at: (frame.x + pad, frame.y + pad + 2),
+        hint_at: (
+            frame.x + frame.w - pad - text_width(&hint),
+            frame.y + pad + 2,
+        ),
+        hint,
+        rule_y,
         text_x: frame.x + pad,
-        text_y: text_top,
+        text_y,
         lines,
-        labels: labels.into_iter().take(shown).collect(),
+        labels,
         options,
-        continue_row,
+        continue_row: continue_row && !shop,
+        closes,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DialogueKey {
+    Choose(u8),
+    Close,
+    Swallow,
+}
+
+fn dialogue_key(dialogue: &Dialogue, key: &Key, say_empty: bool) -> Option<DialogueKey> {
+    let advance = || {
+        if !dialogue.shop.is_empty() {
+            return DialogueKey::Swallow;
+        }
+        match dialogue.options.len() {
+            0 => DialogueKey::Close,
+            1 => DialogueKey::Choose(0),
+            _ => DialogueKey::Swallow,
+        }
+    };
+    match key {
+        Key::Character(text) => {
+            let mut chars = text.chars();
+            let (Some(ch), None) = (chars.next(), chars.next()) else {
+                return None;
+            };
+            if ch == ' ' {
+                return say_empty.then(advance);
+            }
+            let digit = ch.to_digit(10)?;
+            let Some(index) = digit.checked_sub(1).map(|index| index as usize) else {
+                return Some(DialogueKey::Swallow);
+            };
+            Some(if index < dialogue.options.len() {
+                DialogueKey::Choose(index as u8)
+            } else if index == 0 {
+                advance()
+            } else {
+                DialogueKey::Swallow
+            })
+        }
+        Key::Named(NamedKey::Space | NamedKey::Enter) => say_empty.then(advance),
+        _ => None,
     }
 }
 
@@ -8537,6 +8633,8 @@ fn inset(rect: HitBox, by: i32) -> HitBox {
     }
 }
 
+const LINK: u32 = 0x8cc8ff;
+
 fn paint_dialogue(
     buffer: &mut [u32],
     width: u32,
@@ -8546,8 +8644,21 @@ fn paint_dialogue(
     cursor: Option<PhysicalPosition<f64>>,
 ) {
     let chrome = dialogue_chrome(layout, dialogue);
-    paint_chrome(buffer, width, height, chrome.frame);
+    let frame = chrome.frame;
+    paint_chrome(buffer, width, height, frame);
+    fill_rect(buffer, width, height, frame.x + 1, frame.y + 1, frame.w - 2, 2, BRASS);
     draw_text_bold(chrome.name_at.0, chrome.name_at.1, &dialogue.name, MARSHAL);
+    draw_text(chrome.hint_at.0, chrome.hint_at.1, &chrome.hint, DIM);
+    fill_rect(
+        buffer,
+        width,
+        height,
+        frame.x + DIALOGUE_PAD,
+        chrome.rule_y,
+        frame.w - DIALOGUE_PAD * 2,
+        1,
+        CHROME_EDGE,
+    );
     for (index, line) in chrome.lines.iter().enumerate() {
         draw_text(
             chrome.text_x,
@@ -8559,10 +8670,35 @@ fn paint_dialogue(
     let hot =
         cursor.and_then(|position| chrome.options.iter().position(|row| row.contains(position)));
     for (index, (label, row)) in chrome.labels.iter().zip(&chrome.options).enumerate() {
-        if hot == Some(index) {
-            fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, 0x3a3428);
+        let lit = hot == Some(index);
+        let (fill, edge) = if lit {
+            (0x4a3d24, HOVER)
+        } else {
+            (0x2c2721, 0x4a433a)
+        };
+        fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, fill);
+        stroke_rect(buffer, width, height, row.x, row.y, row.w, row.h, edge);
+        if lit {
+            fill_rect(buffer, width, height, row.x + 1, row.y + 1, 3, row.h - 2, HOVER);
         }
-        draw_text(row.x + 6, row.y + 3, label, INK);
+        let text_y = row.y + (row.h - 8) / 2;
+        if chrome.closes {
+            let color = if lit { 0xd8ecff } else { LINK };
+            let x = row.x + (row.w - text_width_bold(label)) / 2;
+            draw_text_bold(x, text_y, label, color);
+            continue;
+        }
+        let number = format!("{}.", index + 1);
+        let label_x = row.x + 10 + text_width_bold("9.") + 6;
+        draw_text_bold(row.x + 10, text_y, &number, if lit { HOVER } else { MARSHAL });
+        draw_text(label_x, text_y, label, if lit { 0xfff4d6 } else { INK });
+        if chrome.continue_row {
+            let cue = "Click here to continue";
+            let cue_x = row.x + row.w - 10 - text_width(cue);
+            if cue_x > label_x + text_width(label) + 12 {
+                draw_text(cue_x, text_y, cue, if lit { 0xd8ecff } else { LINK });
+            }
+        }
     }
     if let Some(window) = shop_window(layout, dialogue) {
         paint_shop_window(buffer, width, height, &window);
@@ -9667,7 +9803,16 @@ fn take_shot(name: String, addr: String, plan: ShotPlan) {
     }
     if let Some(npc) = plan.talk {
         let _ = cmds.send(Cmd::Talk { npc });
-        pump(&mut view, Instant::now() + Duration::from_millis(1500));
+        let until = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < until
+            && view
+                .you
+                .as_ref()
+                .is_none_or(|you| you.dialogue.as_ref().is_none_or(|talk| talk.npc != npc))
+        {
+            pump(&mut view, Instant::now() + Duration::from_millis(100));
+        }
+        pump(&mut view, Instant::now() + Duration::from_millis(300));
     }
     for option in &plan.choose {
         let _ = cmds.send(Cmd::Choose { option: *option });
@@ -10751,7 +10896,8 @@ mod tests {
     fn the_dialogue_box_stays_low_and_only_closes() {
         let layout = layout(1100, 760);
         let chrome = dialogue_chrome(&layout, &ned_dialogue());
-        assert!(chrome.continue_row);
+        assert!(chrome.closes);
+        assert!(!chrome.continue_row);
         assert_eq!(chrome.frame, message_panel(&layout));
         assert!(matches!(
             chrome.hit(center(chrome.options[0])),
@@ -10789,6 +10935,112 @@ mod tests {
         ));
         assert_eq!(chrome.labels[0], "I'll help.");
         assert_eq!(chrome.labels[1], "Not today.");
+    }
+
+    #[test]
+    fn every_option_gets_a_row_inside_the_box_even_with_long_text() {
+        let layout = layout(1100, 760);
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.text = "The road east is long and the barrow is cold. ".repeat(80);
+        talk.options = (1..=5).map(|n| format!("Answer {n}")).collect();
+        let chrome = dialogue_chrome(&layout, &talk);
+        let panel = message_panel(&layout);
+        assert_eq!(chrome.options.len(), 5);
+        assert_eq!(chrome.labels, talk.options);
+        assert_eq!(chrome.frame.y + chrome.frame.h, panel.y + panel.h);
+        assert!(chrome.frame.y >= layout.view_y);
+        assert!(chrome.lines.last().is_some_and(|line| line.ends_with('…')));
+        let text_bottom = chrome.text_y + chrome.lines.len() as i32 * LINE;
+        assert!(text_bottom <= chrome.options[0].y);
+        for pair in chrome.options.windows(2) {
+            assert!(pair[0].y + pair[0].h <= pair[1].y);
+        }
+        for (index, row) in chrome.options.iter().enumerate() {
+            assert!(row.h >= LINE + 6);
+            assert!(row.x >= chrome.frame.x && row.x + row.w <= chrome.frame.x + chrome.frame.w);
+            assert!(row.y >= chrome.frame.y && row.y + row.h <= chrome.frame.y + chrome.frame.h);
+            assert!(matches!(
+                chrome.hit(center(*row)),
+                DialogueHit::Choose(chosen) if chosen as usize == index
+            ));
+            let edge = PhysicalPosition {
+                x: (row.x + 1) as f64,
+                y: (row.y + row.h - 1) as f64,
+            };
+            assert!(matches!(
+                chrome.hit(edge),
+                DialogueHit::Choose(chosen) if chosen as usize == index
+            ));
+        }
+    }
+
+    #[test]
+    fn a_single_answer_is_a_continue_row_that_chooses_it() {
+        let layout = layout(1100, 760);
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.options = vec!["Goodbye.".into()];
+        let chrome = dialogue_chrome(&layout, &talk);
+        assert!(chrome.continue_row);
+        assert!(!chrome.closes);
+        assert!(matches!(
+            chrome.hit(center(chrome.options[0])),
+            DialogueHit::Choose(0)
+        ));
+        talk.options.clear();
+        let chrome = dialogue_chrome(&layout, &talk);
+        assert!(chrome.continue_row && chrome.closes);
+        assert_eq!(chrome.labels, vec!["Click here to continue".to_string()]);
+    }
+
+    #[test]
+    fn number_keys_pick_answers_and_never_reach_the_chat_line() {
+        let digit = |text: &str| Key::Character(text.into());
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.options = vec!["What happened?".into(), "Not now.".into(), "Bye.".into()];
+        assert_eq!(dialogue_key(&talk, &digit("1"), true), Some(DialogueKey::Choose(0)));
+        assert_eq!(dialogue_key(&talk, &digit("3"), true), Some(DialogueKey::Choose(2)));
+        assert_eq!(dialogue_key(&talk, &digit("2"), false), Some(DialogueKey::Choose(1)));
+        for spare in ["4", "9", "0"] {
+            assert_eq!(dialogue_key(&talk, &digit(spare), true), Some(DialogueKey::Swallow));
+        }
+        assert_eq!(dialogue_key(&talk, &digit("a"), true), None);
+        assert_eq!(dialogue_key(&talk, &digit("12"), true), None);
+        let space = Key::Named(NamedKey::Space);
+        assert_eq!(dialogue_key(&talk, &space, true), Some(DialogueKey::Swallow));
+        assert_eq!(dialogue_key(&talk, &Key::Named(NamedKey::Escape), true), None);
+    }
+
+    #[test]
+    fn space_and_enter_continue_a_single_answer_unless_chat_is_being_typed() {
+        let space = Key::Named(NamedKey::Space);
+        let enter = Key::Named(NamedKey::Enter);
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.options = vec!["Goodbye.".into()];
+        for key in [&space, &enter, &Key::Character(" ".into())] {
+            assert_eq!(dialogue_key(&talk, key, true), Some(DialogueKey::Choose(0)));
+            assert_eq!(dialogue_key(&talk, key, false), None);
+        }
+        assert_eq!(
+            dialogue_key(&talk, &Key::Character("1".into()), true),
+            Some(DialogueKey::Choose(0))
+        );
+        talk.options.clear();
+        assert_eq!(dialogue_key(&talk, &space, true), Some(DialogueKey::Close));
+        assert_eq!(
+            dialogue_key(&talk, &Key::Character("1".into()), true),
+            Some(DialogueKey::Close)
+        );
+        let shop = ned_dialogue();
+        assert_eq!(dialogue_key(&shop, &space, true), Some(DialogueKey::Swallow));
+        assert_eq!(dialogue_key(&shop, &enter, true), Some(DialogueKey::Swallow));
+        assert_eq!(
+            dialogue_key(&shop, &Key::Character("1".into()), true),
+            Some(DialogueKey::Swallow)
+        );
     }
 
     fn ned_dialogue() -> Dialogue {
