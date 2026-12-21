@@ -5016,11 +5016,18 @@ fn draw_ore_rock(p: &mut Painter, x: i32, y: i32, ore: u8, spent: bool, dim: boo
 }
 
 fn station_front(view: &View, x: i32, y: i32) -> (f32, f32) {
-    [Side::South, Side::West, Side::East, Side::North]
+    let open: Vec<(i32, i32)> = [Side::South, Side::West, Side::East, Side::North]
         .into_iter()
         .map(Side::step)
-        .find(|&(dx, dy)| !view.wall_at(x + dx, y + dy))
-        .map(|(dx, dy)| (dx as f32, dy as f32))
+        .filter(|&(dx, dy)| !view.wall_at(x + dx, y + dy))
+        .collect();
+    let by_anvil = |&(dx, dy): &(i32, i32)| {
+        (-1..=1).any(|ay| (-1..=1).any(|ax| view.tile_at(x + dx + ax, y + dy + ay) == ground::ANVIL))
+    };
+    open.iter()
+        .find(|step| by_anvil(step))
+        .or(open.first())
+        .map(|&(dx, dy)| (dx as f32, dy as f32))
         .unwrap_or((0.0, 1.0))
 }
 
