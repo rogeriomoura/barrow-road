@@ -52,6 +52,10 @@ pub enum Command {
         player: u64,
         slot: u8,
     },
+    Drop {
+        player: u64,
+        slot: u8,
+    },
     Choose {
         player: u64,
         option: u8,

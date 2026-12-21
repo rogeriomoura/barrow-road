@@ -32,6 +32,7 @@ pub(crate) enum MenuAct {
     Examine(String),
     UseSlot(u8),
     Split(u8),
+    Drop(u8),
     Make { recipe: Recipe, tier: u8 },
     Unequip(bool),
     Sell(ItemKind),

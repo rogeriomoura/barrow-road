@@ -4,7 +4,9 @@ use winit::dpi::PhysicalPosition;
 
 use crate::camera::Camera;
 use crate::frame::paint;
-use crate::hud::sheets::Sheet;
+use crate::hud::inventory::{bag_cell, bag_menu};
+use crate::hud::menus::open_menu;
+use crate::hud::sheets::{bag_chrome, Sheet};
 use crate::layout::{layout, FrameSize};
 use crate::net::{spawn_net, Cmd};
 use crate::render::composite::{composite, upscale};
@@ -21,6 +23,8 @@ pub(crate) struct ShotPlan {
     pub(crate) says: Vec<String>,
     pub(crate) talk: Option<u64>,
     pub(crate) uses: Vec<u8>,
+    pub(crate) drops: Vec<u8>,
+    pub(crate) menu: Option<u8>,
     pub(crate) choose: Vec<u8>,
     pub(crate) sheet: Option<Sheet>,
     pub(crate) cursor: Option<(f64, f64)>,
@@ -38,6 +42,8 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         says: Vec::new(),
         talk: None,
         uses: Vec::new(),
+        drops: Vec::new(),
+        menu: None,
         choose: Vec::new(),
         sheet: None,
         cursor: None,
@@ -66,6 +72,8 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
             "--talk" => plan.talk = value().parse().ok(),
             "--choose" => plan.choose.extend(value().parse::<u8>().ok()),
             "--use" => plan.uses.extend(value().parse::<u8>().ok()),
+            "--drop" => plan.drops.extend(value().parse::<u8>().ok()),
+            "--menu" => plan.menu = value().parse().ok(),
             "--sheet" => {
                 plan.sheet = match value().as_str() {
                     "inventory" => Some(Sheet::Inventory),
@@ -113,6 +121,10 @@ pub(crate) fn take_shot(name: String, addr: String, plan: ShotPlan) {
         let _ = cmds.send(Cmd::Use { slot: *slot });
         pump(&mut view, Instant::now() + Duration::from_millis(700));
     }
+    for slot in &plan.drops {
+        let _ = cmds.send(Cmd::Drop { slot: *slot });
+        pump(&mut view, Instant::now() + Duration::from_millis(700));
+    }
     if let Some(npc) = plan.talk {
         let _ = cmds.send(Cmd::Talk { npc });
         let until = Instant::now() + Duration::from_secs(8);
@@ -143,6 +155,16 @@ pub(crate) fn take_shot(name: String, addr: String, plan: ShotPlan) {
     scene.scale = scene_scale(size);
     let now = Instant::now();
     view.settle_destination(now);
+    let menu = plan.menu.zip(view.you.as_ref()).map(|(slot, you)| {
+        let bag = bag_chrome(&layout(size.width, size.height));
+        let cell = bag_cell(bag.grid_x, bag.grid_y, slot);
+        open_menu(
+            bag_menu(you, slot),
+            (cell.x + cell.w / 2, cell.y + cell.h / 2),
+            size.width,
+            size.height,
+        )
+    });
     let cursor = plan.cursor.map(|(x, y)| PhysicalPosition::new(x, y));
     paint(
         &mut frame,
@@ -157,7 +179,7 @@ pub(crate) fn take_shot(name: String, addr: String, plan: ShotPlan) {
         plan.time
             .unwrap_or_else(|| now.saturating_duration_since(epoch).as_secs_f32()),
         plan.sheet,
-        None,
+        menu.as_ref(),
         None,
     );
     let mut screen = vec![0u32; (size.screen_w * size.screen_h) as usize];

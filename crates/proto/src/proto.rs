@@ -44,6 +44,16 @@ pub enum ItemKind {
     SteelBar,
 }
 
+impl ItemKind {
+    /// Items the bag refuses to drop because nothing in the world hands out another.
+    pub fn droppable(self) -> bool {
+        !matches!(
+            self,
+            ItemKind::Seal | ItemKind::Axe | ItemKind::Pickaxe | ItemKind::Rod
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuestId {
@@ -247,6 +257,8 @@ pub enum ClientMsg {
     Shift { from: u8, to: u8 },
     #[serde(rename = "split")]
     Split { slot: u8 },
+    #[serde(rename = "drop")]
+    Drop { slot: u8 },
     #[serde(rename = "choose")]
     Choose { option: u8 },
     #[serde(rename = "gather")]
@@ -322,6 +334,10 @@ pub struct GroundItemView {
     pub count: u32,
     pub x: i32,
     pub y: i32,
+    #[serde(default)]
+    pub tier: u8,
+    #[serde(default)]
+    pub grade: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -514,6 +530,18 @@ mod tests {
     }
 
     #[test]
+    fn drop_matches_the_server_line() {
+        let msg = ClientMsg::Drop { slot: 4 };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"drop","slot":4}"#
+        );
+        let line = r#"{"id":2,"kind":"blade","count":1,"x":3,"y":4}"#;
+        let item: GroundItemView = serde_json::from_str(line).unwrap();
+        assert_eq!((item.tier, item.grade), (0, 0));
+    }
+
+    #[test]
     fn split_matches_the_server_line() {
         let msg = ClientMsg::Split { slot: 2 };
         assert_eq!(
@@ -566,6 +594,8 @@ mod tests {
                 count: 1,
                 x: 3,
                 y: 4,
+                tier: 0,
+                grade: 0,
             }],
             resources: vec![],
             fires: vec![],

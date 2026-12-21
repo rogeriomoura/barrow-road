@@ -172,6 +172,7 @@ impl World {
             Command::Take { player, item } => self.take(player, item),
             Command::Shift { player, from, to } => self.shift(player, from, to),
             Command::Split { player, slot } => self.split(player, slot),
+            Command::Drop { player, slot } => self.drop_slot(player, slot),
             Command::Choose { player, option } => self.choose(player, option),
             Command::Gather { player, node } => self.gather(player, node),
             Command::Make {
@@ -392,6 +393,8 @@ impl World {
                 count: item.count,
                 x: item.x,
                 y: item.y,
+                tier: item.tier,
+                grade: item.grade,
             })
             .collect();
         let resources = self

@@ -3,7 +3,7 @@ use std::time::Instant;
 use barrow_proto::proto::{ItemKind, Recipe, Skill, SkillState, SlotState};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::inventory::bag_menu;
+use crate::hud::inventory::{bag_menu, release_action, UiAction};
 use crate::hud::menus::{open_menu, tile_menu, MenuAct, MenuRow};
 use crate::layout::SAY_BAND;
 use crate::tests::{
@@ -88,10 +88,12 @@ fn a_bag_menu_lists_split_only_when_the_stack_has_more_than_one() {
             "Use Coins".to_string(),
             "Examine Coins".to_string(),
             "Split".to_string(),
+            "Drop Coins".to_string(),
             "Cancel".to_string(),
         ]
     );
     assert!(matches!(coins[2].act, MenuAct::Split(0)));
+    assert!(matches!(coins[3].act, MenuAct::Drop(0)));
     assert!(matches!(
         coins[1].act,
         MenuAct::Examine(ref text) if text.contains("pocket")
@@ -226,4 +228,53 @@ fn a_menu_click_hits_one_row_and_stays_on_screen() {
     assert!(low.frame.y + low.frame.h <= 300 - SAY_BAND);
     assert!(low.frame.y < 280);
     assert!(low.frame.x >= 2 && low.frame.y >= 2);
+}
+
+#[test]
+fn drop_is_offered_for_everything_but_the_seal_and_tools_and_not_in_a_shop() {
+    let mut you = shopper(None);
+    for (index, kind) in [(5, ItemKind::Axe), (6, ItemKind::Hide), (7, ItemKind::Rod)] {
+        you.slots.push(SlotState {
+            index,
+            kind,
+            count: 1,
+            tier: 0,
+            grade: 0,
+        });
+    }
+    let drops = |slot: u8| {
+        bag_menu(&you, slot)
+            .iter()
+            .any(|row| matches!(row.act, MenuAct::Drop(at) if at == slot))
+    };
+    assert!(drops(6));
+    assert!(!drops(2));
+    assert!(!drops(5));
+    assert!(!drops(7));
+    let mut shopping = you.clone();
+    shopping.dialogue = Some(ned_dialogue());
+    assert!(bag_menu(&shopping, 6)
+        .iter()
+        .all(|row| !matches!(row.act, MenuAct::Drop(_))));
+}
+
+#[test]
+fn shift_releasing_a_bag_slot_drops_it_instead_of_using_it() {
+    let mut you = shopper(None);
+    you.slots.push(SlotState {
+        index: 6,
+        kind: ItemKind::Hide,
+        count: 3,
+        tier: 0,
+        grade: 0,
+    });
+    assert_eq!(release_action(&you, 6, true), UiAction::Drop(6));
+    assert_eq!(release_action(&you, 6, false), UiAction::Use(6));
+    assert_eq!(release_action(&you, 2, true), UiAction::Use(2));
+    let mut shopping = you.clone();
+    shopping.dialogue = Some(ned_dialogue());
+    assert!(!matches!(
+        release_action(&shopping, 6, true),
+        UiAction::Drop(_)
+    ));
 }

@@ -308,6 +308,8 @@ pub(crate) fn pile(id: u64, kind: ItemKind, count: u32, x: i32, y: i32) -> Groun
         id,
         kind,
         count,
+        tier: 0,
+        grade: 0,
         x,
         y,
     }

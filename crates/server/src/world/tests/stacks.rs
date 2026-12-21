@@ -151,6 +151,8 @@ fn picked_up_loot_joins_the_stack_already_carried() {
             id: item,
             kind,
             count,
+            tier: 0,
+            grade: 0,
             x,
             y,
             owner: Some(id),

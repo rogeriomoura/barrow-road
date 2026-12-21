@@ -65,6 +65,7 @@ fn main() {
         occluded: false,
         zoom: 0,
         command_held: false,
+        shift_held: false,
         say: String::new(),
         sheet: None,
         saw_shop: false,

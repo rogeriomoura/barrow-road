@@ -9,6 +9,7 @@ pub(crate) const STARTING_COINS: u32 = 15;
 
 pub(crate) const LOOT_PRIVATE_TICKS: u32 = 30_000 / TICK_MS as u32 + 1;
 pub(crate) const LOOT_DESPAWN_TICKS: u32 = 60_000 / TICK_MS as u32 + 1;
+pub(crate) const DROP_DESPAWN_TICKS: u32 = 60_000 / TICK_MS as u32;
 pub(crate) const SLOTS: usize = 20;
 
 const MEAL: i32 = 7;
@@ -18,6 +19,8 @@ pub(crate) struct GroundItem {
     pub(crate) id: u64,
     pub(crate) kind: ItemKind,
     pub(crate) count: u32,
+    pub(crate) tier: u8,
+    pub(crate) grade: u8,
     pub(crate) x: i32,
     pub(crate) y: i32,
     pub(crate) owner: Option<u64>,
@@ -89,15 +92,20 @@ impl World {
         let Some(index) = self.ground.iter().position(|ground| ground.id == item) else {
             return;
         };
-        let (kind, count) = (self.ground[index].kind, self.ground[index].count);
+        let GroundItem {
+            kind,
+            count,
+            tier,
+            grade,
+            ..
+        } = self.ground[index];
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        if !can_hold(&player.slots, kind, count) {
+        if !add_piece(&mut player.slots, kind, count, tier, grade) {
             self.log(id, Channel::System, "Your pack is full.");
             return;
         }
-        add_stack(&mut player.slots, kind, count);
         self.ground.remove(index);
         self.log(
             id,
@@ -123,6 +131,8 @@ impl World {
             id,
             kind,
             count,
+            tier: 0,
+            grade: 0,
             x: tile.0,
             y: tile.1,
             owner: Some(owner),
@@ -134,6 +144,55 @@ impl World {
             Channel::Loot,
             format!("The {noun} drops {}.", item_phrase(kind, count)),
         );
+    }
+
+    pub fn drop_slot(&mut self, id: u64, slot: u8) {
+        let index = slot as usize;
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let Some(stack) = player.slots.get(index).copied().flatten() else {
+            return;
+        };
+        if !stack.kind.droppable() {
+            self.log(
+                id,
+                Channel::System,
+                format!(
+                    "You keep the {}. Nobody could give you another.",
+                    item_name(stack.kind)
+                ),
+            );
+            return;
+        }
+        player.slots[index] = None;
+        let tile = (player.x, player.y);
+        let item = self.next_item_id;
+        self.next_item_id += 1;
+        self.ground.push(GroundItem {
+            id: item,
+            kind: stack.kind,
+            count: stack.count,
+            tier: stack.tier,
+            grade: stack.grade,
+            x: tile.0,
+            y: tile.1,
+            owner: None,
+            private_ticks: 0,
+            despawn_ticks: DROP_DESPAWN_TICKS,
+        });
+        let phrase = match stack.kind {
+            ItemKind::Blade | ItemKind::Mail | ItemKind::Bow => format!(
+                "the {}",
+                gear_phrase(&Gear {
+                    kind: stack.kind,
+                    tier: stack.tier,
+                    grade: stack.grade,
+                })
+            ),
+            kind => item_phrase(kind, stack.count),
+        };
+        self.log(id, Channel::System, format!("You drop {phrase}."));
     }
 
     pub(crate) fn drop_coins(

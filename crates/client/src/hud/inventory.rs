@@ -33,6 +33,7 @@ pub(crate) enum UiAction {
     Sell(ItemKind),
     Refuse(ItemKind),
     Use(u8),
+    Drop(u8),
     Unequip(bool),
     Close,
     Block,
@@ -154,6 +155,12 @@ pub(crate) fn bag_menu(you: &SelfView, slot: u8) -> Vec<MenuRow> {
             act: MenuAct::Split(slot),
         });
     }
+    if item.kind.droppable() && shopping(you).is_none() {
+        rows.push(MenuRow {
+            parts: vec![("Drop ".into(), INK), (name.into(), 0xe8a95a)],
+            act: MenuAct::Drop(slot),
+        });
+    }
     rows.push(MenuRow {
         parts: vec![("Cancel".into(), DIM)],
         act: MenuAct::Cancel,
@@ -200,6 +207,18 @@ fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
             parts: vec![(format!("Use {name}"), INK)],
             act: MenuAct::UseSlot(slot),
         },
+    }
+}
+
+pub(crate) fn release_action(you: &SelfView, slot: u8, shift: bool) -> UiAction {
+    let droppable = you
+        .slots
+        .iter()
+        .any(|item| item.index == slot && item.count > 0 && item.kind.droppable());
+    if shift && droppable && shopping(you).is_none() {
+        UiAction::Drop(slot)
+    } else {
+        bag_action(you, slot)
     }
 }
 

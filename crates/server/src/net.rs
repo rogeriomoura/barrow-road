@@ -187,6 +187,10 @@ async fn apply_line(
             let _ = commands.send(Command::Split { player, slot });
             Ok(())
         }
+        Ok(ClientMsg::Drop { slot }) => {
+            let _ = commands.send(Command::Drop { player, slot });
+            Ok(())
+        }
         Ok(ClientMsg::Choose { option }) => {
             let _ = commands.send(Command::Choose { player, option });
             Ok(())
