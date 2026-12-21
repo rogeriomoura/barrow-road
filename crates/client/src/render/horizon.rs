@@ -6,7 +6,9 @@ use crate::math::{add, cross, dot, normalize, scale, sub, P3};
 use crate::render::materials::{mean_color, value_noise};
 use crate::render::painter::{draw_prism, Painter};
 use crate::render::raster::{light_at, Lens, Material, Paint};
-use crate::render::terrain::{corner_z, floor_material, hashf, is_water, mound_rise};
+use crate::render::terrain::{
+    corner_z, draw_standing, floor_material, floor_under, hashf, is_water, mound_rise,
+};
 use crate::theme::{hash2, mix_color};
 use crate::view::View;
 
@@ -284,11 +286,16 @@ fn forest_tone(x: i32, y: i32) -> u32 {
     mix_color(wood, CLEARING, clearing(x, y) * 0.85)
 }
 
-fn tile_tone(view: &View, x: i32, y: i32) -> u32 {
+/// The colour of a tile's land. `near` land has its walls and houses drawn on
+/// it, so it shows the floor they stand on instead of a smear of roof.
+fn tile_tone(view: &View, x: i32, y: i32, near: bool) -> u32 {
     if x < 0 || y < 0 || x >= view.width || y >= view.height {
         return forest_tone(x, y);
     }
     let ch = view.tile_at(x, y);
+    if near && matches!(ch, 'W' | 'K' | 'H' | 'p' | 'R' | 'Q') {
+        return mean_color(floor_under(view, x, y));
+    }
     match ch {
         '#' if x == 0 || y == 0 || x == view.width - 1 || y == view.height - 1 => {
             mix_color(forest_tone(x, y), NEEDLES, 0.4)
@@ -328,7 +335,7 @@ fn land_tone(view: &View, x: i32, y: i32, span: i32) -> u32 {
     let mut count = 0;
     for ty in y - half..y + half {
         for tx in x - half..x + half {
-            let c = tile_tone(view, tx, ty);
+            let c = tile_tone(view, tx, ty, span < 4);
             sum[0] += (c >> 16) & 0xff;
             sum[1] += (c >> 8) & 0xff;
             sum[2] += c & 0xff;
@@ -529,9 +536,9 @@ fn draw_wood(p: &mut Painter, view: &View, x: i32, y: i32, span: i32, corners: [
     );
 }
 
-/// Low shapes for what stands on map tiles past the detailed square: trees,
-/// cliffs, walls, houses, so distant landmarks keep their outline.
-fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32) {
+/// What stands on map tiles past the detailed square, so distant landmarks
+/// keep their outline: the real models `near` it, plain shapes further out.
+fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
     let ch = view.tile_at(x, y);
     let (xf, yf) = (x as f32, y as f32);
     let z = corner_z(x, y).min(corner_z(x + 1, y + 1));
@@ -597,8 +604,12 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32) {
             );
         }
     };
+    let border = x == 0 || y == 0 || x == view.width - 1 || y == view.height - 1;
+    if near && !border && draw_standing(p, view, x, y) {
+        return;
+    }
     match ch {
-        '#' if x == 0 || y == 0 || x == view.width - 1 || y == view.height - 1 => {
+        '#' if border => {
             let color = mix_color(NEEDLES, FOREST.0, hashf(x, y, 91));
             spire(p, (xf + 0.5, yf + 0.5, z - 0.1), 2.2, 0.55, color);
         }
@@ -771,10 +782,10 @@ pub(crate) fn draw_beyond(p: &mut Painter, view: &View, center: (i32, i32), reac
     ] {
         draw_level(p, view, &level, fade);
     }
-    for y in first.y0.max(0)..first.y1.min(view.height) {
-        for x in first.x0.max(0)..first.x1.min(view.width) {
+    for y in second.y0.max(0)..second.y1.min(view.height) {
+        for x in second.x0.max(0)..second.x1.min(view.width) {
             if !square.holds(x, y, 1) {
-                draw_landmark(p, view, x, y);
+                draw_landmark(p, view, x, y, first.holds(x, y, 1));
             }
         }
     }

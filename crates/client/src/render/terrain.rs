@@ -154,7 +154,7 @@ pub(crate) fn shadow_height(view: &View, x: i32, y: i32) -> f32 {
     }
 }
 
-fn floor_under(view: &View, x: i32, y: i32) -> Material {
+pub(crate) fn floor_under(view: &View, x: i32, y: i32) -> Material {
     let mut counts: Vec<(Material, u32)> = Vec::new();
     for (dx, dy) in [
         (1, 0),
@@ -237,6 +237,37 @@ pub(crate) fn draw_tile(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool)
             }
         }
     }
+}
+
+/// What stands on a tile, without the ground under it: for land past the
+/// detailed square, which draws its own coarse ground. False when the tile
+/// holds nothing that shows from there.
+pub(crate) fn draw_standing(p: &mut Painter, view: &View, x: i32, y: i32) -> bool {
+    let ch = view.tile_at(x, y);
+    match ch {
+        '#' => draw_cliff(p, view, x, y, ground::elevation(x, y), false),
+        'W' | 'K' => draw_rampart(p, view, x, y, ch, false),
+        'B' => draw_bank(p, view, x, y, false),
+        'H' | 'p' => draw_house(p, view, x, y, false),
+        'R' => draw_ruin(p, view, x, y, false),
+        'Q' => draw_quarry_face(p, view, x, y, false),
+        'b' | '@' | 'w' => return false,
+        _ if ground::PROPS.contains(&ch) => draw_prop(p, view, x, y, ch, false),
+        _ => match ground::tree_tier(ch) {
+            Some(tier) if !felled(view, x, y) => {
+                draw_tree(
+                    p,
+                    x,
+                    y,
+                    surface_at(x as f32 + 0.5, y as f32 + 0.5),
+                    tier,
+                    false,
+                );
+            }
+            _ => return false,
+        },
+    }
+    true
 }
 
 pub(crate) fn ground_material(ch: char) -> Material {
