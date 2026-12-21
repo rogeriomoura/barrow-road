@@ -2,9 +2,9 @@ use std::fs;
 
 use crate::command::Session;
 use crate::world::saves::SaveFile;
-use crate::world::tests::world;
+use crate::world::tests::{stored, world};
 
-fn refused(result: Result<Session, String>) -> String {
+pub(crate) fn refused(result: Result<Session, String>) -> String {
     match result {
         Err(text) => text,
         Ok(_) => panic!("join was accepted"),
@@ -46,9 +46,7 @@ fn a_password_claims_an_unprotected_save() {
     let err = refused(world.connect("Ada", ""));
     assert_eq!(err, "Wrong password.");
     assert!(world.players.is_empty());
-    let save: SaveFile =
-        serde_json::from_str(&fs::read_to_string(world.saves_dir.join("Ada.json")).unwrap())
-            .unwrap();
+    let save = stored(&world, "Ada").unwrap();
     assert!(!save.password_hash.is_empty());
 }
 
@@ -58,12 +56,12 @@ fn a_short_password_is_refused_and_writes_no_save() {
     let err = refused(world.connect("Ada", "no"));
     assert_eq!(err, "Password must be 4-64 characters.");
     assert!(world.players.is_empty());
-    assert!(!world.saves_dir.join("Ada.json").exists());
+    assert!(stored(&world, "Ada").is_none());
     let err = refused(world.connect("Ada", "bad\nword"));
     assert_eq!(err, "Password must be 4-64 characters.");
     let err = refused(world.connect("Ada", &"a".repeat(65)));
     assert_eq!(err, "Password must be 4-64 characters.");
-    assert!(!world.saves_dir.join("Ada.json").exists());
+    assert!(stored(&world, "Ada").is_none());
 }
 
 #[test]
@@ -73,8 +71,7 @@ fn a_snapshot_leaves_out_the_password_and_its_hash() {
     let mut session = world.connect("Ada", password).unwrap();
     let hash = world.players[&session.id].password_hash.clone();
     assert!(hash.starts_with("$argon2"));
-    let body = fs::read_to_string(world.saves_dir.join("Ada.json")).unwrap();
-    assert!(body.contains(&hash));
+    assert_eq!(stored(&world, "Ada").unwrap().password_hash, hash);
     let snap = session.snaps.try_recv().expect("snapshot");
     let json = serde_json::to_string(&snap).unwrap();
     assert!(!json.contains(password), "{json}");

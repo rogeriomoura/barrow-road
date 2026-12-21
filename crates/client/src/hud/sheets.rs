@@ -3,6 +3,7 @@ use winit::dpi::PhysicalPosition;
 
 use crate::hud::bank::counter_frame;
 use crate::hud::buttons::{button_at, hud_buttons};
+use crate::hud::clock::clock_plate;
 use crate::hud::dialogue::dialogue_chrome;
 use crate::hud::equipment::{equipment_chrome, paint_equipment};
 use crate::hud::inventory::draw_inventory;
@@ -112,7 +113,7 @@ pub(crate) fn blocks_ground(
     if you.is_some_and(|you| status_covers(layout, you, position)) {
         return true;
     }
-    map_chrome(layout.view_w).covers(position)
+    map_chrome(layout.view_w).covers(position) || clock_plate(layout.view_w).contains(position)
 }
 
 pub(crate) fn paint_sheet(

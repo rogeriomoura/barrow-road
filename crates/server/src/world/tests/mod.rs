@@ -3,6 +3,7 @@ pub(crate) mod bank;
 pub(crate) mod barrow;
 pub(crate) mod bench;
 pub(crate) mod casting;
+pub(crate) mod clock;
 pub(crate) mod combat;
 pub(crate) mod crafting;
 pub(crate) mod forge;
@@ -21,14 +22,35 @@ pub(crate) mod shop;
 pub(crate) mod square;
 pub(crate) mod stacks;
 
+use std::cell::RefCell;
 use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use rusqlite::Connection;
+
+use crate::command::Session;
 use crate::proto::{xp_for_level, ItemKind, QuestId, ResourceKind, SideStage};
 
 use crate::world::gathering::ResourceNode;
 use crate::world::items::{GroundItem, Stack};
 use crate::world::npcs::{NpcKind, ID_NED};
+use crate::world::saves::SaveFile;
+use crate::world::store::unanswered;
 use crate::world::World;
+
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+thread_local! {
+    /// Each test runs on a thread of its own, so these go when it ends.
+    static SCRATCH: RefCell<Vec<Scratch>> = const { RefCell::new(Vec::new()) };
+}
 
 pub(crate) fn world(label: &str) -> World {
     let dir = std::env::temp_dir().join(format!(
@@ -40,7 +62,39 @@ pub(crate) fn world(label: &str) -> World {
             .as_nanos()
     ));
     let _ = fs::remove_dir_all(&dir);
+    SCRATCH.with_borrow_mut(|made| made.push(Scratch(dir.clone())));
     World::new(dir)
+}
+
+impl World {
+    /// A whole join at once, waiting for the save. The game itself joins
+    /// through `begin_join` and `settle_joins`.
+    pub(crate) fn connect(&mut self, name: &str, password: &str) -> Result<Session, String> {
+        let name = self.may_join(name, password)?;
+        let found = self.store.load(&name).recv();
+        self.admit(&name, password, found.unwrap_or_else(|_| unanswered()))
+    }
+}
+
+/// The newest save of a player, written out or still waiting to be.
+pub(crate) fn stored(world: &World, name: &str) -> Option<SaveFile> {
+    let found = world.store.load(name).recv().unwrap();
+    found.unwrap().map(|kept| kept.save)
+}
+
+/// The save database in a directory, past the server's own connection.
+pub(crate) fn database(dir: &Path) -> Connection {
+    let conn = Connection::open(dir.join("barrow.db")).unwrap();
+    conn.busy_timeout(Duration::from_secs(10)).unwrap();
+    conn
+}
+
+pub(crate) fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(20), "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 pub(crate) fn pos(world: &World, id: u64) -> (i32, i32) {

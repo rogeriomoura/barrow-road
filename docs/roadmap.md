@@ -80,7 +80,7 @@ focused work.
 
 ### 1. Accounts and authentication
 **Done:** the first slice below, all of it. Eight wrong passwords lock an address out for
-30 seconds. The account table waits for SQLite (item 8).
+30 seconds.
 
 **Why:** Any client can join as any name and receive that player's save, items, and
 quests. This is harmless on localhost. It is a showstopper for anything shared, and it
@@ -98,7 +98,7 @@ blocks banking and trading, because those make items valuable.
 - Rate-limit failed joins per address in `net.rs`. That is the only place that sees
   the socket.
 - TLS stays a reverse proxy in front of the server. Do not add `tokio-rustls` for this
-  slice. The SQLite account table waits for item 8.
+  slice.
 
 ### 2. Data-driven content
 **Why:** One side quest touches about 15 places across `proto.rs`, `world.rs`, and the
@@ -215,6 +215,12 @@ givers and dungeon doors somewhere to be marked.
 ## Mid term
 
 ### 8. Persistence on SQLite
+
+**Done:** `world/store.rs`. One row per player: the save as a JSON body, the password hash
+in its own column, total xp and times, plus an `audit` table. Writes and loads run on their
+own thread. `save_together` writes two players and an audit row in one transaction, ready
+for trading. Old JSON saves are imported on first join. `--export NAME` prints a save.
+Still open: leaderboards, and a way to load a rescued or exported save back in.
 **Why:** One JSON file per player works until two players trade. A trade must change both
 saves atomically, and there is no audit trail.
 

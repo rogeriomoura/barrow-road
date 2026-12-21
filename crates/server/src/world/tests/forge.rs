@@ -7,7 +7,7 @@ use crate::world::items::empty_slots;
 use crate::world::npcs::{ID_MARSHAL, ID_SELA, ID_TAM};
 use crate::world::quests::shown_journal;
 use crate::world::tests::{
-    count, give, heard, mark, node_at, options, pick, place, quiet_mobs, said, side, speak,
+    count, give, heard, mark, node_at, options, pick, place, quiet_mobs, said, side, speak, stored,
     talk_to, world,
 };
 use crate::world::World;
@@ -311,7 +311,7 @@ fn a_real_twelve_quest_save_loads_and_opens_the_forge_arc_later() {
     assert!(world.can_start(id, QuestId::Bellows));
 
     world.save_player(id);
-    let body = fs::read_to_string(world.saves_dir.join("Ada.json")).unwrap();
+    let body = serde_json::to_string(&stored(&world, "Ada").unwrap()).unwrap();
     assert!(body.contains("\"redblade\""));
     assert!(body.contains("\"warden_blade\""));
     let shown = shown_journal(&world.players[&id].journal);
