@@ -57,22 +57,26 @@ pub(crate) struct BenchScene<'a> {
     pub(crate) view: &'a mut View,
 }
 
-/// Renders the same frame over and over, still (the static layer is cached)
-/// and moving (the static layer is rebuilt every frame, as when the camera
-/// turns or follows a walk), and prints each phase's min, median and p95 in ms.
+/// Renders the same frame over and over and prints each phase's min, median
+/// and p95 in ms. Still: the static layer is cached. Moving: the static layer
+/// is drawn again every frame, as when the camera turns or follows a walk.
+/// Rebuild: the static mesh is built again too, as on stepping onto a tile.
 pub(crate) fn run_bench(frames: usize, scene: BenchScene) {
     let size = scene.size;
     let mut frame = vec![BG; (size.width * size.height) as usize];
     let mut screen = vec![0u32; (size.screen_w * size.screen_h) as usize];
-    for moving in [false, true] {
+    for mode in ["still", "moving", "rebuild"] {
         let mut buffer = SceneBuffer::new();
         buffer.scale = scene_scale(size);
         let mut rows: Vec<[f64; 8]> = Vec::with_capacity(frames);
         let mut tris = [0u64; 2];
         for index in 0..frames + 3 {
-            if moving {
+            if mode != "still" {
                 buffer.base_key = None;
                 buffer.pending_key = None;
+            }
+            if mode == "rebuild" {
+                buffer.mesh_key = None;
             }
             take();
             let start = Instant::now();
@@ -124,7 +128,7 @@ pub(crate) fn run_bench(frames: usize, scene: BenchScene) {
         }
         println!(
             "{} {}x{} scale {} scene {}x{}: {} frames, static tris {}, dynamic tris {}",
-            if moving { "moving" } else { "still" },
+            mode,
             size.screen_w,
             size.screen_h,
             size.scale,

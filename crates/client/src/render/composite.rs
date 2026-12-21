@@ -2,6 +2,20 @@ use crate::layout::{FrameSize, Layout};
 use crate::render::raster::{run_parallel, SceneBuffer};
 use crate::theme::{mix_color, BG};
 
+/// Fills the frame with BG everywhere `blit_scene` will not write.
+pub(crate) fn clear_outside_view(buffer: &mut [u32], width: u32, layout: &Layout) {
+    let (vw, vh) = (layout.view_w.max(1) as usize, layout.view_h.max(1) as usize);
+    let (vx, vy) = (layout.view_x.max(0) as usize, layout.view_y.max(0) as usize);
+    for (y, row) in buffer.chunks_mut(width as usize).enumerate() {
+        if y < vy || y >= vy + vh || vx + vw > row.len() {
+            row.fill(BG);
+        } else {
+            row[..vx].fill(BG);
+            row[vx + vw..].fill(BG);
+        }
+    }
+}
+
 pub(crate) fn blit_scene(buffer: &mut [u32], width: u32, layout: &Layout, scene: &SceneBuffer) {
     let (vw, vh) = (layout.view_w.max(1) as usize, layout.view_h.max(1) as usize);
     let (vx, vy) = (layout.view_x.max(0) as usize, layout.view_y.max(0) as usize);

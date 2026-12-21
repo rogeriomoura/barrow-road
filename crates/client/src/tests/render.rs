@@ -96,6 +96,28 @@ fn a_still_camera_reuses_the_static_layer_without_changing_the_picture() {
 }
 
 #[test]
+fn a_moving_camera_redraws_the_kept_static_mesh_exactly() {
+    let mut view = tiny_world();
+    let camera = Camera::new();
+    let now = Instant::now();
+    let mut kept = SceneBuffer::new();
+    render_tiny(&mut kept, &mut view, &camera, now);
+    let shape = kept.mesh_key;
+    assert!(shape.is_some() && !kept.mesh.is_empty());
+    for (yaw, pitch, distance) in [(0.9, 0.0, 0.0), (-2.0, 0.3, 6.0), (0.4, -0.2, -3.0)] {
+        let mut moved = camera;
+        moved.yaw += yaw;
+        moved.pitch += pitch;
+        moved.distance += distance;
+        render_tiny(&mut kept, &mut view, &moved, now);
+        assert!(kept.mesh_key == shape);
+        let mut fresh = SceneBuffer::new();
+        render_tiny(&mut fresh, &mut view, &moved, now);
+        assert_eq!(kept.color[..160 * 120], fresh.color[..160 * 120]);
+    }
+}
+
+#[test]
 fn a_baked_ground_tile_matches_the_procedural_texture_at_texel_centers() {
     let view = tiny_world();
     let mut ground = GroundCache::default();
@@ -217,6 +239,7 @@ fn a_face_turned_away_from_the_eye_is_skipped() {
         tris: Vec::new(),
         dynamic: Vec::new(),
         live: false,
+        record: None,
     };
     let up = [
         (9.0, 9.0, 0.0),
@@ -338,6 +361,7 @@ fn a_finished_lantern_quest_hangs_a_lit_lamp() {
         tris: Vec::new(),
         dynamic: Vec::new(),
         live: true,
+        record: None,
     };
     draw_lamp_post(&mut painter, LAMP_AT.0, LAMP_AT.1);
     assert!(!painter.dynamic.is_empty());

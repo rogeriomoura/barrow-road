@@ -5,6 +5,7 @@ use crate::layout::{layout, FrameSize, Viewport};
 use crate::math::{dot, sub, P3};
 use crate::render::horizon::{backdrop_at, sky_at, Backdrop};
 use crate::render::materials::{block_texel, cacheable, sample, tile_of, GroundCache};
+use crate::render::painter::Facet;
 use crate::theme::{mix_color, SUN};
 use crate::view::View;
 
@@ -99,12 +100,20 @@ pub(crate) struct SceneBuffer {
     pub(crate) base_depth: Vec<f32>,
     pub(crate) base_key: Option<StaticKey>,
     pub(crate) pending_key: Option<StaticKey>,
+    pub(crate) mesh: Vec<Facet>,
+    pub(crate) mesh_key: Option<ShapeKey>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct StaticKey {
     pub(crate) lens: [f32; 15],
     pub(crate) size: (usize, usize),
+    pub(crate) shape: ShapeKey,
+}
+
+/// What the static mesh is built from; the camera is not part of it.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct ShapeKey {
     pub(crate) center: (i32, i32),
     pub(crate) radius: i32,
     pub(crate) map: (usize, usize),
@@ -133,10 +142,12 @@ impl StaticKey {
                 l.cy,
             ],
             size: (scene.width, scene.height),
-            center,
-            radius: view.view_radius,
-            map: (view.tiles.as_ptr() as usize, view.tiles.len()),
-            felled: felled_print(&view.resources),
+            shape: ShapeKey {
+                center,
+                radius: view.view_radius,
+                map: (view.tiles.as_ptr() as usize, view.tiles.len()),
+                felled: felled_print(&view.resources),
+            },
         }
     }
 }
@@ -170,6 +181,8 @@ impl SceneBuffer {
             base_depth: Vec::new(),
             base_key: None,
             pending_key: None,
+            mesh: Vec::new(),
+            mesh_key: None,
         }
     }
 

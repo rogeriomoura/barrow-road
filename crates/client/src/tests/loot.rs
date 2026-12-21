@@ -66,6 +66,7 @@ fn every_loot_kind_has_a_model_in_the_dynamic_layer() {
             tris: Vec::new(),
             dynamic: Vec::new(),
             live: true,
+            record: None,
         };
         let spot = loot_spots(&[GroundItemView {
             id: 3,

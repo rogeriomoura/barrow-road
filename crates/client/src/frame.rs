@@ -17,7 +17,7 @@ use crate::hud::status::paint_vitals;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, MARGIN, SLOT_PX};
 use crate::pick::ground_tile;
-use crate::render::composite::blit_scene;
+use crate::render::composite::{blit_scene, clear_outside_view};
 use crate::render::raster::SceneBuffer;
 use crate::render::render_world;
 use crate::text::{clear_text, draw_text, LINE};
@@ -39,9 +39,9 @@ pub(crate) fn paint(
     menu: Option<&ActionMenu>,
     drag: Option<(u8, Option<PhysicalPosition<f64>>)>,
 ) {
-    buffer.fill(BG);
     clear_text();
     if view.width <= 0 || view.you.is_none() {
+        buffer.fill(BG);
         scene.live = false;
         draw_text(MARGIN, MARGIN, &view.status, INK);
         draw_text(
@@ -64,6 +64,7 @@ pub(crate) fn paint(
     scene.fit(layout.view_w, layout.view_h);
     render_world(scene, view, camera, focus, hover, now, time_secs);
     scene.live = true;
+    clear_outside_view(buffer, width, &layout);
     blit_scene(buffer, width, &layout, scene);
     paint_bars(
         buffer, width, height, &layout, view, camera, focus, viewport, now,

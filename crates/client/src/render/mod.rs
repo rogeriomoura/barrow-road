@@ -55,6 +55,7 @@ pub(crate) fn render_world(
         tris: Vec::new(),
         dynamic: Vec::with_capacity(4096),
         live: false,
+        record: None,
     };
     let tick = view.tick();
     let time_ms = (time_secs * 1000.0) as u32;
@@ -73,14 +74,25 @@ pub(crate) fn render_world(
     if rebuild {
         let start = Instant::now();
         scene.ground.prepare(view, (px, py), reach);
-        p.tris.reserve(16_384);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let dim = chebyshev(px, py, x, y) > view.view_radius;
-                draw_tile(&mut p, view, x, y, dim);
+        if scene.mesh_key != Some(key.shape) {
+            let mut mesh = std::mem::take(&mut scene.mesh);
+            mesh.clear();
+            p.record = Some(mesh);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let dim = chebyshev(px, py, x, y) > view.view_radius;
+                    draw_tile(&mut p, view, x, y, dim);
+                }
+            }
+            draw_beyond(&mut p, view, (px, py), reach);
+            scene.mesh = p.record.take().unwrap_or_default();
+            scene.mesh_key = Some(key.shape);
+        } else {
+            p.tris.reserve(scene.mesh.len());
+            for facet in &scene.mesh {
+                p.tri(facet.points, facet.light, facet.paint);
             }
         }
-        draw_beyond(&mut p, view, (px, py), reach);
         note(Phase::Statics, start);
     }
     let start = Instant::now();

@@ -184,6 +184,7 @@ fn sheet_painter(
         tris: Vec::new(),
         dynamic: Vec::new(),
         live: true,
+        record: None,
     };
     draw(&mut p, (x, y, feet));
     p
