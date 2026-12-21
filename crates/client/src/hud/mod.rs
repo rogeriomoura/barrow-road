@@ -7,6 +7,7 @@ pub(crate) mod create;
 pub(crate) mod death;
 pub(crate) mod dialogue;
 pub(crate) mod equipment;
+pub(crate) mod fight;
 pub(crate) mod hover;
 pub(crate) mod inventory;
 pub(crate) mod journal;

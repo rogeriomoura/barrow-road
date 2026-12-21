@@ -23,8 +23,10 @@ mod shop;
 mod skills;
 mod statuses;
 mod store;
+mod styles;
 #[cfg(test)]
 mod tests;
+mod tricks;
 
 pub(crate) use self::clock::Clock;
 pub(crate) use self::npcs::{ID_BANDIT, ID_MARSHAL, ID_WOLF};
@@ -72,6 +74,7 @@ use crate::world::skills::{player_level, skill_states, starting_xp};
 use crate::world::statuses::{shown, Puddle};
 pub(crate) use crate::world::store::export;
 use crate::world::store::{Found, Kept, Row, Store};
+use crate::world::styles::fight_view;
 
 const MAX_PLAYERS: usize = 64;
 const SNAP_BUFFER: usize = 32;
@@ -118,6 +121,8 @@ pub(crate) struct Player {
     pub(crate) intent: Intent,
     pub(crate) path: VecDeque<(i32, i32)>,
     pub(crate) attack_cooldown: u32,
+    pub(crate) vigour: u32,
+    pub(crate) primed: bool,
     pub(crate) labor: u32,
     pub(crate) haul: u32,
     pub(crate) stones: Vec<Element>,
@@ -276,6 +281,8 @@ impl World {
                 count,
             } => self.withdraw(player, piece, count),
             Command::Speak { player, to, text } => self.speak(player, to, text),
+            Command::Style { player, style } => self.set_style(player, style),
+            Command::Special { player } => self.special(player),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -384,6 +391,8 @@ impl World {
                 intent: Intent::None,
                 path: VecDeque::new(),
                 attack_cooldown: 0,
+                vigour: 0,
+                primed: false,
                 labor: 0,
                 haul: 0,
                 stones: Vec::new(),
@@ -455,6 +464,7 @@ impl World {
         self.shut_banks();
         self.weather_statuses();
         self.wear_charms();
+        self.refill_vigour();
         self.respawn();
         self.age_ground();
         self.age_fires();
@@ -502,6 +512,7 @@ impl World {
                 imbue: charm_of(&player.imbue),
                 mixes: player.mixes.clone(),
                 bank,
+                fight: fight_view(player),
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -550,7 +561,7 @@ impl World {
                 armor: None,
                 worn: Worn::default(),
                 appearance: Appearance::default(),
-                statuses: shown(&npc.statuses),
+                statuses: npc.shown_statuses(),
                 ward: Vec::new(),
                 imbue: Vec::new(),
             })

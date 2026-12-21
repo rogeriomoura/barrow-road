@@ -342,6 +342,14 @@ async fn apply_line(
             let _ = commands.send(Command::Speak { player, to, text });
             Ok(())
         }
+        Ok(ClientMsg::Style { style }) => {
+            let _ = commands.send(Command::Style { player, style });
+            Ok(())
+        }
+        Ok(ClientMsg::Special) => {
+            let _ = commands.send(Command::Special { player });
+            Ok(())
+        }
         Ok(ClientMsg::Appear { appearance, done }) => {
             let _ = commands.send(Command::Appear {
                 player,

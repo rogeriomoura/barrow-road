@@ -5,6 +5,7 @@ use barrow_proto::chat::Audience;
 use barrow_proto::gear::GearSlot;
 use barrow_proto::proto::{Appearance, ClientMsg, Gear, ItemKind, Recipe, ServerMsg};
 use barrow_proto::settings::SettingKey;
+use barrow_proto::styles::FightStyle;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::TcpStream;
@@ -40,6 +41,8 @@ pub(crate) enum Cmd {
     Deposit { slot: u8, count: u32 },
     Withdraw { piece: Gear, count: u32 },
     Speak { to: Audience, text: String },
+    Style { style: FightStyle },
+    Special,
 }
 
 pub(crate) enum Incoming {
@@ -157,6 +160,8 @@ async fn net_loop(
                     Cmd::Deposit { slot, count } => ClientMsg::Deposit { slot, count },
                     Cmd::Withdraw { piece, count } => ClientMsg::Withdraw { piece, count },
                     Cmd::Speak { to, text } => ClientMsg::Speak { to, text },
+                    Cmd::Style { style } => ClientMsg::Style { style },
+                    Cmd::Special => ClientMsg::Special,
                 };
                 if write_msg(&mut write, &message).await.is_err() {
                     let _ = incoming.send(Incoming::Lost("Disconnected.".into()));

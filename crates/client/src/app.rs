@@ -24,6 +24,7 @@ use crate::hud::chat::{chat_hit, ChatHit};
 use crate::hud::create::{apply_choice, create_hit};
 use crate::hud::death::death_hit;
 use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
+use crate::hud::fight::{fight_hit, fight_key, fights, FightHit};
 use crate::hud::inventory::{
     bag_menu, filled_bag_slot, release_action, slot_under, ui_action, BagDrag, UiAction,
 };
@@ -216,6 +217,25 @@ impl App {
         ))
     }
 
+    fn fight(&mut self, hit: FightHit) {
+        match hit {
+            FightHit::Style(style) => self.send(Cmd::Style { style }),
+            FightHit::Special => self.send(Cmd::Special),
+            FightHit::Meter | FightHit::Frame => {}
+        }
+    }
+
+    /// Tab readies the special and Shift+Tab steps the style, while the
+    /// fight bar is up. Neither fires while held arrows walk: Shift is then
+    /// part of the walk, and would turn a special into a change of style.
+    fn fight_keyed(&self, key: &Key) -> Option<FightHit> {
+        let you = self.view.you.as_ref().filter(|you| fights(you))?;
+        let hit = fight_key(key, self.shift_held, you.settings.style)?;
+        let walking =
+            self.arrows_walk() && self.arrows != HeldArrows::default() && self.may_walk_by_keys();
+        (!self.command_held && !walking).then_some(hit)
+    }
+
     fn take_loot(&mut self, spot: LootSpot) {
         self.view.you_focus = None;
         self.view.destination = Some(spot.tile);
@@ -397,6 +417,10 @@ impl App {
             }
             Some(StoneHit::Frame) => return,
             None => {}
+        }
+        if let Some(hit) = fight_hit(&layout, self.view.you.as_ref(), position) {
+            self.fight(hit);
+            return;
         }
         let desk = self.view.bank_desk;
         if let Some(action) = self
@@ -729,6 +753,12 @@ impl App {
             }
             return;
         }
+        if let Some(hit) = self.fight_keyed(key) {
+            if !repeat {
+                self.fight(hit);
+            }
+            return;
+        }
         match key {
             Key::Character(text) if self.command_held && text.eq_ignore_ascii_case("m") => {
                 if !repeat {
@@ -758,11 +788,6 @@ impl App {
                     Ok(Some(cmd)) => self.send(cmd),
                     Ok(None) => {}
                     Err(help) => self.view.push_log(Message::notice(help)),
-                }
-            }
-            Key::Named(NamedKey::Tab) => {
-                if !repeat && !self.command_held {
-                    self.view.chat.next_channel();
                 }
             }
             Key::Named(NamedKey::Backspace) => {

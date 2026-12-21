@@ -1,6 +1,7 @@
 use barrow_proto::chat::Audience;
 use barrow_proto::ground;
 use barrow_proto::settings::SettingKey;
+use barrow_proto::styles::FightStyle;
 use tokio::sync::mpsc::UnboundedReceiver;
 use winit::keyboard::{Key, NamedKey};
 
@@ -246,7 +247,10 @@ fn typed_lines_go_to_the_channel_in_the_bar() {
             text: "hello there".into()
         })
     );
-    app.key(&Key::Named(NamedKey::Tab), true, false);
+    typed(&mut app, "/g");
+    app.key(&enter, true, false);
+    assert!(sent.try_recv().is_err());
+    assert_eq!(app.view.chat.audience, Audience::Global);
     typed(&mut app, "hello all");
     app.key(&enter, true, false);
     let global = |text: &str| {
@@ -289,4 +293,54 @@ fn digits_in_a_message_do_not_answer_an_open_dialogue() {
     assert!(sent.try_recv().is_err());
     typed(&mut app, "2");
     assert_eq!(sent.try_recv(), Ok(Cmd::Choose { option: 1 }));
+}
+
+#[test]
+fn the_fight_keys_work_mid_message_and_never_type() {
+    let (mut app, mut sent) = app();
+    let tab = Key::Named(NamedKey::Tab);
+    for text in ["", "/w Bea on my w"] {
+        app.say = text.into();
+        app.key(&tab, true, false);
+        app.key(&tab, true, true);
+        app.key(&tab, false, false);
+        assert_eq!(sent.try_recv(), Ok(Cmd::Special));
+        app.shift_held = true;
+        app.key(&tab, true, false);
+        app.shift_held = false;
+        let style = FightStyle::default().next();
+        assert_eq!(sent.try_recv(), Ok(Cmd::Style { style }));
+        assert!(sent.try_recv().is_err());
+        assert_eq!(app.say, text);
+        assert_eq!(app.view.chat.audience, Audience::Local);
+    }
+    app.command_held = true;
+    app.key(&tab, true, false);
+    app.command_held = false;
+    app.view.you.as_mut().unwrap().hp = 0;
+    app.key(&tab, true, false);
+    assert!(sent.try_recv().is_err());
+}
+
+#[test]
+fn the_fight_keys_wait_while_held_arrows_walk() {
+    let tab = Key::Named(NamedKey::Tab);
+    for (setting, shift) in [(false, true), (true, false)] {
+        let (mut app, mut sent) = app();
+        walking(&mut app, setting);
+        app.shift_held = shift;
+        app.key(&UP, true, false);
+        assert_eq!(sent.try_recv(), walk(10, 9));
+        app.key(&tab, true, false);
+        assert!(sent.try_recv().is_err());
+        app.shift_held = false;
+        app.key(&UP, false, false);
+        app.key(&tab, true, false);
+        assert_eq!(sent.try_recv(), Ok(Cmd::Special));
+    }
+    let (mut app, mut sent) = app();
+    walking(&mut app, false);
+    app.key(&UP, true, false);
+    app.key(&tab, true, false);
+    assert_eq!(sent.try_recv(), Ok(Cmd::Special), "turning the view");
 }

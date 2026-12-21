@@ -424,7 +424,7 @@ pub(crate) fn paint_say_bar(canvas: &mut Canvas, view: &View, say: &str) {
             face,
             caret_x + 6,
             text_y,
-            "Type to talk, Enter to send, Tab to change channel",
+            "Type to talk, Enter to send, /g for everyone, /w and a name to whisper",
             DIM,
         );
     }

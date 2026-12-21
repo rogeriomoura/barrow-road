@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::styles::FightStyle;
+
 /// One player toggle. The settings sheet lists `SettingKey::ALL` in order,
 /// so a new toggle is a variant here plus its arms below.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +50,8 @@ pub struct Settings {
     pub large_chat: bool,
     #[serde(default)]
     pub arrow_walk: bool,
+    #[serde(default)]
+    pub style: FightStyle,
 }
 
 impl Default for Settings {
@@ -57,6 +61,7 @@ impl Default for Settings {
             minimap_colours: false,
             large_chat: false,
             arrow_walk: false,
+            style: FightStyle::default(),
         }
     }
 }
@@ -91,6 +96,7 @@ mod tests {
         assert!(settings.auto_retaliate);
         assert!(!settings.minimap_colours);
         assert!(!settings.large_chat && !settings.arrow_walk);
+        assert_eq!(settings.style, FightStyle::Balanced);
         assert_eq!(settings, Settings::default());
     }
 
