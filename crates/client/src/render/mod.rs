@@ -35,7 +35,7 @@ use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey, MESH_CHU
 use crate::render::scenery::{draw_furnace_fire, draw_resource};
 use crate::render::terrain::{draw_tile, draw_water, wet};
 use crate::theme::{OTHER, SKIN, YOU};
-use crate::view::{chebyshev, occupied, walk_path, View};
+use crate::view::{occupied, walk_path, View};
 
 pub(crate) fn render_world(
     scene: &mut SceneBuffer,
@@ -80,8 +80,7 @@ pub(crate) fn render_world(
             p.record = Some(mesh);
             for y in y0..y1 {
                 for x in x0..x1 {
-                    let dim = chebyshev(px, py, x, y) > view.view_radius;
-                    draw_tile(&mut p, view, x, y, dim);
+                    draw_tile(&mut p, view, x, y, false);
                 }
             }
             draw_beyond(&mut p, view, (px, py), reach);

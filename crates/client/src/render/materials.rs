@@ -166,6 +166,46 @@ pub(crate) fn sample(material: Material, x: f32, y: f32, z: f32) -> u32 {
     }
 }
 
+/// The average colour of a ground material, for land drawn too far away to
+/// texture.
+pub(crate) fn mean_color(material: Material) -> u32 {
+    const KINDS: [Material; 11] = [
+        Material::Grass,
+        Material::Meadow,
+        Material::Path,
+        Material::Earth,
+        Material::Cobble,
+        Material::Crypt,
+        Material::Field,
+        Material::Gravel,
+        Material::Ash,
+        Material::Moss,
+        Material::Rock,
+    ];
+    static MEANS: std::sync::OnceLock<[u32; 11]> = std::sync::OnceLock::new();
+    let means = MEANS.get_or_init(|| KINDS.map(average));
+    KINDS
+        .iter()
+        .position(|&kind| kind == material)
+        .map_or_else(|| average(material), |index| means[index])
+}
+
+fn average(material: Material) -> u32 {
+    let mut sum = [0u32; 3];
+    let steps = 48;
+    for v in 0..steps {
+        for u in 0..steps {
+            let (x, y) = (u as f32 * 0.17 + 0.05, v as f32 * 0.17 + 0.05);
+            let color = sample(material, x, y, 1.0 + (x + y) * 0.1);
+            sum[0] += (color >> 16) & 0xff;
+            sum[1] += (color >> 8) & 0xff;
+            sum[2] += color & 0xff;
+        }
+    }
+    let n = (steps * steps) as u32;
+    ((sum[0] / n) << 16) | ((sum[1] / n) << 8) | (sum[2] / n)
+}
+
 fn grain(color: u32, x: f32, y: f32, strength: f32) -> u32 {
     shift_color(color, ((value_noise(x, y) - 0.5) * strength) as i32)
 }
@@ -453,7 +493,7 @@ const fn noise_lattice() -> [u8; 65536] {
 }
 
 #[inline]
-fn value_noise(x: f32, y: f32) -> f32 {
+pub(crate) fn value_noise(x: f32, y: f32) -> f32 {
     let lattice = &NOISE_LATTICE;
     let (xf, yf) = (x.floor(), y.floor());
     let (fx, fy) = (x - xf, y - yf);

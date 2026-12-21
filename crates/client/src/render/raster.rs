@@ -3,7 +3,7 @@ use barrow_proto::proto::ResourceView;
 use crate::bench::{note, Phase};
 use crate::layout::{layout, FrameSize, Viewport};
 use crate::math::{dot, sub, P3};
-use crate::render::horizon::{backdrop_at, sky_at, Backdrop};
+use crate::render::horizon::{Backdrop, Ridge, HAZE as HAZE_COLOR};
 use crate::render::materials::{block_texel, cacheable, sample, tile_of, GroundCache};
 use crate::render::painter::Facet;
 use crate::theme::{mix_color, SUN};
@@ -12,8 +12,12 @@ use crate::view::View;
 const SUN_DIR: P3 = (0.4212, 0.1605, 0.8926);
 pub(crate) const UP: P3 = (0.0, 0.0, 1.0);
 pub(crate) const MESH_CHUNK: usize = 32;
-const SKY_HORIZON: u32 = 0xdde3da;
-const HAZE: P3 = (206.0, 214.0, 210.0);
+const SKY_HORIZON: u32 = HAZE_COLOR;
+const HAZE: P3 = (
+    ((HAZE_COLOR >> 16) & 0xff) as f32,
+    ((HAZE_COLOR >> 8) & 0xff) as f32,
+    (HAZE_COLOR & 0xff) as f32,
+);
 const SCENE_STRIP: usize = 16;
 const SCENE_PIXEL_BUDGET: f32 = 4_000_000.0;
 pub(crate) const WALL_TOP: f32 = 1.15;
@@ -573,8 +577,8 @@ fn tone(albedo: u32, light: P3, dim: f32, fog: f32) -> u32 {
 }
 
 fn fog_at(depth: f32) -> f32 {
-    let t = ((depth - 13.0) / 26.0).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t) * 0.55
+    let t = ((depth - 22.0) / 78.0).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t) * 0.78
 }
 
 pub(crate) fn light_at(normal: P3) -> P3 {
@@ -598,26 +602,15 @@ pub(crate) struct Sky {
 impl Sky {
     pub(crate) fn fill(
         &self,
-        ridges: &[(f32, f32)],
+        ridges: &[Ridge],
         color: &mut [u32],
         width: usize,
         row0: usize,
-        height: usize,
+        _height: usize,
     ) {
-        let horizon = self.backdrop.horizon;
-        let tall = ridges.iter().fold(0.0f32, |high, ridge| high.max(ridge.0));
-        let screen = height.max(1) as f32;
         for (r, line) in color.chunks_mut(width).enumerate() {
             let y = (row0 + r) as f32 + 0.5;
-            let base = sky_at(y, horizon, screen);
-            line.fill(base);
-            if y > horizon - tall {
-                for (pixel, ridge) in line.iter_mut().zip(ridges.iter()) {
-                    if let Some(land) = backdrop_at(y, horizon, screen, *ridge) {
-                        *pixel = land;
-                    }
-                }
-            }
+            self.backdrop.paint_row(y, line, ridges);
             let Some((sx, sy)) = self.sun else {
                 continue;
             };
@@ -631,9 +624,11 @@ impl Sky {
             for (x, pixel) in line.iter_mut().enumerate().take(x1).skip(x0) {
                 let dx = x as f32 - sx;
                 let dist = (dx * dx + dy * dy).sqrt();
-                if dist < self.radius && y < horizon - ridges[x].0 {
-                    let glow = (1.0 - dist / self.radius).powi(2);
-                    *pixel = mix_color(base, SUN, glow * 0.85);
+                if dist < self.radius && y < self.backdrop.horizon - ridges[x].far {
+                    let halo = (1.0 - dist / self.radius).powi(3);
+                    let core = (1.0 - dist / (self.radius * 0.12)).clamp(0.0, 1.0);
+                    let lit = mix_color(*pixel, SUN, halo * 0.55);
+                    *pixel = mix_color(lit, 0xfffbe8, core.sqrt());
                 }
             }
         }
