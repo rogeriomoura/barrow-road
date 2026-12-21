@@ -9,7 +9,7 @@ use crate::proto::Channel;
 use crate::world::dialogue::TALK_RANGE;
 use crate::world::movement::STEP_DIRS;
 use crate::world::npcs::Npc;
-use crate::world::schedule::{day_roll, schedule_of, Plan, Post, Schedule};
+use crate::world::schedule::{day_roll, schedule_of, Plan, Post, Roll, Schedule};
 use crate::world::{Intent, World};
 
 const PAUSE_TICKS: u32 = 4;
@@ -33,6 +33,10 @@ pub(crate) struct Routine {
     path: VecDeque<(i32, i32)>,
     wait: u32,
     beat: usize,
+    /// Who they have passed the time with since this block began.
+    pub(crate) met: Vec<u64>,
+    /// Not in a mood to stop and talk again until this tick.
+    pub(crate) quiet_until: u64,
 }
 
 impl Routine {
@@ -45,6 +49,8 @@ impl Routine {
             path: VecDeque::new(),
             wait: 0,
             beat: 0,
+            met: Vec::new(),
+            quiet_until: 0,
         })
     }
 }
@@ -137,8 +143,11 @@ impl World {
                 routine.path.clear();
                 routine.wait = 0;
                 routine.beat = beat;
+                routine.met.clear();
+                routine.quiet_until = 0;
             }
         }
+        self.meetings.clear();
     }
 
     fn plan_for(&self, index: usize) -> Option<Plan> {
@@ -164,11 +173,11 @@ impl World {
             ),
             Post::Near { at, reach } => {
                 let ground = self.ground_near(at, reach);
-                let pick = day_roll(npc.id, day, block as u64, ground.len() as u32);
+                let pick = day_roll(npc.id, day, Roll::Spot(block), ground.len() as u32);
                 (ground[pick as usize], 0)
             }
             Post::Round(beat) => {
-                let leg = day_roll(npc.id, day, block as u64, beat.len() as u32) as usize;
+                let leg = day_roll(npc.id, day, Roll::Spot(block), beat.len() as u32) as usize;
                 (beat[leg], leg)
             }
         }
@@ -191,6 +200,9 @@ impl World {
             .as_ref()
             .is_some_and(|own| own.arrived);
         if (!arrived || plan.post != Post::Usual) && self.hailed(index) {
+            return;
+        }
+        if self.partner_of(index).is_some() {
             return;
         }
         if !arrived {
@@ -226,6 +238,7 @@ impl World {
         let npc = &mut self.npcs[index];
         if let Some(routine) = &mut npc.routine {
             routine.plan = Some(plan);
+            routine.met.clear();
             if !stays {
                 npc.wander = None;
                 npc.wander_wait = 0;
@@ -318,7 +331,12 @@ impl World {
     /// Small choices of the moment. They come from the tick and not from the
     /// world's own dice, which fights are rolled on.
     fn idle_roll(&self, index: usize, what: u64, n: u32) -> u32 {
-        day_roll(self.npcs[index].id, self.now.day, self.tick * 2 + what, n)
+        day_roll(
+            self.npcs[index].id,
+            self.now.day,
+            Roll::Idle(self.tick * 2 + what),
+            n,
+        )
     }
 
     /// Open tiles around a place that can be walked between without leaving
@@ -364,13 +382,13 @@ impl World {
         }
     }
 
-    fn in_conversation(&self, index: usize) -> bool {
+    pub(crate) fn in_conversation(&self, index: usize) -> bool {
         self.called_on(index, true, TALK_RANGE)
     }
 
     /// A walker is as quick as a player, so one who is being chased for a
     /// word stops and waits for it.
-    fn hailed(&self, index: usize) -> bool {
+    pub(crate) fn hailed(&self, index: usize) -> bool {
         self.called_on(index, false, map::VIEW_RADIUS)
     }
 

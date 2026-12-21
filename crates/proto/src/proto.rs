@@ -633,6 +633,9 @@ pub struct ActorView {
     pub ward: Vec<Element>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub imbue: Vec<Element>,
+    /// The tile they have turned to face while standing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looks_at: Option<(i32, i32)>,
 }
 
 #[cfg(test)]
@@ -737,6 +740,7 @@ mod tests {
                 statuses: vec![],
                 ward: vec![],
                 imbue: vec![],
+                looks_at: Some((4, 5)),
             }],
             messages: vec![Message::new(Channel::Chat, "hi")],
             hits: vec![],

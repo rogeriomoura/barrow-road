@@ -356,6 +356,7 @@ impl World {
         for index in 0..self.npcs.len() {
             self.npc_act(index);
         }
+        self.hold_meetings();
     }
 
     fn npc_act(&mut self, index: usize) {

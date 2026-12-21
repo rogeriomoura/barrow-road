@@ -1,6 +1,6 @@
 use crate::clock::{GameTime, DAY_MINUTES, NOON};
 use crate::map::{self, SPAWN_TILE};
-use crate::proto::{ItemKind, QuestId, SideStage};
+use crate::proto::{Channel, ItemKind, QuestId, SideStage};
 use crate::world::npcs::{
     NpcKind, ID_MAREN, ID_MARSHAL, ID_NED, ID_NELL, ID_PELLIN, ID_ROWAN, ID_WILLA,
 };
@@ -145,6 +145,7 @@ fn a_week_of_days_can_be_walked_by_everyone() {
                 assert!(there, "{} is not at {:?}", when(), plan.post);
             }
         }
+        world.hold_meetings();
     }
     let expected: usize = schedules().iter().map(|own| own.blocks.len() * 7).sum();
     assert!(blocks + folk.len() >= expected, "{blocks} of {expected}");
@@ -378,4 +379,125 @@ fn news_of_where_everyone_is_covers_the_whole_valley_every_few_ticks() {
         );
     }
     assert_eq!(told, 2);
+}
+
+#[test]
+fn habits_shift_the_hours_and_never_their_order() {
+    for schedule in schedules() {
+        let hours = |day| -> Vec<u16> {
+            (0..schedule.blocks.len())
+                .map(|index| schedule.start_of(day, index))
+                .collect()
+        };
+        for day in 0..400 {
+            let today = hours(day);
+            assert!(
+                today.windows(2).all(|pair| pair[0] + 10 <= pair[1]),
+                "{} on {day}: {today:?}",
+                schedule.who
+            );
+            assert!(today.last().is_some_and(|&last| last < DAY_MINUTES));
+        }
+        let different = (1..30).filter(|&day| hours(day) != hours(day - 1)).count();
+        assert!(different >= 20, "{} is a machine", schedule.who);
+    }
+}
+
+#[test]
+fn ned_runs_later_than_pellin() {
+    let lateness = |who| {
+        let own = schedules().iter().find(|own| own.who == who).unwrap();
+        (0..60)
+            .map(|day| own.start_of(day, 0).abs_diff(own.blocks[0].from))
+            .max()
+            .unwrap()
+    };
+    assert!(lateness(ID_PELLIN) <= 4);
+    assert!(lateness(ID_NED) >= 40);
+}
+
+#[test]
+fn nell_goes_to_the_well_most_mornings_and_to_the_chapel_on_some() {
+    let own = schedules().iter().find(|own| own.who == ID_NELL).unwrap();
+    let (percent, chapel) = own.blocks[0].or.unwrap();
+    let days = 200;
+    let there = (0..days)
+        .filter(|&day| own.plan(at(day, 8 * 60)).post == chapel)
+        .count();
+    let expected = days as usize * percent as usize / 100;
+    assert!(there.abs_diff(expected) <= days as usize / 10, "{there}");
+}
+
+fn meet(world: &mut World, one: u64, other: u64) -> Vec<(i32, i32)> {
+    set(world, at(1, 19 * 60));
+    world.settle();
+    for (who, tile) in [(one, (5, 5)), (other, (6, 6))] {
+        let index = index_of(world, who);
+        (world.npcs[index].x, world.npcs[index].y) = tile;
+    }
+    world.hold_meetings();
+    vec![tile_of(world, one), tile_of(world, other)]
+}
+
+#[test]
+fn two_people_in_one_place_stop_face_each_other_and_exchange_a_line() {
+    let mut world = world("meeting");
+    let id = world.connect("Ada", "").unwrap().id;
+    let (nell, ned) = (index_of(&world, ID_NELL), index_of(&world, ID_NED));
+    let spots = meet(&mut world, ID_NELL, ID_NED);
+    assert_eq!(world.partner_of(nell), Some(ned));
+    let snap = world.snapshot_for(id).unwrap();
+    let gaze = |who| snap.npcs.iter().find(|npc| npc.id == who).unwrap().looks_at;
+    assert_eq!(gaze(ID_NELL), Some(spots[1]));
+    assert_eq!(gaze(ID_NED), Some(spots[0]));
+    assert_eq!(gaze(ID_MAREN), None);
+    let mut spoken = 0;
+    while world.partner_of(nell).is_some() {
+        assert_eq!(tile_of(&world, ID_NELL), spots[0]);
+        assert_eq!(tile_of(&world, ID_NED), spots[1]);
+        world.step();
+        spoken += 1;
+        assert!(spoken < 30, "they part in the end");
+    }
+    let lines = |name: &str| {
+        world.players[&id]
+            .inbox
+            .iter()
+            .filter(|line| line.text.starts_with(name))
+            .count()
+    };
+    assert_eq!((lines("Nell: "), lines("Ned: ")), (1, 1));
+}
+
+#[test]
+fn a_player_with_a_word_for_one_of_them_ends_a_meeting() {
+    let mut world = world("meeting-cut-short");
+    let id = world.connect("Ada", "").unwrap().id;
+    let nell = index_of(&world, ID_NELL);
+    meet(&mut world, ID_NELL, ID_NED);
+    assert!(world.partner_of(nell).is_some());
+    talk_to(&mut world, id, ID_NED);
+    world.step();
+    assert_eq!(world.partner_of(nell), None);
+    assert_eq!(world.players[&id].dialogue.as_ref().unwrap().npc, ID_NED);
+}
+
+#[test]
+fn people_find_someone_to_talk_to_on_most_days() {
+    let mut world = world("gossip");
+    let id = world.connect("Ada", "").unwrap().id;
+    place(&mut world, id, 5, 7);
+    set(&mut world, after(1, 0));
+    world.settle();
+    let mut lines = 0;
+    for tick in 0..DAY_TICKS * 7 {
+        world.tick += 1;
+        set(&mut world, after(1, tick));
+        world.npcs_act();
+        let inbox = &mut world.players.get_mut(&id).unwrap().inbox;
+        for line in inbox.drain(..) {
+            lines += usize::from(line.channel == Channel::Chat);
+        }
+    }
+    assert!((14..200).contains(&lines), "{lines} lines in a week");
 }
