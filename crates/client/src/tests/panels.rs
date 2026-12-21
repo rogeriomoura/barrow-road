@@ -142,7 +142,7 @@ fn the_skill_grid_holds_every_skill_and_hover_names_it() {
 
 #[test]
 fn the_quest_list_groups_quests_by_state_and_colours_them() {
-    let layout = layout(1100, 760);
+    let layout = layout(1100, 960);
     let mut you = shopper(None);
     you.quest = QuestStage::SealFound;
     you.journal = vec![

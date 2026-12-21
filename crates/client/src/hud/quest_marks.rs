@@ -3,9 +3,9 @@ use std::time::Instant;
 use barrow_proto::ground;
 use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage, Skill};
 use barrow_proto::quests::{
-    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, BONES_TO_REST, ROPE_HIDES, ROPE_LOGS,
-    WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER, WARD_BONES, WARD_HERBS, WATCH_MAIL_TIER,
-    WOLVES_TO_CULL,
+    can_start, progress_in, still_to_ask, ASKED_ANSEL, ASKED_NELL, ASKED_ROWAN, BELLOWS_HIDES,
+    BELLOWS_LOGS, BONES_TO_REST, ROPE_HIDES, ROPE_LOGS, WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER,
+    WARD_BONES, WARD_HERBS, WATCH_MAIL_TIER, WOLVES_TO_CULL,
 };
 
 use crate::camera::Camera;
@@ -120,7 +120,7 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
         "marshal" => match you.quest {
             QuestStage::NotStarted | QuestStage::TurnedIn => Some(QuestMark::Available),
             QuestStage::SealFound | QuestStage::CaptainDown => Some(QuestMark::TurnIn),
-            QuestStage::Done => marshal_forge_mark(you),
+            QuestStage::Done => foremost([marshal_forge_mark(you), marshal_seal_mark(you)]),
             _ => None,
         },
         "quarryhand" => match journal_stage(you, QuestId::DeepCut) {
@@ -128,20 +128,23 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
             SideStage::Accepted => (carried(you, ItemKind::Coal) > 0).then_some(QuestMark::TurnIn),
             SideStage::Done => None,
         },
-        "nell" => goods_offer(
-            you,
-            QuestId::Rope,
-            &[(ItemKind::Hide, ROPE_HIDES), (ItemKind::Log, ROPE_LOGS)],
-        ),
-        "rowan" => match progress_in(&you.journal, QuestId::Wolves).map(|p| (p.stage, p.count)) {
-            None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::Wolves),
-            Some((SideStage::Accepted, felled)) => {
-                (felled >= WOLVES_TO_CULL).then_some(QuestMark::TurnIn)
-            }
-            Some((SideStage::Done, _)) => None,
-        },
+        "nell" => foremost([
+            goods_offer(
+                you,
+                QuestId::Rope,
+                &[(ItemKind::Hide, ROPE_HIDES), (ItemKind::Log, ROPE_LOGS)],
+            ),
+            tally_ask(you, ASKED_NELL),
+        ]),
+        "rowan" => foremost([rowan_mark(you), tally_ask(you, ASKED_ROWAN)]),
+        "carter" => tally_ask(you, ASKED_ANSEL).or_else(|| awaited(you, QuestId::Carter)),
+        "shop" => {
+            let mark = carried(you, ItemKind::Seal) + carried(you, ItemKind::Rubbing) > 0;
+            awaited(you, QuestId::Seal).filter(|_| mark)
+        }
         "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
-        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
+        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1)
+            .or_else(|| goods_offer(you, QuestId::Ledger, &[(ItemKind::Ledger, 1)])),
         "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2).or_else(|| {
             goods_offer(
                 you,
@@ -277,6 +280,46 @@ fn marshal_forge_mark(you: &SelfView) -> Option<QuestMark> {
             .then_some(QuestMark::TurnIn),
         SideStage::Done => None,
     }
+}
+
+fn rowan_mark(you: &SelfView) -> Option<QuestMark> {
+    match progress_in(&you.journal, QuestId::Wolves).map(|p| (p.stage, p.count)) {
+        None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::Wolves),
+        Some((SideStage::Accepted, felled)) => {
+            (felled >= WOLVES_TO_CULL).then_some(QuestMark::TurnIn)
+        }
+        Some((SideStage::Done, _)) => None,
+    }
+}
+
+/// Someone a quest wants spoken to, while it is still at its first step.
+fn awaited(you: &SelfView, id: QuestId) -> Option<QuestMark> {
+    progress_in(&you.journal, id)
+        .filter(|progress| progress.stage == SideStage::Accepted && progress.step == 0)
+        .map(|_| QuestMark::TurnIn)
+}
+
+fn tally_ask(you: &SelfView, who: u32) -> Option<QuestMark> {
+    awaited(you, QuestId::Tally).filter(|_| {
+        progress_in(&you.journal, QuestId::Tally).is_some_and(|tally| tally.count & who == 0)
+    })
+}
+
+fn marshal_seal_mark(you: &SelfView) -> Option<QuestMark> {
+    let tally = match progress_in(&you.journal, QuestId::Tally) {
+        Some(tally) if tally.stage == SideStage::Accepted => still_to_ask(tally.count)
+            .next()
+            .is_none()
+            .then_some(QuestMark::TurnIn),
+        Some(tally) if tally.stage == SideStage::Done => None,
+        _ => offered(you, QuestId::Tally),
+    };
+    foremost([
+        step_offer(you, QuestId::Seal),
+        tally,
+        goods_offer(you, QuestId::Ambush, &[(ItemKind::Orders, 1)]),
+        step_offer(you, QuestId::Carter),
+    ])
 }
 
 fn gear_offer(you: &SelfView, id: QuestId, kind: ItemKind, min_tier: u8) -> Option<QuestMark> {

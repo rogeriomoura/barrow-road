@@ -2955,6 +2955,29 @@ pub(crate) fn npc_look(kind: &str) -> Look {
                 ..plain(0x5a2e1c)
             },
         ),
+        "carter" => human(
+            0x9a6a34,
+            0x4a3a2c,
+            Dress {
+                hat: Hat::Brim(0x6e5236),
+                beard: Beard::Short(0x4a2e1a),
+                garb: Garb::Apron(0x5e4a38),
+                trinket: Trinket::Satchel(0x3e2c1e),
+                ..plain(0x4a2e1a)
+            },
+        ),
+        "lieutenant" => human(
+            0x4a2228,
+            0x241c1e,
+            Dress {
+                hat: Hat::Hood(0x2a2024),
+                beard: Beard::Short(0x1c1412),
+                cloak: Some(0x33262a),
+                mail: Some((0x565a60, 0x8a3a2a)),
+                prop: Prop::Blade(0xb0b8c0, 0.46),
+                ..plain(0x1c1412)
+            },
+        ),
         "apothecary" => human(
             0x3f8a7a,
             0x2a4a44,

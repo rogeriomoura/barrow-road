@@ -43,6 +43,7 @@ pub(crate) fn peaceful(kind: &str) -> bool {
             | "quarryhand"
             | "pondhand"
             | "banker"
+            | "carter"
     )
 }
 

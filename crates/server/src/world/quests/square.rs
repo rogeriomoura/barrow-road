@@ -1,5 +1,5 @@
 use crate::proto::{Channel, ItemKind, QuestId, SideStage};
-use crate::quests::{ROPE_HIDES, ROPE_LOGS, WOLVES_TO_CULL};
+use crate::quests::{ASKED_NELL, ASKED_ROWAN, ROPE_HIDES, ROPE_LOGS, WOLVES_TO_CULL};
 
 use crate::world::npcs::NpcKind;
 use crate::world::quests::Line;
@@ -56,10 +56,14 @@ impl World {
                 &["Is the square safe?", "Not now."],
             ),
         };
-        self.say_menu(id, npc_id, "Nell", text, options);
+        let options = self.with_tally(id, ASKED_NELL, options);
+        self.say_menu(id, npc_id, "Nell", text, &options);
     }
 
     pub(crate) fn choose_nell(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_tally(id, npc_id, ASKED_NELL, choice) {
+            return;
+        }
         match (choice, self.side(id, QuestId::Rope)) {
             ("What would mend it?", SideStage::NotStarted) => self.say_menu(
                 id,
@@ -126,10 +130,14 @@ impl World {
             ),
             SideStage::Done => ("I slept. All night.", &["Which way?", "Not now."]),
         };
-        self.say_menu(id, npc_id, "Rowan", text, options);
+        let options = self.with_tally(id, ASKED_ROWAN, options);
+        self.say_menu(id, npc_id, "Rowan", text, &options);
     }
 
     pub(crate) fn choose_rowan(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_tally(id, npc_id, ASKED_ROWAN, choice) {
+            return;
+        }
         let progress = self.progress(id, QuestId::Wolves);
         match (choice, progress.stage) {
             ("How many?", SideStage::NotStarted) => self.say_menu(

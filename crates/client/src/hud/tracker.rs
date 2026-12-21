@@ -1,7 +1,8 @@
 use barrow_proto::proto::{QuestId, QuestProgress, QuestStage, SelfView, SideStage};
 
 use barrow_proto::quests::{
-    progress_in, DEEP_CUT_COAL, THANE_DOWN, WARDEN_MARKED, WOKEN, WOLVES_TO_CULL,
+    progress_in, still_to_ask, DEEP_CUT_COAL, LEDGER_FOUND, MARK_READ, ORDERS_HELD, THANE_DOWN,
+    VASK_DOWN, WARDEN_MARKED, WOKEN, WOLVES_TO_CULL,
 };
 
 use crate::hud::quest_marks::quest_objective;
@@ -15,7 +16,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 23] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 28] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -75,6 +76,19 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 23] = [
         "thane",
         "put down the Hollow Thane in the crypt",
     ),
+    (QuestId::Seal, "seal", "show the seal's mark to Ned"),
+    (
+        QuestId::Ledger,
+        "ledger",
+        "search by the captain's tent, east of Bram's fire",
+    ),
+    (QuestId::Tally, "tally", "ask about the cart days"),
+    (
+        QuestId::Ambush,
+        "ambush",
+        "wait on the south track, where the hideout path meets it",
+    ),
+    (QuestId::Carter, "carter", "confront Ansel in the square"),
 ];
 
 fn objective(progress: &QuestProgress, base: &str) -> String {
@@ -89,8 +103,31 @@ fn objective(progress: &QuestProgress, base: &str) -> String {
             "tell Pellin at the chapel".into()
         }
         QuestId::Thane if progress.step >= THANE_DOWN => "bring the Thane's ring to Oss".into(),
+        QuestId::Seal if progress.step >= MARK_READ => "tell the Marshal whose mark it is".into(),
+        QuestId::Ledger if progress.step >= LEDGER_FOUND => {
+            "bring the captain's ledger to Bram".into()
+        }
+        QuestId::Tally => tally_objective(progress.count),
+        QuestId::Ambush if progress.step >= ORDERS_HELD => {
+            "bring Vask's orders to the Marshal".into()
+        }
+        QuestId::Ambush if progress.step >= VASK_DOWN => {
+            "take Vask's orders from the south track".into()
+        }
+        QuestId::Carter if progress.step > 0 => "tell the Marshal how it ended".into(),
         QuestId::Stones if progress.step >= 1 => "tell Oss the spark ran through".into(),
         _ => base.into(),
+    }
+}
+
+fn tally_objective(count: u32) -> String {
+    let left: Vec<&str> = still_to_ask(count).collect();
+    match left.split_last() {
+        None => "tell the Marshal what Nell saw".into(),
+        Some((last, [])) => format!("ask {last} about the cart days"),
+        Some((last, rest)) => {
+            format!("ask {} and {last} about the cart days", rest.join(", "))
+        }
     }
 }
 

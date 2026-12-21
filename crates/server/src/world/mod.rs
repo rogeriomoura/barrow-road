@@ -50,7 +50,7 @@ use crate::world::items::{
     add_stack, empty_slots, slot_states, GroundItem, Stack, SLOTS, STARTING_COINS,
 };
 use crate::world::npcs::{
-    npc, shown_to, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
+    npc, Npc, NpcKind, CORPSE_TICKS, ID_ANSEL, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
     ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_MAREN, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN,
     ID_RAT, ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_THANE,
     ID_WILLA, ID_WOLF_NORTH, ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
@@ -80,7 +80,7 @@ pub(crate) enum Intent {
     Craft(Recipe, u8, (i32, i32)),
 }
 
-fn corpse_visible(npc: &Npc) -> bool {
+pub(crate) fn corpse_visible(npc: &Npc) -> bool {
     !npc.alive && npc.respawn_in + CORPSE_TICKS >= RESPAWN_TICKS
 }
 
@@ -175,6 +175,7 @@ impl World {
             npc(ID_DORR, NpcKind::Pondhand, (32, 61), "Dorr"),
             npc(ID_MAREN, NpcKind::Banker, (6, 10), "Maren"),
             npc(ID_THANE, NpcKind::Thane, (32, 22), "Hollow Thane"),
+            npc(ID_ANSEL, NpcKind::Carter, (7, 5), "Ansel"),
         ];
         npcs.extend(wild_spawns());
         Self {
@@ -437,6 +438,7 @@ impl World {
         self.regrow();
         self.players_act();
         self.note_visits();
+        self.stage_quests();
         self.npcs_act();
         self.shut_banks();
         self.weather_statuses();
@@ -521,7 +523,7 @@ impl World {
             .filter(|npc| {
                 (npc.alive || corpse_visible(npc))
                     && map::in_view(x, y, npc.x, npc.y)
-                    && shown_to(you.quest, &you.journal, npc.kind)
+                    && self.may_face(id, npc)
             })
             .map(|npc| ActorView {
                 id: npc.id,

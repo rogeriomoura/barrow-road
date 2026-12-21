@@ -53,14 +53,11 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
         QuestStage::SealFound,
         QuestStage::TurnedIn,
         QuestStage::CaptainDown,
+        QuestStage::Done,
     ] {
         assert!(offers_quest(&traveler(stage, vec![], vec![]), "marshal"));
     }
-    for stage in [
-        QuestStage::Accepted,
-        QuestStage::KeepAccepted,
-        QuestStage::Done,
-    ] {
+    for stage in [QuestStage::Accepted, QuestStage::KeepAccepted] {
         assert!(!offers_quest(&traveler(stage, vec![], vec![]), "marshal"));
     }
 
@@ -310,7 +307,10 @@ fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
 fn forge_traveler(done: &[QuestId], levels: &[(Skill, u32)]) -> SelfView {
     let mut you = traveler(
         QuestStage::Done,
-        done.iter().map(|id| side(*id, SideStage::Done)).collect(),
+        done.iter()
+            .chain(&[QuestId::Seal])
+            .map(|id| side(*id, SideStage::Done))
+            .collect(),
         vec![],
     );
     you.skills = levels
@@ -514,4 +514,68 @@ fn the_barrow_givers_mark_each_step_in_turn() {
     assert!(quest_tracker(&you, 400)
         .iter()
         .any(|line| line.text == "bring the Thane's ring to Oss"));
+}
+
+#[test]
+fn the_seal_arc_marks_whoever_is_wanted_next() {
+    let has =
+        |you: &SelfView, text: &str| quest_tracker(you, 400).iter().any(|line| line.text == text);
+    let at = |id, step, count| {
+        let mut entry = side(id, SideStage::Accepted);
+        (entry.step, entry.count) = (step, count);
+        entry
+    };
+    let mark = |you: &SelfView, name: &str| quest_mark(you, &giver("townsfolk", name));
+    let done =
+        |ids: &[QuestId]| -> Vec<_> { ids.iter().map(|id| side(*id, SideStage::Done)).collect() };
+    let mut you = traveler(QuestStage::Done, vec![], vec![]);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::Available));
+    you.journal = vec![at(QuestId::Seal, 0, 0)];
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    assert_eq!(quest_mark(&you, "shop"), None);
+    you.slots = vec![stack(ItemKind::Rubbing, 1)];
+    assert_eq!(quest_mark(&you, "shop"), Some(QuestMark::TurnIn));
+    you.journal = vec![at(QuestId::Seal, 1, 0)];
+    assert_eq!(quest_mark(&you, "shop"), None);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+
+    you.journal = done(&[QuestId::Seal, QuestId::Lantern]);
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::Available));
+    you.journal.push(at(QuestId::Ledger, 1, 0));
+    you.slots = vec![stack(ItemKind::Ledger, 1)];
+    assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::TurnIn));
+    assert!(has(&you, "bring the captain's ledger to Bram"));
+
+    you.journal = done(&[
+        QuestId::Seal,
+        QuestId::Ledger,
+        QuestId::Rope,
+        QuestId::Wolves,
+    ]);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::Available));
+    you.journal.push(at(QuestId::Tally, 0, 0));
+    assert!(has(&you, "ask Rowan, Nell and Ansel about the cart days"));
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    assert_eq!(quest_mark(&you, "carter"), Some(QuestMark::TurnIn));
+    you.journal[4].count = 5;
+    assert!(has(&you, "ask Nell about the cart days"));
+    assert_eq!(mark(&you, "Rowan"), None);
+    assert_eq!(mark(&you, "Nell"), Some(QuestMark::TurnIn));
+    you.journal[4].count = 7;
+    assert_eq!(mark(&you, "Nell"), None);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+
+    you.journal = done(&[QuestId::Seal, QuestId::Tally]);
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    you.journal.push(at(QuestId::Ambush, 2, 0));
+    you.slots = vec![stack(ItemKind::Orders, 1)];
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+    you.journal = done(&[QuestId::Seal, QuestId::Ambush]);
+    you.journal.push(at(QuestId::Carter, 0, 0));
+    assert_eq!(quest_mark(&you, "carter"), Some(QuestMark::TurnIn));
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    you.journal[2].step = 2;
+    assert_eq!(quest_mark(&you, "carter"), None);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
 }

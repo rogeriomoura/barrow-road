@@ -11,7 +11,11 @@ impl World {
         if !self.players.contains_key(&id) {
             return;
         }
-        if self.npcs.iter().all(|npc| npc.id != npc_id) {
+        if !self
+            .npcs
+            .iter()
+            .any(|npc| npc.id == npc_id && self.may_face(id, npc))
+        {
             self.log(id, Channel::System, "Nobody there.");
             return;
         }
@@ -54,6 +58,7 @@ impl World {
             NpcKind::Mason => self.choose_sela(id, npc_id, &choice),
             NpcKind::Fisher => self.choose_nim(id, npc_id, &choice),
             NpcKind::Quarryhand => self.choose_tam(id, npc_id, &choice),
+            NpcKind::Carter => self.choose_ansel(id, npc_id, &choice),
             NpcKind::Grovehand | NpcKind::Pondhand => self.choose_neighbor(id, npc_id, &choice),
             NpcKind::Banker
             | NpcKind::Wolf
@@ -68,7 +73,8 @@ impl World {
             | NpcKind::Bear
             | NpcKind::Spider
             | NpcKind::Wight
-            | NpcKind::Thane => {}
+            | NpcKind::Thane
+            | NpcKind::Lieutenant => {}
         }
     }
 
@@ -149,6 +155,7 @@ impl World {
             NpcKind::Mason => self.talk_sela(id, npc_id),
             NpcKind::Fisher => self.talk_nim(id, npc_id),
             NpcKind::Quarryhand => self.talk_tam(id, npc_id),
+            NpcKind::Carter => self.talk_ansel(id, npc_id),
             NpcKind::Grovehand | NpcKind::Pondhand => self.talk_neighbor(id, npc_id),
             NpcKind::Wolf
             | NpcKind::Bandit
@@ -162,7 +169,8 @@ impl World {
             | NpcKind::Bear
             | NpcKind::Spider
             | NpcKind::Wight
-            | NpcKind::Thane => {}
+            | NpcKind::Thane
+            | NpcKind::Lieutenant => {}
         }
     }
 

@@ -119,7 +119,7 @@ pub(crate) fn render_tiny(scene: &mut SceneBuffer, view: &mut View, camera: &Cam
     render_world(scene, view, camera, focus, None, now, 0.0);
 }
 
-pub(crate) const NPC_KINDS: [&str; 28] = [
+pub(crate) const NPC_KINDS: [&str; 30] = [
     "marshal",
     "townsfolk",
     "miller",
@@ -148,6 +148,8 @@ pub(crate) const NPC_KINDS: [&str; 28] = [
     "barrow spider",
     "barrow wight",
     "hollow thane",
+    "carter",
+    "lieutenant",
 ];
 
 pub(crate) fn ned_dialogue() -> Dialogue {

@@ -1,7 +1,7 @@
 use crate::proto::{combat_level, QuestId, QuestProgress, QuestStage, SideStage, Skill};
 
 impl QuestId {
-    pub const ALL: [QuestId; 23] = [
+    pub const ALL: [QuestId; 28] = [
         QuestId::Hides,
         QuestId::Lantern,
         QuestId::Herbs,
@@ -25,6 +25,11 @@ impl QuestId {
         QuestId::Ward,
         QuestId::Wake,
         QuestId::Thane,
+        QuestId::Seal,
+        QuestId::Ledger,
+        QuestId::Tally,
+        QuestId::Ambush,
+        QuestId::Carter,
     ];
 
     pub fn index(self) -> usize {
@@ -52,6 +57,31 @@ pub const THANE_DOWN: u8 = 1;
 /// How `Thane` ended, kept as its step once it is done.
 pub const RING_RETURNED: u8 = 1;
 pub const RING_KEPT: u8 = 2;
+pub const MARK_READ: u8 = 1;
+pub const LEDGER_FOUND: u8 = 1;
+/// Who `Tally` asks about the cart days, and the bit each sets in its count.
+pub const ASKED_ROWAN: u32 = 1;
+pub const ASKED_NELL: u32 = 2;
+pub const ASKED_ANSEL: u32 = 4;
+pub const TALLY_ASKS: [(&str, u32); 3] = [
+    ("Rowan", ASKED_ROWAN),
+    ("Nell", ASKED_NELL),
+    ("Ansel", ASKED_ANSEL),
+];
+pub const AMBUSH_COMBAT: u32 = 10;
+pub const VASK_DOWN: u8 = 1;
+pub const ORDERS_HELD: u8 = 2;
+/// What was done about Ansel: the step of `Carter` from the choice onward.
+pub const TURNED_IN: u8 = 1;
+pub const PAID_BACK: u8 = 2;
+
+/// The people a `Tally` count says are still to be asked.
+pub fn still_to_ask(count: u32) -> impl Iterator<Item = &'static str> {
+    TALLY_ASKS
+        .into_iter()
+        .filter(move |(_, bit)| count & bit == 0)
+        .map(|(name, _)| name)
+}
 
 pub fn title(quest: QuestId) -> &'static str {
     match quest {
@@ -78,6 +108,11 @@ pub fn title(quest: QuestId) -> &'static str {
         QuestId::Ward => "Bone and Herb",
         QuestId::Wake => "The Stone Wakes",
         QuestId::Thane => "The Hollow Thane",
+        QuestId::Seal => "The Bandit's Seal",
+        QuestId::Ledger => "The Captain's Book",
+        QuestId::Tally => "Cart Days",
+        QuestId::Ambush => "The South Track",
+        QuestId::Carter => "The Carter",
     }
 }
 
@@ -107,6 +142,11 @@ pub fn needs(id: QuestId) -> Needs {
                 false,
             ),
             QuestId::Thane => (&[QuestId::Wake], &[], false),
+            QuestId::Seal => (&[], &[], true),
+            QuestId::Ledger => (&[QuestId::Seal, QuestId::Lantern], &[], false),
+            QuestId::Tally => (&[QuestId::Ledger], &[], false),
+            QuestId::Ambush => (&[QuestId::Tally], &[], false),
+            QuestId::Carter => (&[QuestId::Ambush], &[], false),
             QuestId::Hides
             | QuestId::Lantern
             | QuestId::Herbs
@@ -123,10 +163,10 @@ pub fn needs(id: QuestId) -> Needs {
         quests,
         skills,
         barrow_road,
-        combat: if id == QuestId::Thane {
-            THANE_COMBAT
-        } else {
-            0
+        combat: match id {
+            QuestId::Thane => THANE_COMBAT,
+            QuestId::Ambush => AMBUSH_COMBAT,
+            _ => 0,
         },
     }
 }
@@ -163,6 +203,15 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
             (Skill::Attack, 250),
             (Skill::Strength, 250),
             (Skill::Defence, 250),
+        ],
+        QuestId::Seal => &[(Skill::Hitpoints, 60)],
+        QuestId::Ledger => &[(Skill::Defence, 100)],
+        QuestId::Tally => &[(Skill::Hitpoints, 100)],
+        QuestId::Ambush => &[(Skill::Strength, 200)],
+        QuestId::Carter => &[
+            (Skill::Attack, 200),
+            (Skill::Defence, 200),
+            (Skill::Hitpoints, 100),
         ],
     }
 }

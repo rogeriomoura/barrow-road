@@ -75,7 +75,7 @@ const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 33] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 36] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -109,6 +109,9 @@ pub(crate) const ALL_ITEMS: [ItemKind; 33] = [
     ItemKind::HideChaps,
     ItemKind::WardPaste,
     ItemKind::ThaneRing,
+    ItemKind::Rubbing,
+    ItemKind::Ledger,
+    ItemKind::Orders,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -229,6 +232,38 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (Rect((0.5, 0.31), (0.15, 0.085), 0.03), 0x8a6a22),
             (Ellipse((0.5, 0.26), (0.115, 0.1), 0.0), 0x2f8f80),
             (Ellipse((0.46, 0.23), (0.04, 0.03), 0.0), 0xb8f4e4),
+        ],
+        ItemKind::Rubbing => vec![
+            (
+                quad((0.2, 0.16), (0.78, 0.12), (0.82, 0.86), (0.22, 0.9)),
+                0xe6dcc0,
+            ),
+            (Circle((0.51, 0.5), 0.25), 0x6a645c),
+            (Ring((0.51, 0.5), 0.17, 0.035), 0xd6ccb2),
+            (tri((0.51, 0.39), (0.6, 0.57), (0.42, 0.57)), 0xd6ccb2),
+            (Capsule((0.3, 0.78), (0.52, 0.76), 0.018), 0x9a9284),
+        ],
+        ItemKind::Ledger => vec![
+            (Rect((0.52, 0.53), (0.31, 0.38), 0.05), 0x3e2618),
+            (Rect((0.54, 0.52), (0.29, 0.34), 0.02), 0xe8dcbc),
+            (Rect((0.47, 0.49), (0.29, 0.37), 0.05), 0x7a3e26),
+            (Rect((0.23, 0.49), (0.045, 0.37), 0.03), 0x552a1a),
+            (Rect((0.52, 0.34), (0.15, 0.08), 0.02), 0xd8c08a),
+            (Capsule((0.44, 0.34), (0.6, 0.34), 0.014), 0x5a4428),
+            (Rect((0.74, 0.55), (0.06, 0.045), 0.02), 0xc99a2e),
+        ],
+        ItemKind::Orders => vec![
+            (
+                quad((0.24, 0.2), (0.76, 0.2), (0.76, 0.82), (0.24, 0.82)),
+                0xdccfa8,
+            ),
+            (Capsule((0.22, 0.18), (0.78, 0.18), 0.065), 0xf0e6c6),
+            (Capsule((0.22, 0.83), (0.78, 0.83), 0.065), 0xc4b488),
+            (Capsule((0.34, 0.34), (0.66, 0.34), 0.02), 0x4a3c2c),
+            (Capsule((0.34, 0.45), (0.62, 0.45), 0.02), 0x4a3c2c),
+            (Capsule((0.34, 0.56), (0.5, 0.56), 0.02), 0x4a3c2c),
+            (Circle((0.63, 0.66), 0.085), 0x9a2a22),
+            (Circle((0.61, 0.64), 0.035), 0xc8584a),
         ],
         ItemKind::Lantern => vec![
             (Ring((0.5, 0.17), 0.1, 0.04), 0x3a3530),

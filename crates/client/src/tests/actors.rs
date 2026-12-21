@@ -42,6 +42,7 @@ fn neighbors_talk_and_monsters_fight() {
         "quarryhand",
         "pondhand",
         "banker",
+        "carter",
     ] {
         assert!(matches!(interact(4, kind), Cmd::Talk { npc: 4 }), "{kind}");
     }
@@ -59,6 +60,7 @@ fn neighbors_talk_and_monsters_fight() {
         "barrow spider",
         "barrow wight",
         "hollow thane",
+        "lieutenant",
     ] {
         assert!(
             matches!(interact(4, kind), Cmd::Attack { npc: 4 }),
@@ -94,7 +96,7 @@ fn villagers_are_told_apart_by_their_tunics() {
     unique.sort_unstable();
     unique.dedup();
     assert_eq!(unique.len(), tunics.len());
-    assert_eq!(tunics.len(), 15);
+    assert_eq!(tunics.len(), 16);
 }
 
 #[test]
@@ -588,6 +590,7 @@ fn every_villager_has_a_mark_of_their_trade() {
         "bandit brute",
         "barrow wight",
         "hollow thane",
+        "lieutenant",
     ] {
         let Look::Human { dress, .. } = npc_look(kind) else {
             panic!("{kind} should be a person");

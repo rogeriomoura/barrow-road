@@ -12,6 +12,8 @@ pub(crate) const LOOT_PRIVATE_TICKS: u32 = 30_000 / TICK_MS as u32 + 1;
 pub(crate) const LOOT_DESPAWN_TICKS: u32 = 60_000 / TICK_MS as u32 + 1;
 pub(crate) const DROP_DESPAWN_TICKS: u32 = 60_000 / TICK_MS as u32;
 pub(crate) const SLOTS: usize = 20;
+/// Ticks for something that lies there until its owner takes it.
+pub(crate) const UNTIL_TAKEN: u32 = u32::MAX;
 
 const MEAL: i32 = 7;
 const COOKED: i32 = 14;
@@ -170,6 +172,16 @@ impl World {
         });
     }
 
+    /// Puts a quest item on the ground that only its owner ever sees, until
+    /// they take it.
+    pub(crate) fn lay_find(&mut self, owner: u64, tile: (i32, i32), kind: ItemKind) {
+        self.lay_loot(owner, tile, kind, 1);
+        if let Some(item) = self.ground.last_mut() {
+            item.private_ticks = UNTIL_TAKEN;
+            item.despawn_ticks = UNTIL_TAKEN;
+        }
+    }
+
     pub fn drop_slot(&mut self, id: u64, slot: u8) {
         let index = slot as usize;
         let Some(player) = self.players.get_mut(&id) else {
@@ -234,7 +246,11 @@ impl World {
     pub(crate) fn age_ground(&mut self) {
         self.ground
             .retain(|item| item.kind != ItemKind::ThaneRing || item.private_ticks > 1);
-        for item in &mut self.ground {
+        for item in self
+            .ground
+            .iter_mut()
+            .filter(|item| item.despawn_ticks != UNTIL_TAKEN)
+        {
             item.despawn_ticks = item.despawn_ticks.saturating_sub(1);
             if item.private_ticks > 0 {
                 item.private_ticks -= 1;
@@ -559,6 +575,9 @@ pub(crate) fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::HideChaps => "hide chaps",
         ItemKind::WardPaste => "ward paste",
         ItemKind::ThaneRing => "thane's ring",
+        ItemKind::Rubbing => "rubbing",
+        ItemKind::Ledger => "ledger",
+        ItemKind::Orders => "orders",
     }
 }
 
@@ -570,6 +589,9 @@ pub(crate) fn item_phrase(kind: ItemKind, count: u32) -> String {
         (ItemKind::Seal, 1) => "the bandit's seal".into(),
         (ItemKind::WardPaste, 1) => "a pot of ward paste".into(),
         (ItemKind::ThaneRing, 1) => "the thane's ring".into(),
+        (ItemKind::Rubbing, 1) => "a rubbing of the seal".into(),
+        (ItemKind::Ledger, 1) => "the captain's ledger".into(),
+        (ItemKind::Orders, 1) => "Vask's orders".into(),
         (ItemKind::Axe, 1) => "an axe".into(),
         (ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre, 1) => {
             format!("a lump of {}", item_name(kind))
@@ -607,6 +629,9 @@ pub(crate) fn stackable(kind: ItemKind) -> bool {
         | ItemKind::Locket
         | ItemKind::WardPaste
         | ItemKind::ThaneRing
+        | ItemKind::Rubbing
+        | ItemKind::Ledger
+        | ItemKind::Orders
         | ItemKind::Lantern
         | ItemKind::Axe
         | ItemKind::Pickaxe

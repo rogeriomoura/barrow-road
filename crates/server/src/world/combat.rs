@@ -58,7 +58,11 @@ impl World {
             self.clear_intent(id);
             return None;
         }
-        if !self.may_meet(id, kind) {
+        if !self
+            .npcs
+            .iter()
+            .any(|npc| npc.id == npc_id && self.may_face(id, npc))
+        {
             self.log(
                 id,
                 Channel::System,
@@ -285,6 +289,10 @@ impl World {
                 self.drop_mob_loot(id, kind, tile);
                 self.thane_falls(id, tile);
             }
+            NpcKind::Lieutenant => {
+                self.drop_mob_loot(id, kind, tile);
+                self.vask_falls(id, tile);
+            }
             NpcKind::Marshal
             | NpcKind::Townsfolk
             | NpcKind::Miller
@@ -299,7 +307,8 @@ impl World {
             | NpcKind::Grovehand
             | NpcKind::Quarryhand
             | NpcKind::Pondhand
-            | NpcKind::Banker => {}
+            | NpcKind::Banker
+            | NpcKind::Carter => {}
             _ => self.drop_mob_loot(id, kind, tile),
         }
     }
@@ -494,10 +503,9 @@ impl World {
 
 pub(crate) fn hit_visible(world: &World, viewer: u64, x: i32, y: i32, hit: &Hitsplat) -> bool {
     if let Some(npc_id) = hit.npc {
-        return world
-            .npcs
-            .iter()
-            .any(|npc| npc.id == npc_id && map::in_view(x, y, npc.x, npc.y));
+        return world.npcs.iter().any(|npc| {
+            npc.id == npc_id && map::in_view(x, y, npc.x, npc.y) && world.may_face(viewer, npc)
+        });
     }
     if let Some(player_id) = hit.player {
         if player_id == viewer {

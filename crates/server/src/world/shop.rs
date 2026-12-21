@@ -21,11 +21,14 @@ impl World {
             npc_id,
             "Ned",
             text,
-            &["Show me your goods.", "Goodbye."],
+            &self.with_mark(id, &["Show me your goods.", "Goodbye."]),
         );
     }
 
     pub(crate) fn choose_ned(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_ned_mark(id, npc_id, choice) {
+            return;
+        }
         if choice != "Show me your goods." {
             self.clear_dialogue(id);
             return;

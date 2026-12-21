@@ -1,7 +1,7 @@
 use crate::casting::Status;
 use crate::map::{self};
 use crate::proto::{ItemKind, QuestId, QuestProgress, QuestStage, SideStage};
-use crate::quests::stage_in;
+use crate::quests::{progress_in, stage_in, TURNED_IN};
 
 use crate::world::combat::MELEE;
 use crate::world::statuses::has;
@@ -36,6 +36,10 @@ pub(crate) const ID_TAM: u64 = 26;
 pub(crate) const ID_DORR: u64 = 27;
 pub(crate) const ID_MAREN: u64 = 28;
 pub(crate) const ID_THANE: u64 = 29;
+pub(crate) const ID_ANSEL: u64 = 30;
+pub(crate) const ID_VASK: u64 = 31;
+pub(crate) const ID_VASK_MAN: u64 = 32;
+pub(crate) const ID_VASK_MAN_TWO: u64 = 33;
 pub(crate) const ID_FOX: u64 = 100;
 pub(crate) const ID_FOX_TWO: u64 = 101;
 pub(crate) const ID_DIRE_WOLF: u64 = 102;
@@ -85,6 +89,8 @@ pub(crate) enum NpcKind {
     Spider,
     Wight,
     Thane,
+    Carter,
+    Lieutenant,
 }
 
 /// The wild mobs, apart from the town's first foes. Each kind keeps to the
@@ -140,6 +146,7 @@ pub(crate) const fn loot_table(kind: NpcKind) -> Loot {
         ),
         NpcKind::Spider => ((3, 8), &[(ItemKind::Coal, 1, 35)]),
         NpcKind::Thane => ((10, 20), &[(ItemKind::Bone, 2, 100)]),
+        NpcKind::Lieutenant => ((12, 24), &[(ItemKind::Meat, 1, 100)]),
         NpcKind::Wight => (
             (6, 14),
             &[
@@ -184,6 +191,8 @@ impl NpcKind {
             Self::Spider => "barrow spider",
             Self::Wight => "barrow wight",
             Self::Thane => "hollow thane",
+            Self::Carter => "carter",
+            Self::Lieutenant => "lieutenant",
         }
     }
 
@@ -207,6 +216,7 @@ impl NpcKind {
             Self::Thane => mob(30, 90, 5, 16, 10),
             Self::Spider => mob(21, 24, 3, 10, 6),
             Self::Wight => mob(27, 34, 4, 12, 9),
+            Self::Lieutenant => mob(15, 30, 3, 8, 5),
             Self::Townsfolk
             | Self::Miller
             | Self::Shop
@@ -220,7 +230,8 @@ impl NpcKind {
             | Self::Grovehand
             | Self::Quarryhand
             | Self::Pondhand
-            | Self::Banker => PERSON,
+            | Self::Banker
+            | Self::Carter => PERSON,
         }
     }
 
@@ -322,6 +333,8 @@ pub(crate) struct Npc {
     pub(crate) watch_ticks: u32,
     pub(crate) talked: u8,
     pub(crate) statuses: Vec<Effect>,
+    /// The one player this body is there for, when a quest brought it.
+    pub(crate) owner: Option<u64>,
 }
 
 /// A status on a body until `ticks` run out. `by` is the player whose cast
@@ -368,13 +381,14 @@ impl World {
 
         if let Some(player_id) = target {
             let kind = self.npcs[index].kind;
+            let sent = self.npcs[index].owner == Some(player_id);
             let still = self
                 .players
                 .get(&player_id)
                 .map(|player| {
                     player.hp > 0
                         && shown_to(player.quest, &player.journal, kind)
-                        && map::chebyshev(home, (player.x, player.y)) <= LEASH
+                        && (sent || map::chebyshev(home, (player.x, player.y)) <= LEASH)
                 })
                 .unwrap_or(false);
             if !still {
@@ -383,7 +397,7 @@ impl World {
         }
         let kind = self.npcs[index].kind;
         if target.is_none() && kind.aggressive() {
-            target = self.notice_player(index, pos, kind);
+            target = self.notice_player(index, pos);
         }
         if target.is_some() {
             self.npcs[index].wander = None;
@@ -474,8 +488,8 @@ impl World {
     }
 
     /// Aggro only after the same player has stood in range for several ticks.
-    fn notice_player(&mut self, index: usize, pos: (i32, i32), kind: NpcKind) -> Option<u64> {
-        let Some(id) = self.nearest_player(index, pos, AGGRO, kind) else {
+    fn notice_player(&mut self, index: usize, pos: (i32, i32)) -> Option<u64> {
+        let Some(id) = self.nearest_player(index, pos, AGGRO) else {
             self.npcs[index].watch = None;
             self.npcs[index].watch_ticks = 0;
             return None;
@@ -530,16 +544,10 @@ impl World {
         }
     }
 
-    fn nearest_player(
-        &self,
-        index: usize,
-        pos: (i32, i32),
-        radius: i32,
-        kind: NpcKind,
-    ) -> Option<u64> {
+    fn nearest_player(&self, index: usize, pos: (i32, i32), radius: i32) -> Option<u64> {
         let mut best: Option<(i32, u64)> = None;
         for player in self.players.values() {
-            if !shown_to(player.quest, &player.journal, kind) {
+            if !self.may_face(player.id, &self.npcs[index]) {
                 continue;
             }
             let dist = map::chebyshev(pos, (player.x, player.y));
@@ -600,6 +608,12 @@ impl World {
             .is_some_and(|player| shown_to(player.quest, &player.journal, kind))
     }
 
+    /// Whether a body is there at all for a player: their quest shows it, and
+    /// no other player's quest brought it.
+    pub(crate) fn may_face(&self, id: u64, npc: &Npc) -> bool {
+        npc.owner.is_none_or(|owner| owner == id) && self.may_meet(id, npc.kind)
+    }
+
     pub(crate) fn npc_brief(&self, id: u64) -> Option<(NpcKind, bool, (i32, i32))> {
         self.npcs
             .iter()
@@ -616,11 +630,15 @@ impl World {
     }
 }
 
-/// Quest foes are there only for players on the quest that wants them.
+/// Quest foes are there only for players on the quest that wants them, and
+/// the carter is gone for whoever turned him in.
 pub(crate) fn shown_to(quest: QuestStage, journal: &[QuestProgress], kind: NpcKind) -> bool {
     match kind {
         NpcKind::Captain => quest == QuestStage::KeepAccepted,
         NpcKind::Thane => stage_in(journal, QuestId::Thane) == SideStage::Accepted,
+        NpcKind::Carter => {
+            progress_in(journal, QuestId::Carter).is_none_or(|entry| entry.step != TURNED_IN)
+        }
         _ => true,
     }
 }
@@ -632,6 +650,7 @@ fn zone(kind: NpcKind) -> (i32, i32, i32, i32) {
         | NpcKind::Shop
         | NpcKind::Apothecary
         | NpcKind::Banker
+        | NpcKind::Carter
         | NpcKind::Priest => (2, 2, 9, 12),
         NpcKind::Wolf => (13, 11, 20, 18),
         NpcKind::Bandit | NpcKind::Thane => (23, 21, 33, 31),
@@ -646,6 +665,7 @@ fn zone(kind: NpcKind) -> (i32, i32, i32, i32) {
         NpcKind::Grovehand => (72, 14, 80, 18),
         NpcKind::Quarryhand => (86, 31, 90, 37),
         NpcKind::Pondhand => (26, 59, 34, 63),
+        NpcKind::Lieutenant => (14, 54, 24, 61),
         NpcKind::Fox => (42, 52, 68, 70),
         NpcKind::DireWolf => (52, 3, 63, 14),
         NpcKind::Brute => (41, 4, 52, 15),
@@ -681,5 +701,6 @@ pub(crate) fn npc(id: u64, kind: NpcKind, tile: (i32, i32), title: &str) -> Npc 
         watch_ticks: 0,
         talked: 0,
         statuses: Vec::new(),
+        owner: None,
     }
 }

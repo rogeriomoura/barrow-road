@@ -60,6 +60,7 @@ pub(crate) fn kind_color(kind: &str) -> u32 {
         "barrow spider" => 0xc8506a,
         "barrow wight" => 0xe0608a,
         "hollow thane" => 0xff5a3c,
+        "lieutenant" => 0xe8604a,
         "marshal" => MARSHAL,
         "townsfolk" => 0x8fb35a,
         "miller" => 0xd8cfb8,
@@ -75,6 +76,7 @@ pub(crate) fn kind_color(kind: &str) -> u32 {
         "quarryhand" => 0xb09070,
         "pondhand" => 0x6ec4b0,
         "banker" => 0xd8b45a,
+        "carter" => 0xc09a5c,
         "player" => OTHER,
         _ => INK,
     }

@@ -33,7 +33,16 @@ fn forge_ready(label: &str) -> (World, u64) {
     let mut world = world(label);
     let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().slots = empty_slots();
-    for quest in [QuestId::Quarry, QuestId::Edge, QuestId::Redblade] {
+    for quest in [
+        QuestId::Quarry,
+        QuestId::Edge,
+        QuestId::Redblade,
+        QuestId::Seal,
+        QuestId::Ledger,
+        QuestId::Tally,
+        QuestId::Ambush,
+        QuestId::Carter,
+    ] {
         mark(&mut world, id, quest, SideStage::Done);
     }
     world.players.get_mut(&id).unwrap().quest = QuestStage::Done;
@@ -203,7 +212,7 @@ fn each_forge_quest_waits_for_the_one_before_it() {
 
     mark(&mut world, id, QuestId::DeepCut, SideStage::NotStarted);
     talk_to(&mut world, id, ID_MARSHAL);
-    assert_eq!(said(&world, id), "Rest while you can.");
+    assert!(!options(&world, id).contains(&"About the watch.".to_string()));
 
     mark(&mut world, id, QuestId::DeepCut, SideStage::Done);
     mark(&mut world, id, QuestId::WatchMail, SideStage::Done);

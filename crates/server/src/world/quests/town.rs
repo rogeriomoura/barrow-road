@@ -74,6 +74,10 @@ impl World {
     }
 
     pub(crate) fn talk_bram(&mut self, id: u64, npc_id: u64) {
+        if let Some((text, options)) = self.bram_camp_menu(id) {
+            self.say_menu(id, npc_id, "Bram", &text, &options);
+            return;
+        }
         let stage = self.side(id, QuestId::Lantern);
         let lantern = self.items(id, ItemKind::Lantern) > 0;
         let (text, options): (&str, &[&str]) = match stage {
@@ -91,6 +95,9 @@ impl World {
     }
 
     pub(crate) fn choose_bram(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_bram_camp(id, npc_id, choice) {
+            return;
+        }
         match choice {
             "What do you need?" => self.say_menu(
                 id,

@@ -162,11 +162,13 @@ fn examine_actor(kind: &str, name: &str) -> String {
         "barrow spider" => "It nests in the black seam beside the barrow.".into(),
         "barrow wight" => "Old bones in rusted mail. It will not let the barrow's coal go.".into(),
         "hollow thane" => "Lord of the mound, dug up and angry about it.".into(),
+        "lieutenant" => "Vask carried the captain's orders. Now he carries them out.".into(),
         "marshal" => "The marshal of the town.".into(),
         "townsfolk" => format!("{name} lives in town."),
         "miller" => "Hob keeps the mill.".into(),
         "shop" => "Ned sells from his stall.".into(),
         "banker" => "Maren keeps the town's strongboxes, and the keys.".into(),
+        "carter" => "Ansel runs the cart yard. Chalk on his cuffs.".into(),
         "apothecary" => "Willa mixes draughts.".into(),
         "hermit" => "Oss keeps apart from the town.".into(),
         "scout" => "Bram watches the north road.".into(),
@@ -234,6 +236,9 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::HideChaps => "Hide chaps, laced at the hip.",
         ItemKind::WardPaste => "Ground bone and herb. It smells of wet stone. Not food.",
         ItemKind::ThaneRing => "Grave gold, cold however long you hold it.",
+        ItemKind::Rubbing => "The seal's mark, in charcoal on paper.",
+        ItemKind::Ledger => "The captain's book. Cart days, page after page.",
+        ItemKind::Orders => "Orders for Vask, in a carter's hand.",
     }
 }
 

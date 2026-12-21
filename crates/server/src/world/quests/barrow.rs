@@ -14,9 +14,9 @@ const WAKE_COINS: u32 = 50;
 const RETURN_XP: u32 = 250;
 const HITPOINTS: usize = 3;
 
-type Menu = (String, Vec<&'static str>);
+pub(crate) type Menu = (String, Vec<&'static str>);
 
-fn menu(text: &str, options: &[&'static str]) -> Menu {
+pub(crate) fn menu(text: &str, options: &[&'static str]) -> Menu {
     (text.to_string(), options.to_vec())
 }
 

@@ -56,6 +56,9 @@ pub enum ItemKind {
     HideChaps,
     WardPaste,
     ThaneRing,
+    Rubbing,
+    Ledger,
+    Orders,
 }
 
 impl ItemKind {
@@ -69,6 +72,9 @@ impl ItemKind {
                 | ItemKind::Rod
                 | ItemKind::WardPaste
                 | ItemKind::ThaneRing
+                | ItemKind::Rubbing
+                | ItemKind::Ledger
+                | ItemKind::Orders
         )
     }
 }
@@ -99,6 +105,11 @@ pub enum QuestId {
     Ward,
     Wake,
     Thane,
+    Seal,
+    Ledger,
+    Tally,
+    Ambush,
+    Carter,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
