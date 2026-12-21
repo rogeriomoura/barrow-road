@@ -54,7 +54,7 @@ These facts shape every item below.
 | 7 | Accessibility basics | near | S | everyone |
 | 7a | World map: a full-screen map of the valley on Ctrl+M | near | S | finding places, quest givers, and the road home |
 | 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
-| 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
+| 9 | Combat styles and special attacks (done) | mid | M | combat depth, gear variety |
 | 9a | Elemental casting: a queued mix, a shape, and statuses the next tick can see (done: all four steps) | mid | M | a magician's loop that sits on the 600 ms tick |
 | 10 | Crafting leftovers (tanning rack, a use for bones) and the Firemaking question. Hide armour, including on the figure, has shipped | mid | S–M | uses for `Hide`, `Bone`, logs |
 | 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
@@ -235,8 +235,9 @@ saves atomically, and there is no audit trail.
 ### 9. Combat styles and special attacks
 **Why:** Combat today is click and wait, and the melee xp split is fixed.
 
-**Partly done:** gear now has six bonuses from one table (`proto/gear.rs`), and bows
-use their own Ranged skill. Styles and specials are still open.
+**Done:** gear has six bonuses from one table (`proto/gear.rs`), and bows use their own
+Ranged skill. Four styles, a vigour bar, Reap and Stake, and fourth-swing tricks for the
+skeleton and the Hollow Thane. Numbers are in `proto/styles.rs` and `world/tricks.rs`.
 
 **Scope:**
 - Add a style toggle (accurate, aggressive, defensive) that picks which skill gets the xp
