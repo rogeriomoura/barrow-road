@@ -1,7 +1,7 @@
 # Storyline plan
 
 This plan covers quests for the Barrow Road valley. It starts from the quests that already
-ship (`src/world.rs`, `src/proto.rs`), ties them into one lore, and then adds four arcs
+ship (`crates/server/src/world/quests/`, `crates/proto/src/proto.rs`), ties them into one lore, and then adds four arcs
 and a few standalone quests. Every quest is described in terms of what the tick server
 can do today, and each step carries a tag that says how much engine work it needs.
 
@@ -36,11 +36,12 @@ can do today, and each step carries a tag that says how much engine work it need
 | `watch` | Holt | make any `Bow` | 20 + 15·tier + 5·grade | after `timber` |
 | `quarry` | Sela, mason (90,32) | 4 `Ore` (copper ore; lends a pickaxe) | 28 coins | → `edge` |
 | `edge` | Sela | smith any `Blade` (gives copper + tin; furnace and anvil beside her) | 20 + 15·tier + 5·grade | after `quarry` |
-| `redblade` | Sela | a tier-1 (iron) `Blade` | 40 + 8·grade | after `edge` |
+| `redblade` | Sela | a tier-1 (iron) `Blade` | 40 + 8·grade | after `edge` → `bellows` (Arc A) |
 | `catch` | Nim, fisher (34,62) | 3 `Fish` (lends a rod) | 18 coins | → `supper` |
 | `supper` | Nim | 3 `CookedFish` | 30 coins | after `catch` |
 
-No quest grants xp today. The client draws quest results as scenery through
+Before Arc A no quest granted xp. Arc A added quest xp through `reward_xp` in
+`crates/proto/src/quests.rs`; older quests still grant none. The client draws quest results as scenery through
 `world_changes` (`Lamp`, `Mill`, `Draught`, `Locket`, `Waymark`, `Banner`).
 
 ### Metal and wood tiers
@@ -99,6 +100,28 @@ Each arc starts from quests that already ship, shown as **prologue**. Quest ids 
 (`deep_cut` maps to `QuestId::DeepCut` through `#[serde(rename_all = "snake_case")]`).
 
 ### Arc A: Sela's Forge (smithing, ends with a T2 blade)
+
+**Status: implemented** in `crates/server/src/world/quests/forge.rs`. Prerequisites and xp
+rewards live in `crates/proto/src/quests.rs`; tests in
+`crates/server/src/world/tests/forge.rs`. Deviations from the plan below:
+
+- A1 `bellows`: no furnace unlock. Steel stays ungated (gating it would take it from
+  players who already smelt it). Rewards are 40 coins and 150 Blacksmithing xp.
+- A2 `deep_cut`: Tam lends a pickaxe if you have none, and takes coal a few lumps at a
+  time. The quest's `count` keeps the running total (shown as "(4/6)" in the tracker).
+- A3 `watch_mail`: any mail of tier 1 (iron) or better is accepted and consumed.
+- A4 `warden_blade`: needs Blacksmithing 36 and a steel blade of grade 2 (sound) or
+  better, not 30 and keen. Grade is `(level - 30) / 3` for steel, so keen needs 39 and
+  sound needs 36. Sela takes the blade (from the pack, or from your hand if wielded),
+  sets the quest's `step` to 1 and stores the grade in `count`. The Marshal then gives a
+  steel blade of that grade back, which you keep. Rewards: 300 Attack, 300 Blacksmithing.
+- The "warden" flag is simply `warden_blade` being done; the Marshal greets you as
+  warden afterwards. Arc C can read the same state.
+- Option strings: Sela "What does it need?" / "I'll bring them." / "Take the hides and
+  logs." / "What would carry your mark?" / "I'll smith steel." / "Take the steel blade.";
+  Tam "How much does she need?" / "I'll dig the coal." / "Take the coal."; Marshal "What
+  does the watch need?" / "I'll smith the mail." / "Take the mail." / "I've come for the
+  blade."
 
 Prologue: `quarry` → `edge` → `redblade`.
 
@@ -439,20 +462,24 @@ or rewards. They never block.
 
 ## 6. Engine features the plan needs
 
+F1, F2 (as `step` and `count` on `QuestProgress`), F9 and F12 shipped with Arc A. The
+prerequisite table (`needs`) in `crates/proto/src/quests.rs` is read by both the server
+givers and the client quest marks.
+
 | Id | Feature | Today | Needed by |
 | --- | --- | --- | --- |
-| F1 | **Journal generalization.** `[SideStage; 12]` is hardcoded in `Player.journal`, `connect`, `saved_journal`, `shown_journal`, `journal_from_save`, `SIDE_QUESTS`, and `quest_index`. Replace the fixed array with a `Vec`/map keyed by `QuestId`, sized from one `QuestId::ALL` list. | fixed at 12 | every new quest |
-| F2 | **Quest step state** beyond `SideStage`. For example `QuestState { stage, step: u8, count: u16, flags: u32 }`, saved with `#[serde(default)]` so v2 saves still load. | only `waystone_seen: bool` | A4, B3, C1, C3, D1, `wolves` |
+| F1 | **Done (Arc A).** **Journal generalization.** `[SideStage; 12]` is hardcoded in `Player.journal`, `connect`, `saved_journal`, `shown_journal`, `journal_from_save`, `SIDE_QUESTS`, and `quest_index`. Replace the fixed array with a `Vec`/map keyed by `QuestId`, sized from one `QuestId::ALL` list. | fixed at 12 | every new quest |
+| F2 | **Done (Arc A), as `step: u8` and `count: u32` on `QuestProgress`.** **Quest step state** beyond `SideStage`. For example `QuestState { stage, step: u8, count: u16, flags: u32 }`, saved with `#[serde(default)]` so v2 saves still load. | only `waystone_seen: bool` | A4, B3, C1, C3, D1, `wolves` |
 | F3 | **Kill counter.** In `on_kill`, bump `count` for the active quests that want that `NpcKind`. | quest drops only (`Seal`, `Locket`) | D1, `wolves` |
 | F4 | **Visit-tile objective.** Generalize `note_waystones` into a table of (quest, tile, optional item consumed). | one hardcoded `WAYSTONE` | B3, C4, D1 |
 | F5 | **Multi-NPC talk steps.** One flag bit per NPC spoken to, checked by the giver. | none | C1, C3, `letter` |
 | F6 | **Per-player spawns and visibility.** Generalize `captain_shown` into a per-NPC predicate on quest state. Add a triggered spawn that despawns when the player leaves. | `captain_shown` only | B4, C4, C5 |
 | F7 | **Unlock flags.** Persistent per-player bits that gate recipes, stations, teleports, and dialogue. They could live in F2's `flags` or in a separate `unlocks: u64`. | none | A1, A4, B4, C5, D3 |
 | F8 | **Per-player ground item** that stays until taken (a quest item spawned on a tile). | loot ownership expires | C2 |
-| F9 | **Quest xp rewards.** Call `grant_xp` inside `finish_side`/`finish_piece`. | coins only | every arc |
+| F9 | **Done (Arc A): `reward_xp`, granted by `complete_quest`.** **Quest xp rewards.** Call `grant_xp` inside `finish_side`/`finish_piece`. | coins only | every arc |
 | F10 | New `ItemKind`s: `WardPaste`, `ThaneRing`, `Rubbing`, `Ledger`, `Orders`, `Eel`, `SmokedEel`, `Bread`, `Letter`. Each needs `item_name`, `stack_limit`, a client icon, and Ned's refusal list when it is a quest item. | — | B2, B4, C1, C2, C4, D2–D4, `letter` |
 | F11 | **Level-gated resource nodes.** | no gate | D2, A2 (the furnace branch may already add this for ores) |
-| F12 | **Grade-gated delivery.** Add a `min_grade` to `best_gear`. | tier only | A4 |
+| F12 | **Done for A4 (`warden_steel` in `forge.rs`).** **Grade-gated delivery.** Add a `min_grade` to `best_gear`. | tier only | A4 |
 
 Doing F1, F2, F9 and a small F7 first unblocks most of the plan. F3 to F5 are each about
 half a day on top of F2.
@@ -471,7 +498,8 @@ steps run on today's `main` and which wait on a concurrent branch.
 
 1. **Engine prep:** F1, F2, F9, plus `rope` as the smoke test. `rope` is pure delivery, so
    any regression is in the journal plumbing rather than the quest.
-2. **Arc A**, the lead arc. It reuses the most systems of any arc.
+2. **Arc A**, the lead arc. It reuses the most systems of any arc. **Done**; see the
+   status note at the top of Arc A.
    - Ship A1 (`bellows`) and A3 (`watch_mail`) right after the prep. They run on today's
      `main`.
    - Ship A2 (`deep_cut`) and A4 (`warden_blade`) once the furnace and anvil branch
@@ -489,40 +517,53 @@ steps run on today's `main` and which wait on a concurrent branch.
 
 ## 8. Checklist for each new quest
 
-Today a side quest touches all of these. Until F1 and the roadmap's data-driven quests
-land, use this list on every quest.
+Paths are in the Cargo workspace: the server is `crates/server`, the client is
+`crates/client`, shared types are `crates/proto`.
 
-**Server (`src/proto.rs`, `src/world.rs`)**
-- [ ] Add the `QuestId` variant in `proto.rs`.
-- [ ] Add it to `SIDE_QUESTS` and `quest_index`, and change the `12` in the
-      `Player.journal` type, in `connect`, `saved_journal`, `shown_journal`, and
-      `journal_from_save`. (Once F1 lands, this is only the `QuestId::ALL` entry.)
-- [ ] Write the giver's `talk_*` and `choose_*` branches. Existing givers branch on
-      `self.side(id, ...)`. For new townsfolk, add a title to `talk_townsfolk` or
-      `talk_neighbor` rather than a new `NpcKind`. A new `NpcKind` touches about 10 match
-      arms: `noun`, `hostile`, `damage`, `defence`, `accuracy`, `max_hp`, `level`,
-      `legacy_wander`, `zone`, `on_kill`, and `resolve_talk`.
-- [ ] Dialogue option strings are matched literally in `choose_*`. Reusing a string such
-      as "Take them." across quests of the same NPC needs a stage check.
+**Shared (`crates/proto/src/`)**
+- [ ] Add the `QuestId` variant at the end of the enum in `proto.rs`, and append it to
+      `QuestId::ALL` in `quests.rs` (a test checks the order). The journal, saves and
+      snapshots size themselves from `ALL`.
+- [ ] Add its prerequisites to `needs` (quests done, skill levels, main quest done) and its
+      xp to `reward_xp`, both in `quests.rs`. Add a `title`.
+- [ ] Put any number both sides need (counts, tiers, grades) in `quests.rs` as a `pub const`.
+
+**Server (`crates/server/src/world/`)**
+- [ ] A new arc gets its own file in `quests/` (see `quests/forge.rs`). Write the giver's
+      `talk_*` and `choose_*` branches there and route to them from `dialogue.rs`,
+      `quests/marshal.rs` or `quests/trades.rs` with one call. Givers branch on
+      `self.side(id, ...)` or `self.progress(id, ...)` (stage, `step`, `count`).
+- [ ] Offer a quest only when `self.can_start(id, quest)`; `self.skill_gap(id, quest)`
+      names the missing level for the refusal line.
+- [ ] Finish with `complete_quest` (directly, or through `finish_side` / `finish_piece`), so
+      the xp reward is granted.
+- [ ] For new townsfolk, add a title to `talk_townsfolk` or `talk_neighbor` rather than a
+      new `NpcKind`. A new `NpcKind` touches about 10 match arms in `npcs.rs`
+      (`noun`, `hostile`, `damage`, `defence`, `accuracy`, `max_hp`, `level`,
+      `legacy_wander`, `zone`) plus `on_kill` in `combat.rs` and `resolve_talk` and
+      `choose` in `dialogue.rs`.
+- [ ] Dialogue option strings are matched literally in `choose_*`. Use new text for every
+      option of the same NPC, or guard the arm with a stage check.
 - [ ] Add quest-gated drops in `on_kill`, with an `owns_on_ground`/`locket_out`-style
       guard so a second kill does not drop a duplicate.
 - [ ] Add new `ItemKind`s to `item_name`, `stack_limit`, `use_slot`, and Ned's
-      `ned_buys`/refusal rules. Foods (`Bread`, `SmokedEel`) also need `meal_of`,
-      `food_name`, `food_slot`, and the eat arm in `use_slot`. A new `Recipe` (such as
-      `Smoke`) needs an arm in `World::make` and a client menu entry. `AGENTS.md` on main
-      says every new `ItemKind`/`Recipe` variant must be handled in both server and
-      client.
-- [ ] Add a test next to the existing `hob_takes_three_hides` and
-      `the_waystone_finishes_after_you_stand_on_it`.
-- [ ] Old saves must still load: `an_old_save_pads_skills_and_journal_entries` covers this.
+      `ned_buys`/refusal rules. Foods also need `meal_of`, `food_name`, `food_slot`, and
+      the eat arm in `use_slot`. A new `Recipe` needs an arm in `World::make` and a client
+      menu entry.
+- [ ] Add tests in `tests/` (see `tests/forge.rs`: a playthrough, prerequisite gating, a
+      save round trip mid-quest).
+- [ ] Old saves must still load: `tests/forge.rs` loads a real 12-quest save from
+      `tests/fixtures/old_twelve_quests.json`.
 
-**Client (`src/bin/client.rs`)**
-- [ ] Add a `SIDE_QUESTS` entry with the id, a short name, and the objective line for the
-      tracker.
-- [ ] Add an `offers_quest` arm, keyed by the giver's kind string, so the question mark
-      shows.
-- [ ] Add a `world_changes` entry if the quest changes scenery.
-- [ ] Add an icon in `paint_item_icon`/`icon_layers` for every new `ItemKind`.
+**Client (`crates/client/src/`)**
+- [ ] Add a `SIDE_QUESTS` entry in `hud/tracker.rs` with the id, a short name, and the
+      objective line; per-step text goes in `objective`.
+- [ ] Add a `quest_mark` arm in `hud/quest_marks.rs`, keyed by the giver's kind string, using
+      `can_start` from `barrow_proto::quests` so "!" respects prerequisites.
+- [ ] Add a `world_changes` entry if the quest changes scenery (`render/props.rs`).
+- [ ] Add an icon in `icons/items.rs` (`icon_layers`, `ALL_ITEMS`) for every new `ItemKind`.
+- [ ] Check it by eye: `::quest <id> <stage> [step] [count]` and `::quest main done` set
+      up any state, then `--talk` and `--choose` in shot mode.
 
 **Voice.** Lines are short, plain, and declarative, with no exclamation marks, no
 archaisms, and no exposition dumps. Use one fact per line: "The carts stopped on the
