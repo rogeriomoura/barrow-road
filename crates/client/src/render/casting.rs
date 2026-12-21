@@ -84,10 +84,14 @@ pub(crate) fn draw_bolts(p: &mut Painter, view: &View, now: Instant, time_secs: 
             .and_then(|id| view.npcs.get(&id))
             .map(|sprite| sprite.motion.at(now, tick))
             .unwrap_or(bolt.to);
-        match bolt.target {
-            None => draw_fizzle(p, bolt, age, time_secs),
-            Some(_) => draw_flight(p, bolt, to, age, time_secs),
-        }
+        draw_bolt_at(p, bolt, to, age, time_secs);
+    }
+}
+
+pub(crate) fn draw_bolt_at(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs: f32) {
+    match bolt.target {
+        None => draw_fizzle(p, bolt, age, time_secs),
+        Some(_) => draw_flight(p, bolt, to, age, time_secs),
     }
 }
 
@@ -98,23 +102,23 @@ fn draw_flight(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs
     if age < FLIGHT {
         let t = age / FLIGHT;
         for trail in (0..4).rev() {
-            let back = (t - trail as f32 * 0.07).max(0.0);
+            let back = (t - trail as f32 * 0.09).max(0.0);
             let at = flight_point(start, end, back, bolt.landed);
             for (index, element) in bolt.elements.iter().enumerate() {
                 let (outer, core) = element_colors(*element);
                 let turn = time_secs * 14.0 + index as f32 * TAU / count;
-                let spread = if count > 1.0 { 0.1 } else { 0.0 };
+                let spread = if count > 1.0 { 0.14 } else { 0.0 };
                 let center = (
                     at.0 + turn.cos() * spread,
                     at.1 + turn.sin() * spread,
                     at.2 + (turn * 0.5).sin() * spread * 0.6,
                 );
                 if trail == 0 {
-                    orb(p, center, 0.13, outer, 0.55);
-                    orb(p, center, 0.075, core, 1.0);
+                    orb(p, center, 0.26, outer, 0.7);
+                    orb(p, center, 0.16, core, 1.0);
                 } else {
-                    let fade = 0.5 - trail as f32 * 0.12;
-                    orb(p, center, 0.09 - trail as f32 * 0.015, outer, fade);
+                    let fade = 0.55 - trail as f32 * 0.12;
+                    orb(p, center, 0.2 - trail as f32 * 0.04, outer, fade);
                 }
             }
         }
@@ -132,7 +136,7 @@ fn draw_flight(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs
         let shards = 7;
         for shard in 0..shards {
             let angle = shard as f32 / shards as f32 * TAU + index as f32 * 0.7;
-            let reach = 0.15 + burst * 0.55;
+            let reach = 0.2 + burst * 0.75;
             let rise = match element {
                 Element::Flame => burst * 0.5,
                 Element::Tide => (burst * PI).sin() * 0.35 - burst * 0.3,
@@ -143,7 +147,7 @@ fn draw_flight(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs
                 end.1 + angle.sin() * reach,
                 end.2 + rise,
             );
-            let size = 0.07 * (1.0 - burst) + 0.02;
+            let size = 0.11 * (1.0 - burst) + 0.03;
             orb(
                 p,
                 center,
@@ -152,7 +156,7 @@ fn draw_flight(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs
                 0.85,
             );
         }
-        orb(p, end, 0.12 + burst * 0.3, outer, 0.45 * (1.0 - burst));
+        orb(p, end, 0.2 + burst * 0.45, outer, 0.5 * (1.0 - burst));
     }
 }
 

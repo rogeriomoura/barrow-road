@@ -1,4 +1,7 @@
-use barrow_proto::casting::Element;
+use std::time::Instant;
+
+use barrow_proto::anim;
+use barrow_proto::casting::{Element, Status};
 use barrow_proto::proto::{QuestId, QuestStage, SideStage};
 use winit::dpi::PhysicalPosition;
 
@@ -6,7 +9,12 @@ use crate::hud::buttons::hud_buttons;
 use crate::hud::sheets::blocks_ground;
 use crate::hud::stones::{bar_size, stone_bar, stone_hit, stone_key, StoneHit};
 use crate::layout::{layout, message_panel, HitBox};
+use crate::render::actors::{draw_look, npc_look};
+use crate::render::casting::{draw_bolt_at, draw_statuses};
+use crate::shot::encode_png;
+use crate::tests::actors::{sheet_cell, SHEET_CELL};
 use crate::tests::{side, traveler};
+use crate::view::Bolt;
 
 fn center(rect: HitBox) -> PhysicalPosition<f64> {
     PhysicalPosition::new((rect.x + rect.w / 2) as f64, (rect.y + rect.h / 2) as f64)
@@ -66,4 +74,74 @@ fn number_keys_pick_stones() {
     assert_eq!(stone_key("4"), Some(Element::Spark));
     assert_eq!(stone_key("1"), None);
     assert_eq!(stone_key("5"), None);
+}
+
+#[test]
+#[ignore = "writes target/cast_sheet.png for checking bolts and statuses by eye"]
+fn cast_sheet() {
+    use Element::{Flame, Spark, Tide};
+    let mixes: [&[Element]; 4] = [&[Flame], &[Tide], &[Spark], &[Flame, Spark, Flame]];
+    let bolt = |elements: &[Element], target: Option<u64>, landed: bool| Bolt {
+        from: (37.0, 40.0),
+        target,
+        to: (40.0, 40.0),
+        elements: elements.to_vec(),
+        landed,
+        born: Instant::now(),
+    };
+    fn wolf(p: &mut crate::render::painter::Painter, at: crate::math::P3) {
+        let pose = anim::Pose::compose(0.0, 0.0, 0.0, 1.0, (0.0, 1.0));
+        draw_look(p, npc_look("wolf"), at, &pose);
+    }
+    type Cell = Box<dyn Fn(&mut crate::render::painter::Painter, crate::math::P3)>;
+    let mut cells: Vec<Cell> = Vec::new();
+    for mix in mixes {
+        let flying = bolt(mix, Some(1), true);
+        cells.push(Box::new(move |p, at| {
+            wolf(p, at);
+            draw_bolt_at(p, &flying, (at.0, at.1), 0.2, 1.3);
+        }));
+    }
+    for mix in mixes {
+        let burst = bolt(mix, Some(1), true);
+        cells.push(Box::new(move |p, at| {
+            wolf(p, at);
+            draw_bolt_at(p, &burst, (at.0, at.1), 0.5, 1.3);
+        }));
+    }
+    cells.push(Box::new(move |p, at| {
+        let fizzle = Bolt {
+            from: (at.0, at.1),
+            ..bolt(&[Tide, Spark], None, false)
+        };
+        draw_bolt_at(p, &fizzle, (at.0, at.1), 0.2, 1.3);
+    }));
+    let missed = bolt(&[Spark], Some(1), false);
+    cells.push(Box::new(move |p, at| {
+        wolf(p, at);
+        draw_bolt_at(p, &missed, (at.0, at.1), 0.33, 1.3);
+    }));
+    for status in [Status::Soaked, Status::Burning] {
+        cells.push(Box::new(move |p, at| {
+            wolf(p, at);
+            draw_statuses(p, (at.0, at.1), &[status], 0.55, 1.3);
+        }));
+    }
+    let (cw, ch) = SHEET_CELL;
+    let columns = 4;
+    let rows = cells.len().div_ceil(columns);
+    let (w, h) = (cw * columns, ch * rows);
+    let mut sheet = vec![0u32; w * h];
+    for (index, draw) in cells.iter().enumerate() {
+        let distance = if index < 8 { 5.5 } else { 2.6 };
+        let yaw = if index == 8 { 0.0 } else { 1.2 };
+        let cell = sheet_cell(yaw, 0.6, distance, &|p, at| draw(p, at));
+        let (row, column) = (index / columns, index % columns);
+        for (line, pixels) in cell.chunks(cw).enumerate() {
+            let start = (row * ch + line) * w + column * cw;
+            sheet[start..start + cw].copy_from_slice(pixels);
+        }
+    }
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/cast_sheet.png");
+    std::fs::write(path, encode_png(&sheet, w as u32, h as u32)).unwrap();
 }

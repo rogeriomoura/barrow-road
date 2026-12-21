@@ -169,7 +169,7 @@ fn worn_gear_picks_a_color_for_the_figure() {
     assert_eq!(mail_color(None), None);
 }
 
-const SHEET_CELL: (usize, usize) = (200, 240);
+pub(crate) const SHEET_CELL: (usize, usize) = (200, 240);
 
 fn sheet_painter(
     yaw: f32,
@@ -217,7 +217,12 @@ fn front_triangles(draw: &dyn Fn(&mut Painter, P3)) -> usize {
         .unwrap_or(0)
 }
 
-fn sheet_cell(yaw: f32, pitch: f32, distance: f32, draw: &dyn Fn(&mut Painter, P3)) -> Vec<u32> {
+pub(crate) fn sheet_cell(
+    yaw: f32,
+    pitch: f32,
+    distance: f32,
+    draw: &dyn Fn(&mut Painter, P3),
+) -> Vec<u32> {
     let (w, h) = SHEET_CELL;
     let p = sheet_painter(yaw, pitch, distance, SHEET_CELL, draw);
     let mut color = vec![0u32; w * h];
