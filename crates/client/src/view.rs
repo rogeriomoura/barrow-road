@@ -1,6 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
+use barrow_proto::gear::Worn;
 use barrow_proto::ground;
 use barrow_proto::proto::{
     ActorView, Channel, FireView, Gear, GroundItemView, Message, ResourceView, SelfView, ServerMsg,
@@ -71,6 +72,7 @@ pub(crate) struct Sprite {
     pub(crate) level: u32,
     pub(crate) weapon: Option<Gear>,
     pub(crate) armor: Option<Gear>,
+    pub(crate) worn: Worn,
     pub(crate) tile_x: i32,
     pub(crate) tile_y: i32,
     pub(crate) motion: Motion,
@@ -381,6 +383,7 @@ fn sync_sprites(
             sprite.level = actor.level;
             sprite.weapon = actor.weapon;
             sprite.armor = actor.armor;
+            sprite.worn = actor.worn;
             sprite.tile_x = actor.x;
             sprite.tile_y = actor.y;
             sprite.motion.retarget(actor.x, actor.y, now, tick);
@@ -401,6 +404,7 @@ impl Sprite {
             level: actor.level,
             weapon: actor.weapon,
             armor: actor.armor,
+            worn: actor.worn,
             tile_x: actor.x,
             tile_y: actor.y,
             motion: Motion::snap(actor.x, actor.y, now),

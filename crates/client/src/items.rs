@@ -56,6 +56,37 @@ pub(crate) fn gear_label(gear: &Gear) -> String {
     }
 }
 
+/// The name on a dropped pile: gear carries its grade and metal, arrows their wood.
+pub(crate) fn ground_name(kind: ItemKind, count: u32, tier: u8, grade: u8) -> String {
+    if kind == ItemKind::Coin {
+        return if count == 1 {
+            "1 Coin".into()
+        } else {
+            format!("{count} Coins")
+        };
+    }
+    let name = if slot_of(kind).is_some() {
+        capitalize(&gear_label(&Gear { kind, tier, grade }))
+    } else if kind == ItemKind::Arrow {
+        format!("{} arrows", wood_word(tier))
+    } else {
+        item_title(kind).to_string()
+    };
+    if count > 1 {
+        format!("{name} ({count})")
+    } else {
+        name
+    }
+}
+
+fn capitalize(label: &str) -> String {
+    let mut chars = label.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
 pub(crate) fn piece_label(item: &SlotState) -> String {
     match item.kind {
         kind if slot_of(kind).is_some() => gear_label(&Gear {

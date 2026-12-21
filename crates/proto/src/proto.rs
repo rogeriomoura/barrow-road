@@ -453,6 +453,8 @@ pub struct ActorView {
     pub weapon: Option<Gear>,
     #[serde(default)]
     pub armor: Option<Gear>,
+    #[serde(default)]
+    pub worn: Worn,
 }
 
 #[cfg(test)]
@@ -524,6 +526,7 @@ mod tests {
                 level: 2,
                 weapon: None,
                 armor: None,
+                worn: Worn::default(),
             }],
             messages: vec![Message {
                 channel: Channel::Chat,
@@ -564,6 +567,18 @@ mod tests {
         let line = r#"{"id":2,"name":"Wolf","kind":"wolf","x":1,"y":2,"hp":8,"max_hp":8}"#;
         let actor: ActorView = serde_json::from_str(line).unwrap();
         assert_eq!(actor.level, 0);
+        assert!(actor.worn.head.is_none());
+    }
+
+    #[test]
+    fn an_old_actor_without_worn_gear_still_reads() {
+        let line = r#"{"id":2,"name":"Ada","kind":"player","x":1,"y":2,"hp":8,"max_hp":8,"weapon":{"kind":"blade","tier":2,"grade":1},"armor":{"kind":"mail","tier":1,"grade":0}}"#;
+        let actor: ActorView = serde_json::from_str(line).unwrap();
+        assert!(actor.worn.head.is_none());
+        assert!(actor.worn.shield.is_none());
+        assert!(actor.worn.legs.is_none());
+        assert_eq!(actor.weapon.unwrap().tier, 2);
+        assert_eq!(actor.armor.unwrap().kind, ItemKind::Mail);
     }
 
     #[test]

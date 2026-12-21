@@ -370,6 +370,7 @@ impl World {
                 level: player_level(&other.xp),
                 weapon: other.weapon,
                 armor: other.armor,
+                worn: other.worn,
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
@@ -390,6 +391,7 @@ impl World {
                 level: npc.kind.level(),
                 weapon: None,
                 armor: None,
+                worn: Worn::default(),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);

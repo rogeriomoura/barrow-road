@@ -107,7 +107,7 @@ impl Sprite {
 }
 
 fn ground_menu(item: &GroundItemView) -> Vec<MenuRow> {
-    let name = loot_name(item.kind, item.count);
+    let name = loot_name(item.kind, item.count, item.tier, item.grade);
     let color = 0xe8a95a;
     vec![
         MenuRow {

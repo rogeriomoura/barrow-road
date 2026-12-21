@@ -13,6 +13,7 @@ pub(crate) mod terrain;
 
 use std::time::Instant;
 
+use barrow_proto::gear::Worn;
 use barrow_proto::ground;
 
 use crate::bench::{note, note_tris, Phase};
@@ -212,6 +213,7 @@ pub(crate) fn render_world(
             &pose,
             sprite.weapon,
             sprite.armor,
+            sprite.worn,
             None,
         );
     }
@@ -233,11 +235,11 @@ pub(crate) fn render_world(
         view.you_facing = facing;
         view.you_swing = swing;
         view.you_flinch = flinch;
-        let (weapon, armor, work) = view
+        let (weapon, armor, worn, work) = view
             .you
             .as_ref()
-            .map(|you| (you.weapon, you.armor, you.work))
-            .unwrap_or((None, None, None));
+            .map(|you| (you.weapon, you.armor, you.worn, you.work))
+            .unwrap_or((None, None, Worn::default(), None));
         draw_figure(
             &mut p,
             x,
@@ -247,6 +249,7 @@ pub(crate) fn render_world(
             &pose,
             weapon,
             armor,
+            worn,
             work.map(|kind| (kind, time_secs)),
         );
     }

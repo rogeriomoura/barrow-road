@@ -270,6 +270,7 @@ pub(crate) fn actor(id: u64, kind: &str, x: i32, y: i32) -> ActorView {
         level: 1,
         weapon: None,
         armor: None,
+        worn: Default::default(),
     }
 }
 
@@ -304,6 +305,7 @@ pub(crate) fn standing(id: u64, name: &str, kind: &str, x: i32, y: i32) -> Sprit
         level: 3,
         weapon: None,
         armor: None,
+        worn: Default::default(),
         tile_x: x,
         tile_y: y,
         motion: Motion::snap(x, y, Instant::now()),

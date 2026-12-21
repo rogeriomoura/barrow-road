@@ -2,6 +2,7 @@ use std::f32::consts::FRAC_PI_2;
 use std::time::{Duration, Instant};
 
 use barrow_proto::anim::{self, Limb};
+use barrow_proto::gear::Worn;
 use barrow_proto::ground;
 use barrow_proto::proto::{Gear, ItemKind, ResourceKind};
 
@@ -197,7 +198,17 @@ pub(crate) fn draw_look(p: &mut Painter, look: Look, at: P3, pose: &anim::Pose) 
             trim,
             skin,
             dress,
-        } => draw_human(p, at, (tunic, trim, skin), &dress, pose, None, None),
+        } => draw_human(
+            p,
+            at,
+            (tunic, trim, skin),
+            &dress,
+            pose,
+            None,
+            None,
+            Worn::default(),
+            None,
+        ),
         Look::Beast {
             fur,
             dark,
@@ -216,13 +227,33 @@ pub(crate) fn draw_figure(
     pose: &anim::Pose,
     weapon: Option<Gear>,
     armor: Option<Gear>,
+    worn: Worn,
     work: Option<(ResourceKind, f32)>,
 ) {
+    let hat = match worn.head {
+        Some(gear) if gear.kind == ItemKind::Helm => {
+            let crest = (gear.grade >= 2).then(|| grade_trim(gear.grade));
+            Hat::Helm(gear_color(&gear), crest)
+        }
+        Some(gear) if gear.kind == ItemKind::HideCap => Hat::Cap(hide_leather(gear.tier)),
+        _ => Hat::Hair,
+    };
     let dress = Dress {
         mail: mail_tones(armor),
+        hat,
         ..Dress::plain(TRAVELER_HAIR)
     };
-    draw_human(p, (x, y, feet), look, &dress, pose, weapon, work);
+    draw_human(
+        p,
+        (x, y, feet),
+        look,
+        &dress,
+        pose,
+        weapon,
+        armor,
+        worn,
+        work,
+    );
 }
 
 fn tool_for(kind: ResourceKind) -> Prop {
@@ -283,6 +314,8 @@ fn draw_human(
     dress: &Dress,
     pose: &anim::Pose,
     weapon: Option<Gear>,
+    armor: Option<Gear>,
+    worn: Worn,
     work: Option<(ResourceKind, f32)>,
 ) {
     let (x, y, feet) = at;
@@ -341,6 +374,9 @@ fn draw_human(
             robe,
         );
         draw_block(p, toe, axes, (0.08, 0.045, 0.034), boots);
+        if let Some(gear) = worn.legs {
+            draw_leg_armour(p, hip, knee, ankle, f, axes, gear);
+        }
     }
 
     if bones {
@@ -423,7 +459,9 @@ fn draw_human(
                 false,
             );
         }
-        if dress.mail.is_none() {
+        let bare_chest =
+            dress.mail.is_none() && armor.is_none_or(|gear| gear.kind != ItemKind::HideBody);
+        if bare_chest {
             draw_prism(
                 p,
                 chest((0.0, 0.0, 0.47)),
@@ -440,9 +478,13 @@ fn draw_human(
 
     if let Some((metal, edge)) = dress.mail {
         draw_mail(p, &body, torso, metal, edge, if bones { 0.78 } else { 1.0 });
+    } else if let Some(gear) = armor.filter(|gear| gear.kind == ItemKind::HideBody) {
+        draw_hide_body(p, &body, torso, gear);
     }
+    let armoured =
+        dress.mail.is_some() || armor.is_some_and(|gear| gear.kind == ItemKind::HideBody);
     if !bones {
-        let (band, belt) = match (robe, dress.mail.is_some()) {
+        let (band, belt) = match (robe, armoured) {
             (true, _) => ((0.114, 0.154), trim),
             (false, true) => ((0.116, 0.156), BELT),
             (false, false) => ((0.106, 0.147), BELT),
@@ -724,6 +766,9 @@ fn draw_human(
         }
     } else {
         draw_head(p, &body, head, skin_color, dress);
+        if let Some(gear) = worn.head.filter(|gear| gear.kind == ItemKind::HideCap) {
+            draw_hide_cap(p, &body, head, gear);
+        }
     }
 
     let blade_dir = {
@@ -868,6 +913,218 @@ fn draw_human(
         }
         _ => {}
     }
+    if let Some(gear) = worn.shield.filter(|gear| gear.kind == ItemKind::Shield) {
+        let slung = matches!(grip, Grip::Bow(_));
+        let at = if slung {
+            chest((-0.1, -0.16, 0.58))
+        } else {
+            add(left, body.dir((0.04, -0.08, 0.02)))
+        };
+        draw_shield(p, at, axes, gear);
+    }
+}
+
+fn hide_leather(tier: u8) -> u32 {
+    match tier {
+        0 => 0x8a5a34,
+        1 => 0x6a4630,
+        _ => 0x3f4a38,
+    }
+}
+
+fn draw_leg_armour(
+    p: &mut Painter,
+    hip: P3,
+    knee: P3,
+    ankle: P3,
+    forward: P3,
+    axes: [P3; 3],
+    gear: Gear,
+) {
+    let trim = flat(grade_trim(gear.grade));
+    match gear.kind {
+        ItemKind::Greaves => {
+            let metal = flat(gear_color(&gear));
+            draw_prism(
+                p,
+                hip,
+                knee,
+                (0.074, 0.066),
+                round(0.058),
+                forward,
+                6,
+                metal,
+                false,
+            );
+            draw_prism(
+                p,
+                knee,
+                ankle,
+                round(0.056),
+                round(0.048),
+                forward,
+                6,
+                metal,
+                false,
+            );
+            draw_prism(
+                p,
+                sub(knee, (0.0, 0.0, 0.012)),
+                add(knee, (0.0, 0.0, 0.012)),
+                round(0.064),
+                round(0.064),
+                forward,
+                6,
+                trim,
+                false,
+            );
+        }
+        ItemKind::HideChaps => {
+            let leather = cloth(hide_leather(gear.tier));
+            draw_prism(
+                p,
+                hip,
+                knee,
+                (0.072, 0.064),
+                round(0.056),
+                forward,
+                6,
+                leather,
+                false,
+            );
+            let stud = flat(if gear.tier >= 2 { 0x9aa3aa } else { 0x8e9298 });
+            if gear.tier >= 1 {
+                draw_block(p, lerp3(hip, knee, 0.45), axes, (0.016, 0.016, 0.012), stud);
+            }
+            if gear.tier >= 2 {
+                draw_block(p, lerp3(hip, knee, 0.7), axes, (0.02, 0.05, 0.016), stud);
+            }
+            draw_block(p, lerp3(hip, knee, 0.2), axes, (0.02, 0.05, 0.012), trim);
+        }
+        _ => {}
+    }
+}
+
+fn draw_hide_body(p: &mut Painter, body: &Body, torso: P3, gear: Gear) {
+    let f = body.forward;
+    let chest = |local: P3| body.at(local, torso);
+    let leather = cloth(hide_leather(gear.tier));
+    let trim = flat(grade_trim(gear.grade));
+    draw_prism(
+        p,
+        chest((0.0, 0.0, 0.42)),
+        chest((0.0, 0.0, 0.74)),
+        (0.114, 0.158),
+        (0.12, 0.17),
+        f,
+        8,
+        leather,
+        true,
+    );
+    draw_prism(
+        p,
+        chest((0.0, 0.0, 0.4)),
+        chest((0.0, 0.0, 0.44)),
+        (0.122, 0.166),
+        (0.116, 0.16),
+        f,
+        8,
+        trim,
+        false,
+    );
+    let metal = flat(if gear.tier >= 2 { 0x9aa3aa } else { 0x8e9298 });
+    if gear.tier == 1 {
+        for (y, z) in [(-0.05, 0.62), (0.05, 0.62), (-0.05, 0.52), (0.05, 0.52)] {
+            draw_block(
+                p,
+                chest((0.125, y, z)),
+                body.axes(),
+                (0.012, 0.012, 0.012),
+                metal,
+            );
+        }
+    }
+    if gear.tier >= 2 {
+        for z in [0.56, 0.66] {
+            draw_prism(
+                p,
+                chest((0.0, 0.0, z)),
+                chest((0.0, 0.0, z + 0.03)),
+                (0.124, 0.172),
+                (0.12, 0.166),
+                f,
+                8,
+                metal,
+                false,
+            );
+        }
+    }
+}
+
+fn draw_hide_cap(p: &mut Painter, body: &Body, head: P3, gear: Gear) {
+    let near = |local: P3| add(head, body.dir(local));
+    let trim = flat(grade_trim(gear.grade));
+    draw_prism(
+        p,
+        near((-0.01, 0.0, 0.0)),
+        near((-0.01, 0.0, 0.018)),
+        (0.108, 0.098),
+        (0.104, 0.094),
+        body.forward,
+        7,
+        trim,
+        false,
+    );
+    if gear.tier == 0 {
+        return;
+    }
+    let metal = flat(if gear.tier >= 2 { 0x9aa3aa } else { 0x8e9298 });
+    if gear.tier == 1 {
+        for side in [-1.0, 1.0] {
+            draw_block(
+                p,
+                near((0.02, side * 0.045, 0.055)),
+                body.axes(),
+                (0.012, 0.012, 0.012),
+                metal,
+            );
+        }
+    } else {
+        draw_prism(
+            p,
+            near((-0.01, 0.0, 0.07)),
+            near((-0.01, 0.0, 0.09)),
+            (0.09, 0.08),
+            (0.07, 0.06),
+            body.forward,
+            6,
+            metal,
+            false,
+        );
+    }
+}
+
+fn draw_shield(p: &mut Painter, at: P3, axes: [P3; 3], gear: Gear) {
+    let metal = flat(gear_color(&gear));
+    let rim = flat(grade_trim(gear.grade));
+    draw_block(p, at, axes, (0.02, 0.12, 0.16), metal);
+    draw_block(
+        p,
+        add(at, scale(axes[0], 0.012)),
+        axes,
+        (0.008, 0.132, 0.176),
+        rim,
+    );
+    draw_ellipsoid(
+        p,
+        add(at, scale(axes[0], 0.016)),
+        axes,
+        (0.018, 0.018, 0.018),
+        5,
+        2,
+        FULL_TURN,
+        rim,
+    );
 }
 
 fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32, slim: f32) {

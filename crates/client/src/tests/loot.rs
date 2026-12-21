@@ -202,8 +202,16 @@ fn hovering_loot_offers_to_take_it() {
             .map(|(text, _)| text)
             .collect::<String>()
     };
-    assert_eq!(text(loot_label(ItemKind::Coin, 5)), "Take 5 Coins");
-    assert_eq!(text(loot_label(ItemKind::Coin, 1)), "Take 1 Coin");
-    assert_eq!(text(loot_label(ItemKind::Hide, 1)), "Take Hide");
-    assert_eq!(text(loot_label(ItemKind::Bone, 2)), "Take Bone (2)");
+    assert_eq!(text(loot_label(ItemKind::Coin, 5, 0, 0)), "Take 5 Coins");
+    assert_eq!(text(loot_label(ItemKind::Coin, 1, 0, 0)), "Take 1 Coin");
+    assert_eq!(text(loot_label(ItemKind::Hide, 1, 0, 0)), "Take Hide");
+    assert_eq!(text(loot_label(ItemKind::Bone, 2, 0, 0)), "Take Bone (2)");
+    assert_eq!(
+        text(loot_label(ItemKind::Blade, 1, 2, 4)),
+        "Take Fine steel blade"
+    );
+    assert_eq!(
+        text(loot_label(ItemKind::HideCap, 1, 1, 2)),
+        "Take Sound studded cap"
+    );
 }

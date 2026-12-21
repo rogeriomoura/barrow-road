@@ -1,6 +1,7 @@
 use barrow_proto::anim;
 use std::time::Instant;
 
+use barrow_proto::gear::Worn;
 use barrow_proto::proto::{Gear, ItemKind, ResourceKind, ResourceView};
 
 use crate::camera::Camera;
@@ -251,31 +252,81 @@ fn sheet_models() -> Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> {
         grade: 4,
     });
     let work = |kind, time| Some((kind, time));
-    for (name, weapon, armor, work) in [
-        ("player", None, None, None),
+    let piece = |kind, tier, grade| Gear { kind, tier, grade };
+    let suit = |tier, grade| Worn {
+        head: Some(piece(ItemKind::Helm, tier, grade)),
+        shield: Some(piece(ItemKind::Shield, tier, grade)),
+        legs: Some(piece(ItemKind::Greaves, tier, grade)),
+    };
+    let hides = Worn {
+        head: Some(piece(ItemKind::HideCap, 2, 3)),
+        shield: None,
+        legs: Some(piece(ItemKind::HideChaps, 2, 3)),
+    };
+    for (name, weapon, armor, worn, work) in [
+        ("player", None, None, Worn::default(), None),
         (
             "bronze",
             gear(ItemKind::Blade, 0),
             gear(ItemKind::Mail, 0),
+            suit(0, 1),
             None,
         ),
         (
             "iron",
             gear(ItemKind::Blade, 1),
             gear(ItemKind::Mail, 1),
+            suit(1, 2),
             None,
         ),
         (
             "steel",
             gear(ItemKind::Blade, 2),
             gear(ItemKind::Mail, 2),
+            suit(2, 4),
             None,
         ),
-        ("fine", fine, None, None),
-        ("bow", gear(ItemKind::Bow, 1), None, None),
-        ("chop", None, None, work(ResourceKind::Tree, 0.27)),
-        ("mine", None, None, work(ResourceKind::Rock, 0.5)),
-        ("fish", None, None, work(ResourceKind::Fishing, 0.0)),
+        ("fine", fine, None, Worn::default(), None),
+        ("bow", gear(ItemKind::Bow, 1), None, Worn::default(), None),
+        (
+            "bowshield",
+            gear(ItemKind::Bow, 2),
+            None,
+            Worn {
+                head: None,
+                shield: Some(piece(ItemKind::Shield, 2, 4)),
+                legs: None,
+            },
+            None,
+        ),
+        (
+            "hide",
+            None,
+            Some(piece(ItemKind::HideBody, 2, 3)),
+            hides,
+            None,
+        ),
+        (
+            "chop",
+            None,
+            None,
+            Worn::default(),
+            work(ResourceKind::Tree, 0.27),
+        ),
+        (
+            "mine",
+            None,
+            None,
+            Worn::default(),
+            work(ResourceKind::Rock, 0.5),
+        ),
+        (
+            "fish",
+            None,
+            None,
+            Worn::default(),
+            work(ResourceKind::Fishing, 0.0),
+        ),
     ] {
         models.push((
             name.to_string(),
@@ -289,6 +340,7 @@ fn sheet_models() -> Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> {
                     pose,
                     weapon,
                     armor,
+                    worn,
                     work,
                 )
             }),

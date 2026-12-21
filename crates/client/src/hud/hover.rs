@@ -8,7 +8,7 @@ use crate::hud::inventory::paint_item_hover;
 use crate::hud::menus::{resource_label, station_at, station_label};
 use crate::hud::sheets::{blocks_ground, Sheet};
 use crate::hud::widgets::{blend_rect, stroke_rect};
-use crate::items::item_title;
+use crate::items::ground_name;
 use crate::layout::{scene_mouse, HitBox, Layout, Viewport};
 use crate::pick::{actor_at, ground_tile, npc_on_tile, peaceful};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
@@ -33,27 +33,16 @@ fn hovered_loot(
     })
 }
 
-pub(crate) fn loot_name(kind: ItemKind, count: u32) -> String {
-    let name = match kind {
-        ItemKind::Coin => {
-            return if count == 1 {
-                "1 Coin".into()
-            } else {
-                format!("{count} Coins")
-            }
-        }
-        kind => item_title(kind),
-    };
-    if count > 1 {
-        format!("{name} ({count})")
-    } else {
-        name.into()
-    }
+pub(crate) fn loot_name(kind: ItemKind, count: u32, tier: u8, grade: u8) -> String {
+    ground_name(kind, count, tier, grade)
 }
 
-pub(crate) fn loot_label(kind: ItemKind, count: u32) -> HoverLabel {
+pub(crate) fn loot_label(kind: ItemKind, count: u32, tier: u8, grade: u8) -> HoverLabel {
     HoverLabel {
-        parts: vec![("Take ".into(), INK), (loot_name(kind, count), 0xe8a95a)],
+        parts: vec![
+            ("Take ".into(), INK),
+            (loot_name(kind, count, tier, grade), 0xe8a95a),
+        ],
     }
 }
 
@@ -154,7 +143,7 @@ pub(crate) fn paint_hover(
     let label = match hovered_actor(view, camera, focus, viewport, layout, position, now) {
         Some(sprite) => hover_label(&sprite.kind, &sprite.name, sprite.level, you.level),
         None => match hovered_loot(view, camera, focus, viewport, layout, position) {
-            Some(spot) => loot_label(spot.kind, spot.count),
+            Some(spot) => loot_label(spot.kind, spot.count, spot.tier, spot.grade),
             None => {
                 let mouse = scene_mouse(layout, position);
                 if let Some(node) = resource_at(&view.resources, camera, focus, viewport, mouse) {
