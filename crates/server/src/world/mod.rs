@@ -302,9 +302,7 @@ impl World {
         self.respawn();
         self.age_ground();
         self.age_fires();
-        if self.tick.is_multiple_of(100) {
-            self.save_all();
-        }
+        self.autosave();
     }
 
     pub fn publish(&mut self) {

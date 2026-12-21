@@ -66,6 +66,7 @@ impl World {
                 if let Some(player) = self.players.get_mut(&id) {
                     player.quest = QuestStage::TurnedIn;
                 }
+                self.reward_main(id, QuestStage::TurnedIn);
                 self.say_menu(
                     id,
                     ID_MARSHAL,
@@ -91,6 +92,7 @@ impl World {
                 if let Some(player) = self.players.get_mut(&id) {
                     player.quest = QuestStage::Done;
                 }
+                self.reward_main(id, QuestStage::Done);
                 self.say_menu(
                     id,
                     ID_MARSHAL,

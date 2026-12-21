@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use barrow_proto::ground;
 
+use crate::bench::{note, note_tris, Phase};
 use crate::camera::Camera;
 use crate::hud::quest_marks::quest_marks;
 use crate::math::{add, normalize, scale, P3};
@@ -26,11 +27,11 @@ use crate::render::effects::{
 };
 use crate::render::horizon::{draw_beyond, Backdrop};
 use crate::render::loot::{draw_loot, loot_spots};
-use crate::render::painter::Painter;
+use crate::render::painter::{bounds, Painter};
 use crate::render::props::{
     draw_mill_wheel, draw_quest_changes, draw_waystone, within_reach, WAYSTONE_AT,
 };
-use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey};
+use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey, MESH_CHUNK};
 use crate::render::scenery::{draw_furnace_fire, draw_resource};
 use crate::render::terrain::{draw_tile, draw_water, wet};
 use crate::theme::{OTHER, SKIN, YOU};
@@ -54,6 +55,7 @@ pub(crate) fn render_world(
         tris: Vec::new(),
         dynamic: Vec::with_capacity(4096),
         live: false,
+        record: None,
     };
     let tick = view.tick();
     let time_ms = (time_secs * 1000.0) as u32;
@@ -70,9 +72,38 @@ pub(crate) fn render_world(
     let key = StaticKey::of(&lens, scene, view, (px, py));
     let rebuild = scene.base_key != Some(key);
     if rebuild {
+        let start = Instant::now();
         scene.ground.prepare(view, (px, py), reach);
-        p.tris.reserve(16_384);
+        if scene.mesh_key != Some(key.shape) {
+            let mut mesh = std::mem::take(&mut scene.mesh);
+            mesh.clear();
+            p.record = Some(mesh);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let dim = chebyshev(px, py, x, y) > view.view_radius;
+                    draw_tile(&mut p, view, x, y, dim);
+                }
+            }
+            draw_beyond(&mut p, view, (px, py), reach);
+            scene.mesh = p.record.take().unwrap_or_default();
+            scene.mesh_bounds = scene.mesh.chunks(MESH_CHUNK).map(bounds).collect();
+            scene.mesh_key = Some(key.shape);
+        } else {
+            p.tris.reserve(scene.mesh.len());
+            let (w, h) = (scene.width as f32, scene.height as f32);
+            for (facets, &bounds) in scene.mesh.chunks(MESH_CHUNK).zip(&scene.mesh_bounds) {
+                if lens.misses(bounds, w, h) {
+                    continue;
+                }
+                for facet in facets {
+                    p.tri(facet.points, facet.light, facet.paint);
+                }
+            }
+        }
+        note(Phase::Statics, start);
     }
+    let start = Instant::now();
+    p.live = true;
     let mut furnaces = Vec::new();
     let mut campfires = Vec::new();
     for y in y0..y1 {
@@ -84,23 +115,11 @@ pub(crate) fn render_world(
             if ch == 'V' {
                 campfires.push((x, y));
             }
-            let water = wet(view, x, y);
-            if water {
-                p.live = true;
+            if wet(view, x, y) {
                 draw_water(&mut p, view, x, y, time_ms);
-            }
-            if rebuild {
-                p.live = false;
-                let dim = chebyshev(px, py, x, y) > view.view_radius;
-                draw_tile(&mut p, view, x, y, dim);
             }
         }
     }
-    if rebuild {
-        p.live = false;
-        draw_beyond(&mut p, view, (px, py), reach);
-    }
-    p.live = true;
     for (x, y) in furnaces {
         draw_furnace_fire(&mut p, view, x, y, time_secs);
     }
@@ -238,5 +257,9 @@ pub(crate) fn render_world(
         radius: 0.3 * viewport.h,
         backdrop: Backdrop::of(&lens),
     };
+    note_tris(p.tris.len(), p.dynamic.len());
+    note(Phase::Dynamic, start);
+    let start = Instant::now();
     present_scene(scene, key, sky, rebuild.then_some(p.tris), p.dynamic);
+    note(Phase::Raster, start);
 }

@@ -314,7 +314,7 @@ impl World {
                     );
                     return;
                 }
-                self.set_side(id, QuestId::Waystone, SideStage::Done);
+                self.complete_quest(id, QuestId::Waystone);
                 self.say_menu(
                     id,
                     npc_id,
