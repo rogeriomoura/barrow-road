@@ -20,6 +20,7 @@ mod shapes;
 mod shop;
 mod skills;
 mod statuses;
+mod store;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +29,7 @@ pub(crate) use self::npcs::{ID_BANDIT, ID_MARSHAL, ID_WOLF};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tokio::sync::mpsc::{self, error::TrySendError};
 
@@ -58,12 +60,13 @@ use crate::world::npcs::{
 use crate::world::npcs::{wild_spawns, Effect};
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
 use crate::world::saves::{
-    bank_from_save, hash_password, password_allowed, password_matches, read_save, skills_from_save,
-    slots_from_save, valid_name,
+    bank_from_save, hash_password, password_matches, skills_from_save, slots_from_save, Joining,
 };
 use crate::world::shapes::Charm;
 use crate::world::skills::{player_level, skill_states, starting_xp};
 use crate::world::statuses::{shown, Puddle};
+pub(crate) use crate::world::store::export;
+use crate::world::store::{Found, Kept, Row, Store};
 
 const MAX_PLAYERS: usize = 64;
 const SNAP_BUFFER: usize = 32;
@@ -128,12 +131,15 @@ pub struct World {
     pub(crate) next_player_id: u64,
     pub(crate) players: HashMap<u64, Player>,
     pub(crate) npcs: Vec<Npc>,
+    #[cfg(test)]
     pub(crate) saves_dir: PathBuf,
+    pub(crate) store: Store,
+    pub(crate) joins: Vec<Joining>,
     pub(crate) rng: u32,
     pub(crate) world_rng: u32,
     pub(crate) hits: Vec<Hitsplat>,
     pub(crate) casts: Vec<CastView>,
-    pub(crate) saved: HashMap<u64, String>,
+    pub(crate) saved: HashMap<u64, Arc<Row>>,
     pub(crate) ground: Vec<GroundItem>,
     pub(crate) next_item_id: u64,
     pub(crate) resources: Vec<ResourceNode>,
@@ -182,7 +188,10 @@ impl World {
             next_player_id: 1,
             players: HashMap::new(),
             npcs,
+            store: Store::open(&saves_dir),
+            #[cfg(test)]
             saves_dir,
+            joins: Vec::new(),
             rng: 0x5eed_1234,
             world_rng: 0xA341_316C,
             hits: Vec::new(),
@@ -210,7 +219,7 @@ impl World {
                 password,
                 reply,
             } => {
-                let _ = reply.send(self.connect(&name, &password));
+                self.begin_join(&name, password, reply);
             }
             Command::Walk { player, x, y } => self.walk(player, x, y),
             Command::Attack { player, npc } => self.attack(player, npc),
@@ -259,24 +268,14 @@ impl World {
         }
     }
 
-    pub fn connect(&mut self, name: &str, password: &str) -> Result<Session, String> {
-        let name = name.trim();
-        if !valid_name(name) {
-            return Err(
-                "Name must be 1-12 letters, digits, or underscores, and start with a letter."
-                    .into(),
-            );
-        }
-        if !password_allowed(password) {
-            return Err("Password must be 4-64 characters.".into());
-        }
-        if self
-            .players
-            .values()
-            .any(|player| player.name.eq_ignore_ascii_case(name))
-        {
-            return Err("That name is already in this world.".into());
-        }
+    pub(crate) fn admit(
+        &mut self,
+        name: &str,
+        password: &str,
+        found: Found,
+    ) -> Result<Session, String> {
+        let kept = found?;
+        let name = kept.as_ref().map_or(name, |kept| &kept.name).to_string();
         if self.players.len() >= MAX_PLAYERS {
             return Err("This world is full.".into());
         }
@@ -299,7 +298,7 @@ impl World {
         let mut password_hash = String::new();
         let mut loaded = false;
         let mut fresh_password = false;
-        if let Some(save) = read_save(&self.saves_dir, name) {
+        if let Some(Kept { save, .. }) = kept {
             loaded = true;
             if save.password_hash.is_empty() {
                 if !password.is_empty() {
@@ -349,7 +348,7 @@ impl World {
             id,
             Player {
                 id,
-                name: name.to_string(),
+                name: name.clone(),
                 password_hash,
                 x,
                 y,
