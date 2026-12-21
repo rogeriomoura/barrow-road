@@ -1,6 +1,6 @@
 use serde::de::DeserializeOwned;
 
-use crate::casting::Element;
+use crate::casting::{Element, Shape};
 use crate::proto::{
     xp_for_level, Channel, ItemKind, QuestId, QuestStage, ResourceKind, SideStage, SKILL_NAMES,
 };
@@ -64,6 +64,10 @@ impl World {
                     (Some(index), Ok(level)) => {
                         if let Some(player) = self.players.get_mut(&id) {
                             player.xp[index] = xp_for_level(level.clamp(1, 99));
+                            if index == 3 {
+                                player.max_hp = level.clamp(1, 99) as i32;
+                                player.hp = player.max_hp;
+                            }
                         }
                     }
                     _ => self.log(id, Channel::System, "No such skill."),
@@ -90,6 +94,19 @@ impl World {
                     _ => self.log(id, Channel::System, "No such quest or stage."),
                 }
             }
+            ["stones", mix] => match mix.split(',').map(parse::<Element>).collect() {
+                Some(stones) => {
+                    let stones: Vec<Element> = stones;
+                    for stone in stones {
+                        self.queue(id, stone);
+                    }
+                }
+                None => self.log(id, Channel::System, "Dev: ::stones flame,tide,spark,frost"),
+            },
+            ["loose", shape] => match parse::<Shape>(shape) {
+                Some(shape) => self.loose(id, shape),
+                None => self.log(id, Channel::System, "Dev: ::loose spray|ward|imbue"),
+            },
             ["cast", mix, npc] => {
                 let stones: Option<Vec<Element>> = mix.split(',').map(parse::<Element>).collect();
                 match (stones, npc.parse::<u64>()) {
@@ -105,7 +122,7 @@ impl World {
             _ => self.log(
                 id,
                 Channel::System,
-                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::cast stones npc",
+                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::stones mix, ::cast mix npc, ::loose shape",
             ),
         }
     }

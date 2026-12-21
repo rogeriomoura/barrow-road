@@ -3,6 +3,7 @@ use crate::map::{self};
 use crate::proto::{ItemKind, QuestStage};
 
 use crate::world::combat::MELEE;
+use crate::world::statuses::has;
 use crate::world::World;
 
 pub const ID_MARSHAL: u64 = 1;
@@ -330,6 +331,13 @@ impl World {
         if !self.npcs[index].alive {
             return;
         }
+        let effects = &self.npcs[index].statuses;
+        if has(effects, Status::Frozen) {
+            return;
+        }
+        if has(effects, Status::Chilled) && !(self.tick + self.npcs[index].id).is_multiple_of(2) {
+            return;
+        }
         if !self.npcs[index].kind.hostile() {
             self.npc_wander(index);
             return;
@@ -348,7 +356,8 @@ impl World {
                 .players
                 .get(&player_id)
                 .map(|player| {
-                    captain_shown(player.quest, kind)
+                    player.hp > 0
+                        && captain_shown(player.quest, kind)
                         && map::chebyshev(home, (player.x, player.y)) <= LEASH
                 })
                 .unwrap_or(false);
@@ -518,7 +527,7 @@ impl World {
                 continue;
             }
             let dist = map::chebyshev(pos, (player.x, player.y));
-            if dist > radius || self.engaged_elsewhere(index, player.id) {
+            if dist > radius || player.hp <= 0 || self.engaged_elsewhere(index, player.id) {
                 continue;
             }
             if best

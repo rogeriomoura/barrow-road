@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::casting::{Element, Status};
+use crate::casting::{Element, Shape, Status};
 use crate::gear::{GearSlot, Worn};
 use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
@@ -326,6 +326,10 @@ pub enum ClientMsg {
     Unqueue,
     #[serde(rename = "cast")]
     Cast { npc: u64 },
+    #[serde(rename = "loose")]
+    Loose { shape: Shape },
+    #[serde(rename = "recall")]
+    Recall { mix: Vec<Element> },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -364,6 +368,17 @@ pub struct Snapshot {
     pub fires: Vec<FireView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub casts: Vec<CastView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<GroundMark>,
+}
+
+/// A status lying on a tile: a puddle left by a tide bolt soaks whoever
+/// stands in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroundMark {
+    pub x: i32,
+    pub y: i32,
+    pub status: Status,
 }
 
 /// A queue loosed this tick, for the client to draw in flight. A cast with
@@ -376,6 +391,11 @@ pub struct CastView {
     pub elements: Vec<Element>,
     #[serde(default)]
     pub landed: bool,
+    /// Set when a spark arcs on from a charged foe instead of leaving a hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_npc: Option<u64>,
+    #[serde(default)]
+    pub shape: Shape,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -480,6 +500,14 @@ pub struct SelfView {
     pub stones: Vec<Element>,
     #[serde(default)]
     pub statuses: Vec<Status>,
+    /// The mix wrapped around this player, and the one laid on their weapon.
+    #[serde(default)]
+    pub ward: Vec<Element>,
+    #[serde(default)]
+    pub imbue: Vec<Element>,
+    /// Every mix this player has cast, in the order they first cast it.
+    #[serde(default)]
+    pub mixes: Vec<Vec<Element>>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -505,6 +533,10 @@ pub struct ActorView {
     pub appearance: Appearance,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub statuses: Vec<Status>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ward: Vec<Element>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imbue: Vec<Element>,
 }
 
 #[cfg(test)]
@@ -586,6 +618,9 @@ mod tests {
                 death: None,
                 stones: vec![],
                 statuses: vec![],
+                ward: vec![],
+                imbue: vec![],
+                mixes: vec![],
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -602,6 +637,8 @@ mod tests {
                 worn: Worn::default(),
                 appearance: Appearance::default(),
                 statuses: vec![],
+                ward: vec![],
+                imbue: vec![],
             }],
             messages: vec![Message {
                 channel: Channel::Chat,
@@ -613,6 +650,7 @@ mod tests {
             resources: vec![],
             fires: vec![],
             casts: vec![],
+            marks: vec![],
         });
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -685,6 +723,13 @@ mod tests {
             serde_json::to_string(&ClientMsg::Unqueue).unwrap(),
             r#"{"op":"unqueue"}"#
         );
+        assert_eq!(
+            serde_json::to_string(&ClientMsg::Loose { shape: Shape::Ward }).unwrap(),
+            r#"{"op":"loose","shape":"ward"}"#
+        );
+        let old_cast = r#"{"caster":1,"target":2,"elements":["flame"],"landed":true}"#;
+        let cast: CastView = serde_json::from_str(old_cast).unwrap();
+        assert_eq!(cast.shape, Shape::Bolt);
         let line = r#"{"id":1,"name":"Ada","x":0,"y":0,"hp":1,"max_hp":1,"quest":"not_started","skills":[],"slots":[]}"#;
         let you: SelfView = serde_json::from_str(line).unwrap();
         assert!(you.stones.is_empty() && you.statuses.is_empty());
@@ -790,6 +835,9 @@ mod tests {
                 death: None,
                 stones: vec![],
                 statuses: vec![],
+                ward: vec![],
+                imbue: vec![],
+                mixes: vec![],
             },
             others: vec![],
             npcs: vec![],
@@ -808,6 +856,7 @@ mod tests {
             resources: vec![],
             fires: vec![],
             casts: vec![],
+            marks: vec![],
         }))
         .unwrap();
         let object = value.as_object_mut().unwrap();

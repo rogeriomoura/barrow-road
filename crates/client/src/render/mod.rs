@@ -25,7 +25,7 @@ use crate::math::{add, normalize, scale, P3};
 use crate::render::actors::{
     draw_figure, draw_npc, monster_aim, player_aim, pose_for, pose_sprite,
 };
-use crate::render::casting::{body_height, draw_bolts, draw_statuses};
+use crate::render::casting::{body_height, draw_bolts, draw_charms, draw_puddle, draw_statuses};
 use crate::render::effects::{
     draw_fire, draw_marker, draw_path_mark, draw_tile_fill, draw_tile_outline,
 };
@@ -186,6 +186,11 @@ pub(crate) fn render_world(
             draw_resource(&mut p, node, time_secs);
         }
     }
+    for mark in &view.marks {
+        if within_reach(px, py, (mark.x as f32 + 0.5, mark.y as f32 + 0.5), reach) {
+            draw_puddle(&mut p, mark.x, mark.y, time_secs);
+        }
+    }
     for fire in &view.fires {
         if within_reach(px, py, (fire.x as f32 + 0.5, fire.y as f32 + 0.5), reach) {
             draw_fire(&mut p, fire.x, fire.y, time_secs);
@@ -212,6 +217,18 @@ pub(crate) fn render_world(
             continue;
         }
         let ((x, y, feet), pose) = pose_sprite(sprite, now, tick, time_secs, None);
+        if sprite.down_since.is_none() {
+            draw_statuses(&mut p, (x, y), &sprite.statuses, 1.5, time_secs);
+            let facing = (sprite.facing_x, sprite.facing_y);
+            draw_charms(
+                &mut p,
+                (x, y),
+                facing,
+                &sprite.ward,
+                &sprite.imbue,
+                time_secs,
+            );
+        }
         draw_figure(
             &mut p,
             x,
@@ -245,6 +262,10 @@ pub(crate) fn render_world(
         view.you_facing = facing;
         view.you_swing = swing;
         view.you_flinch = flinch;
+        if let Some(you) = view.you.as_ref().filter(|you| you.hp > 0) {
+            draw_statuses(&mut p, (x, y), &you.statuses, 1.5, time_secs);
+            draw_charms(&mut p, (x, y), facing, &you.ward, &you.imbue, time_secs);
+        }
         let (weapon, armor, worn, appearance, work) = view
             .you
             .as_ref()

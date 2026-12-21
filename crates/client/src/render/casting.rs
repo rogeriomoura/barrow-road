@@ -1,7 +1,7 @@
 use std::f32::consts::{PI, TAU};
 use std::time::Instant;
 
-use barrow_proto::casting::{Element, Status};
+use barrow_proto::casting::{Element, Shape, Status};
 use barrow_proto::ground;
 
 use crate::math::P3;
@@ -17,6 +17,7 @@ pub(crate) fn element_colors(element: Element) -> (u32, u32) {
         Element::Flame => (0xf06a1c, 0xffd24a),
         Element::Tide => (0x2f8fe0, 0xbfe6ff),
         Element::Spark => (0xe8d23a, 0xfffbe0),
+        Element::Frost => (0x8fd4ff, 0xf2fcff),
     }
 }
 
@@ -89,14 +90,134 @@ pub(crate) fn draw_bolts(p: &mut Painter, view: &View, now: Instant, time_secs: 
 }
 
 pub(crate) fn draw_bolt_at(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs: f32) {
-    match bolt.target {
-        None => draw_fizzle(p, bolt, age, time_secs),
-        Some(_) => draw_flight(p, bolt, to, age, time_secs),
+    match (bolt.shape, bolt.target) {
+        (Shape::Bolt, None) => draw_fizzle(p, bolt, age, time_secs),
+        (Shape::Bolt, Some(_)) => draw_flight(p, bolt, to, age, time_secs),
+        (Shape::Imbue, Some(_)) => draw_flight(p, bolt, to, age + FLIGHT, time_secs),
+        (Shape::Spray, _) => draw_spray(p, bolt, age),
+        (Shape::Ward, _) | (Shape::Imbue, None) => draw_gather(p, bolt, age, time_secs),
+    }
+}
+
+/// A spray: the mix bursts out from the caster in a ring a step wide.
+fn draw_spray(p: &mut Painter, bolt: &Bolt, age: f32) {
+    let t = (age / 0.55).clamp(0.0, 1.0);
+    if t >= 1.0 {
+        return;
+    }
+    let center = chest(bolt.from, 0.55);
+    let count = bolt.elements.len().max(1);
+    for spoke in 0..16 {
+        let element = bolt.elements[spoke % count];
+        let (outer, core) = element_colors(element);
+        let angle = spoke as f32 * TAU / 16.0;
+        let reach = 0.25 + t * 1.3;
+        let point = (
+            center.0 + angle.cos() * reach,
+            center.1 + angle.sin() * reach,
+            center.2 + (t * PI).sin() * 0.25 - t * 0.3,
+        );
+        let size = 0.14 * (1.0 - t) + 0.04;
+        orb(
+            p,
+            point,
+            size,
+            if spoke % 2 == 0 { core } else { outer },
+            0.85,
+        );
+    }
+}
+
+/// A ward or an imbue: the stones spiral in around the caster and settle.
+fn draw_gather(p: &mut Painter, bolt: &Bolt, age: f32, time_secs: f32) {
+    let t = (age / 0.6).clamp(0.0, 1.0);
+    if t >= 1.0 {
+        return;
+    }
+    let base = chest(bolt.from, 0.0);
+    let count = bolt.elements.len().max(1);
+    for mote in 0..9 {
+        let element = bolt.elements[mote % count];
+        let (outer, core) = element_colors(element);
+        let angle = mote as f32 * TAU / 9.0 + time_secs * 5.0;
+        let reach = 0.9 * (1.0 - t) + 0.3;
+        let lift = if bolt.shape == Shape::Ward {
+            0.2 + mote as f32 * 0.14
+        } else {
+            0.95
+        };
+        let point = (
+            base.0 + angle.cos() * reach,
+            base.1 + angle.sin() * reach,
+            base.2 + lift,
+        );
+        orb(
+            p,
+            point,
+            0.07,
+            if mote % 2 == 0 { core } else { outer },
+            0.9,
+        );
+    }
+}
+
+/// A ward held around a body, and the mix glowing at its weapon hand.
+pub(crate) fn draw_charms(
+    p: &mut Painter,
+    at: (f32, f32),
+    facing: (f32, f32),
+    ward: &[Element],
+    imbue: &[Element],
+    time_secs: f32,
+) {
+    let base = chest(at, 0.0);
+    if !ward.is_empty() {
+        for mote in 0..12 {
+            let element = ward[mote % ward.len()];
+            let (outer, core) = element_colors(element);
+            let angle = mote as f32 * TAU / 12.0 + time_secs * 1.4;
+            let lift = 0.55 + (time_secs * 2.0 + mote as f32 * 0.8).sin() * 0.25;
+            let point = (
+                base.0 + angle.cos() * 0.48,
+                base.1 + angle.sin() * 0.48,
+                base.2 + lift,
+            );
+            orb(
+                p,
+                point,
+                0.05,
+                if mote % 3 == 0 { core } else { outer },
+                0.8,
+            );
+        }
+        let (outer, _) = element_colors(ward[0]);
+        orb_ring(p, base, 0.5, outer, 0.3);
+    }
+    if !imbue.is_empty() {
+        let (fx, fy) = facing;
+        let length = fx.hypot(fy).max(0.01);
+        let (fx, fy) = (fx / length, fy / length);
+        let hand = (
+            base.0 + fx * 0.22 - fy * 0.22,
+            base.1 + fy * 0.22 + fx * 0.22,
+            base.2 + 0.85,
+        );
+        for (index, element) in imbue.iter().enumerate() {
+            let (outer, core) = element_colors(*element);
+            let angle = time_secs * 6.0 + index as f32 * TAU / imbue.len() as f32;
+            let point = (
+                hand.0 + angle.cos() * 0.1,
+                hand.1 + angle.sin() * 0.1,
+                hand.2 + (angle * 0.5).sin() * 0.08,
+            );
+            orb(p, point, 0.075, outer, 0.6);
+            orb(p, point, 0.04, core, 1.0);
+        }
     }
 }
 
 fn draw_flight(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs: f32) {
-    let start = chest(bolt.from, 1.15);
+    let start = chest(bolt.from, if bolt.arc { 0.5 } else { 1.15 });
     let end = chest(to, 0.6);
     let count = bolt.elements.len().max(1) as f32;
     if age < FLIGHT {
@@ -141,6 +262,7 @@ fn draw_flight(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs
                 Element::Flame => burst * 0.5,
                 Element::Tide => (burst * PI).sin() * 0.35 - burst * 0.3,
                 Element::Spark => ((shard as f32 * 7.3 + time_secs * 30.0).sin()) * 0.15,
+                Element::Frost => -burst * 0.25,
             };
             let center = (
                 end.0 + angle.cos() * reach,
@@ -245,6 +367,84 @@ pub(crate) fn draw_statuses(
                     );
                 }
             }
+            Status::Chilled => {
+                orb_ring(p, base, 0.32, 0xcfeeff, 0.45);
+                for flake in 0..9 {
+                    let angle = flake as f32 * TAU / 9.0 + time_secs * 0.6;
+                    let bob = (time_secs * 1.7 + flake as f32).sin() * 0.05;
+                    let reach = 0.26 + (flake % 2) as f32 * 0.08;
+                    let x = base.0 + angle.cos() * reach;
+                    let y = base.1 + angle.sin() * reach;
+                    let z = base.2 + height * (0.25 + 0.2 * (flake % 4) as f32) + bob;
+                    draw_box(
+                        p,
+                        (x - 0.042, y - 0.042, z - 0.042),
+                        (x + 0.042, y + 0.042, z + 0.042),
+                        Paint::of(Material::Glow(0xeaf8ff)),
+                    );
+                }
+            }
+            Status::Frozen => {
+                let half = (0.34, 0.3, height * 0.6 + 0.08);
+                let glint = 0.45 + (time_secs * 2.0).sin().abs() * 0.1;
+                draw_box(
+                    p,
+                    (base.0 - half.0, base.1 - half.1, base.2),
+                    (base.0 + half.0, base.1 + half.1, base.2 + half.2 * 2.0),
+                    Paint::glaze(Material::Glow(0xa8dcff), glint),
+                );
+                draw_box(
+                    p,
+                    (
+                        base.0 - half.0 * 0.6,
+                        base.1 - half.1 * 0.6,
+                        base.2 + half.2 * 2.0,
+                    ),
+                    (
+                        base.0 + half.0 * 0.4,
+                        base.1 + half.1 * 0.5,
+                        base.2 + half.2 * 2.0 + 0.06,
+                    ),
+                    Paint::glaze(Material::Glow(0xf2fcff), 0.7),
+                );
+            }
+            Status::Charged => {
+                let beat = (time_secs * 9.0).floor();
+                for crack in 0..7 {
+                    let flash = (beat * 1.7 + crack as f32 * 3.1).sin();
+                    if flash < -0.2 {
+                        continue;
+                    }
+                    let angle = crack as f32 * 0.9 + beat * 0.7;
+                    let x = base.0 + angle.cos() * 0.26;
+                    let y = base.1 + angle.sin() * 0.26;
+                    let z = base.2 + height * (0.2 + 0.13 * crack as f32);
+                    let mut at = (x, y, z);
+                    for (step, rise) in [(0.0f32, 0.09f32), (1.0, -0.06), (2.0, 0.08)] {
+                        let side = angle + 1.57 + step * 0.4;
+                        let next = (
+                            at.0 + side.cos() * 0.07,
+                            at.1 + side.sin() * 0.07,
+                            at.2 + rise,
+                        );
+                        draw_box(
+                            p,
+                            (
+                                at.0.min(next.0) - 0.016,
+                                at.1.min(next.1) - 0.016,
+                                at.2.min(next.2),
+                            ),
+                            (
+                                at.0.max(next.0) + 0.016,
+                                at.1.max(next.1) + 0.016,
+                                at.2.max(next.2) + 0.02,
+                            ),
+                            Paint::of(Material::Glow(0xfff38a)),
+                        );
+                        at = next;
+                    }
+                }
+            }
         }
     }
 }
@@ -272,4 +472,29 @@ pub(crate) fn body_height(kind: &str) -> f32 {
         "dire wolf" | "bear" => 0.85,
         _ => 1.5,
     }
+}
+
+/// A puddle a tide bolt left: a wet sheen on the tile.
+pub(crate) fn draw_puddle(p: &mut Painter, x: i32, y: i32, time_secs: f32) {
+    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+    let z = ground::foot_z(x as f32, y as f32);
+    let mut corners = [(0.0, 0.0, 0.0); 12];
+    for (i, corner) in corners.iter_mut().enumerate() {
+        let angle = i as f32 / 12.0 * TAU;
+        let wobble = 0.36 + ((angle * 3.0 + x as f32).sin() * 0.06);
+        *corner = (
+            cx + angle.cos() * wobble,
+            cy + angle.sin() * wobble,
+            z + 0.025,
+        );
+    }
+    p.face(&corners, Paint::glaze(Material::Glow(0x3f86c8), 0.55));
+    let shine = (time_secs * 0.7 + x as f32 * 0.3).fract();
+    orb_ring(
+        p,
+        (cx, cy, z + 0.01),
+        0.1 + shine * 0.22,
+        0xbfe6ff,
+        0.35 * (1.0 - shine),
+    );
 }

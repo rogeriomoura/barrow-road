@@ -1,14 +1,15 @@
+use barrow_proto::casting::Status;
 use barrow_proto::proto::{QuestStage, SelfView};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::inventory::ItemHover;
 use crate::hud::journal::quest_title;
 use crate::hud::tracker::{main_objective, tracker_lines_that_fit, TrackerLine};
-use crate::hud::widgets::{paint_chrome, paint_meter, paint_panel};
+use crate::hud::widgets::{inset, paint_chrome, paint_meter, paint_panel};
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{HitBox, Layout, HUD_INSET};
-use crate::text::{draw_text, draw_text_bold, text_width_bold, wrap, LINE};
+use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width_bold, wrap, LINE};
 use crate::theme::{DIM, GOLD, INK, PARCHMENT, QUEST_TODO};
 use crate::view::View;
 
@@ -116,6 +117,46 @@ pub(crate) fn tracker(layout: &Layout, you: &SelfView) -> Option<Tracker> {
     Some(Tracker { frame, lines })
 }
 
+const CHIP: i32 = 24;
+
+pub(crate) fn status_icon(status: Status) -> HudIcon {
+    match status {
+        Status::Soaked => HudIcon::Tide,
+        Status::Burning => HudIcon::Flame,
+        Status::Chilled | Status::Frozen => HudIcon::Frost,
+        Status::Charged => HudIcon::Spark,
+    }
+}
+
+fn self_hint(status: Status) -> &'static str {
+    match status {
+        Status::Soaked => "a fizzle stings you double. A campfire dries you off.",
+        Status::Burning => "you take a point each tick. Water puts it out.",
+        Status::Chilled | Status::Frozen => "a campfire thaws you.",
+        Status::Charged => "you crackle.",
+    }
+}
+
+/// Your own statuses, one chip each to the right of the plate.
+pub(crate) fn status_chips(layout: &Layout, you: &SelfView) -> Vec<(HitBox, Status)> {
+    let plate = status_plate(layout, you).frame;
+    you.statuses
+        .iter()
+        .enumerate()
+        .map(|(index, status)| {
+            (
+                HitBox {
+                    x: plate.x + plate.w + 4 + index as i32 * (CHIP + 3),
+                    y: plate.y + (plate.h - CHIP) / 2,
+                    w: CHIP,
+                    h: CHIP,
+                },
+                *status,
+            )
+        })
+        .collect()
+}
+
 pub(crate) fn status_covers(
     layout: &Layout,
     you: &SelfView,
@@ -123,6 +164,9 @@ pub(crate) fn status_covers(
 ) -> bool {
     status_plate(layout, you).frame.contains(position)
         || tracker(layout, you).is_some_and(|tracker| tracker.frame.contains(position))
+        || status_chips(layout, you)
+            .iter()
+            .any(|(chip, _)| chip.contains(position))
 }
 
 pub(crate) fn hp_color(hp: i32, max_hp: i32) -> u32 {
@@ -178,6 +222,11 @@ pub(crate) fn paint_vitals(
         &hp,
         0xffffff,
     );
+    for (chip, status) in status_chips(layout, you) {
+        hide_text_under(chip);
+        paint_chrome(buffer, width, height, chip);
+        paint_icon(Picture::Hud(status_icon(status)), inset(chip, 3));
+    }
     let mut bottom = plate.frame.y + plate.frame.h;
     if let Some(tracker) = tracker(layout, you) {
         let frame = tracker.frame;
@@ -215,6 +264,18 @@ pub(crate) fn status_hover(
         return ItemHover::Label {
             parts: vec![(format!("Hitpoints {} / {}", you.hp.max(0), you.max_hp), INK)],
             cell: plate.hp,
+        };
+    }
+    if let Some((chip, status)) = status_chips(layout, you)
+        .into_iter()
+        .find(|(chip, _)| chip.contains(position))
+    {
+        return ItemHover::Label {
+            parts: vec![
+                (format!("You are {}: ", status.name()), PARCHMENT),
+                (self_hint(status).into(), INK),
+            ],
+            cell: chip,
         };
     }
     if status_covers(layout, you, position) {

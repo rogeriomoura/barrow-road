@@ -15,8 +15,10 @@ mod npcs;
 mod quests;
 mod saves;
 mod settings;
+mod shapes;
 mod shop;
 mod skills;
+mod statuses;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +30,7 @@ use std::path::PathBuf;
 
 use tokio::sync::mpsc::{self, error::TrySendError};
 
-use crate::casting::Element;
+use crate::casting::{Element, Shape};
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
@@ -46,19 +48,21 @@ use crate::world::gathering::{resource_nodes, ResourceNode};
 use crate::world::items::{
     add_stack, empty_slots, slot_states, GroundItem, Stack, SLOTS, STARTING_COINS,
 };
-use crate::world::npcs::wild_spawns;
 use crate::world::npcs::{
     captain_shown, npc, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
     ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT,
     ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH,
     ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
 };
+use crate::world::npcs::{wild_spawns, Effect};
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
 use crate::world::saves::{
     hash_password, password_allowed, password_matches, read_save, skills_from_save,
     slots_from_save, valid_name,
 };
+use crate::world::shapes::Charm;
 use crate::world::skills::{player_level, skill_states, starting_xp};
+use crate::world::statuses::{shown, Puddle};
 
 const MAX_PLAYERS: usize = 64;
 const SNAP_BUFFER: usize = 32;
@@ -108,6 +112,11 @@ pub(crate) struct Player {
     pub(crate) attack_cooldown: u32,
     pub(crate) labor: u32,
     pub(crate) stones: Vec<Element>,
+    pub(crate) statuses: Vec<Effect>,
+    pub(crate) ward: Option<Charm>,
+    pub(crate) imbue: Option<Charm>,
+    pub(crate) pending: Option<(Shape, Vec<Element>)>,
+    pub(crate) mixes: Vec<Vec<Element>>,
     pub(crate) inbox: Vec<Message>,
     pub(crate) held_messages: Vec<Message>,
     pub(crate) outbound: mpsc::Sender<Snapshot>,
@@ -128,6 +137,7 @@ pub struct World {
     pub(crate) next_item_id: u64,
     pub(crate) resources: Vec<ResourceNode>,
     pub(crate) fires: Vec<Campfire>,
+    pub(crate) puddles: Vec<Puddle>,
     pub(crate) dev: bool,
 }
 
@@ -179,6 +189,7 @@ impl World {
             next_item_id: 1,
             resources: resource_nodes(),
             fires: Vec::new(),
+            puddles: Vec::new(),
             dev: std::env::var_os("BARROW_DEV").is_some(),
         }
     }
@@ -229,6 +240,8 @@ impl World {
             Command::Stone { player, element } => self.queue(player, element),
             Command::Unqueue { player } => self.unqueue(player),
             Command::Cast { player, npc } => self.cast(player, npc),
+            Command::Loose { player, shape } => self.loose(player, shape),
+            Command::Recall { player, mix } => self.recall(player, mix),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -269,6 +282,7 @@ impl World {
         let mut worn = Worn::default();
         let mut appearance = Appearance::default();
         let mut shaped = false;
+        let mut mixes = Vec::new();
         let mut password_hash = String::new();
         let mut loaded = false;
         let mut fresh_password = false;
@@ -299,6 +313,7 @@ impl World {
             worn = save.worn;
             appearance = save.appearance;
             shaped = save.shaped;
+            mixes = save.mixes.clone();
             let max_hp = level_for_xp(xp[3]) as i32;
             if save.hp <= 0 {
                 x = SPAWN_TILE.0;
@@ -348,6 +363,11 @@ impl World {
                 attack_cooldown: 0,
                 labor: 0,
                 stones: Vec::new(),
+                statuses: Vec::new(),
+                ward: None,
+                imbue: None,
+                pending: None,
+                mixes,
                 inbox: Vec::new(),
                 held_messages: Vec::new(),
                 outbound,
@@ -406,6 +426,7 @@ impl World {
         self.note_waystones();
         self.npcs_act();
         self.weather_statuses();
+        self.wear_charms();
         self.respawn();
         self.age_ground();
         self.age_fires();
@@ -447,7 +468,10 @@ impl World {
                 shaped: player.shaped,
                 death: player.death.clone(),
                 stones: player.stones.clone(),
-                statuses: Vec::new(),
+                statuses: shown(&player.statuses),
+                ward: charm_of(&player.ward),
+                imbue: charm_of(&player.imbue),
+                mixes: player.mixes.clone(),
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -469,7 +493,9 @@ impl World {
                 armor: other.armor,
                 worn: other.worn,
                 appearance: other.appearance,
-                statuses: Vec::new(),
+                statuses: shown(&other.statuses),
+                ward: charm_of(&other.ward),
+                imbue: charm_of(&other.imbue),
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
@@ -494,7 +520,9 @@ impl World {
                 armor: None,
                 worn: Worn::default(),
                 appearance: Appearance::default(),
-                statuses: npc.statuses.iter().map(|effect| effect.status).collect(),
+                statuses: shown(&npc.statuses),
+                ward: Vec::new(),
+                imbue: Vec::new(),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);
@@ -549,6 +577,7 @@ impl World {
             .filter(|cast| self.cast_visible(id, x, y, cast))
             .cloned()
             .collect();
+        let marks = self.marks_in_view(x, y);
         Some(Snapshot {
             tick: self.tick,
             you,
@@ -561,6 +590,7 @@ impl World {
             resources,
             fires,
             casts,
+            marks,
         })
     }
 
@@ -576,12 +606,17 @@ impl World {
         if self.settle_down(id) {
             return;
         }
-        let Some((pos, intent, cooldown)) = self.players.get_mut(&id).map(|player| {
+        if let Some(player) = self.players.get_mut(&id) {
             if player.attack_cooldown > 0 {
                 player.attack_cooldown -= 1;
             }
-            ((player.x, player.y), player.intent, player.attack_cooldown)
-        }) else {
+        }
+        self.resolve_shape(id);
+        let Some((pos, intent, cooldown)) = self
+            .players
+            .get(&id)
+            .map(|player| ((player.x, player.y), player.intent, player.attack_cooldown))
+        else {
             return;
         };
 
@@ -630,6 +665,10 @@ impl World {
         player.path.clear();
         player.labor = 0;
         player.stones.clear();
+        player.statuses.clear();
+        player.ward = None;
+        player.imbue = None;
+        player.pending = None;
         self.log(id, Channel::Combat, "You wake up in town.");
         self.publish_player(id);
     }
@@ -695,6 +734,13 @@ impl World {
             self.world_rng % n
         }
     }
+}
+
+fn charm_of(charm: &Option<Charm>) -> Vec<Element> {
+    charm
+        .as_ref()
+        .map(|charm| charm.elements.clone())
+        .unwrap_or_default()
 }
 
 pub(crate) fn step_rng(state: u32) -> u32 {

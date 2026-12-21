@@ -7,6 +7,7 @@ use crate::hud::buttons::hud_buttons;
 use crate::hud::equipment::{equipment_chrome, equipment_hover, gear_parts, slot_gear};
 use crate::hud::journal::journal_hover;
 use crate::hud::menus::{article, examine_item, MenuAct, MenuRow};
+use crate::hud::mixbook::{mixbook_action, mixbook_hover};
 use crate::hud::settings::{settings_action, settings_hover};
 use crate::hud::sheets::{bag_chrome, skill_name, worn_line_box, worn_text, Sheet};
 use crate::hud::shop::{sell_price, shop_window, shopping};
@@ -41,6 +42,7 @@ pub(crate) enum UiAction {
     Drop(u8),
     Setting(SettingKey, bool),
     Unequip(GearSlot),
+    Recall(u8),
     Close,
     Block,
 }
@@ -327,6 +329,9 @@ pub(crate) fn ui_action(
     if sheet == Some(Sheet::Settings) {
         return settings_action(layout, you, position);
     }
+    if sheet == Some(Sheet::Mixes) {
+        return mixbook_action(layout, you, position);
+    }
     if sheet != Some(Sheet::Inventory) {
         return None;
     }
@@ -422,6 +427,7 @@ pub(crate) fn item_hover(
         Some(Sheet::Skills) => return skills_hover(layout, you, position),
         Some(Sheet::Quests) => return journal_hover(layout, you, position),
         Some(Sheet::Settings) => return settings_hover(layout, you, position),
+        Some(Sheet::Mixes) => return mixbook_hover(layout, you, position),
         Some(Sheet::Inventory) => {}
         None => return ItemHover::Nothing,
     }

@@ -1,13 +1,22 @@
 use crate::casting::{
-    bolt_bonus, count, mix_name, queue_stone, Element, Queued, Status, BURN_TICKS, CAST_REACH,
-    CAST_SPEED, SOAK_TICKS,
+    bolt_bonus, canonical, count, mix_name, queue_stone, requeue, Element, Queued, Shape, Status,
+    ARC_REACH, BURN_TICKS, CAST_REACH, CAST_SPEED, CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS,
+    MELT_TICKS, MIX_COUNT, SOAK_TICKS,
 };
 use crate::map;
 use crate::proto::{CastView, Channel, Hitsplat, QuestId, SideStage};
 
-use crate::world::npcs::Effect;
+use crate::world::npcs::{captain_shown, NpcKind};
 use crate::world::skills::CASTING;
 use crate::world::{Intent, World};
+
+/// A mix laid on one foe, ready to be dealt.
+pub(crate) struct Mixed {
+    pub(crate) damage: i32,
+    pub(crate) line: String,
+    pub(crate) conducted: bool,
+    pub(crate) arcs: Vec<(u64, NpcKind)>,
+}
 
 impl World {
     pub(crate) fn knows_stones(&self, id: u64) -> bool {
@@ -48,6 +57,43 @@ impl World {
         }
     }
 
+    /// Loads a remembered mix into the queue in one go, in place of what
+    /// was held.
+    pub fn recall(&mut self, id: u64, mix: Vec<Element>) {
+        let mix = canonical(&mix);
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        if !player.mixes.contains(&mix) {
+            self.log(id, Channel::System, "You have not cast that mix yet.");
+            return;
+        }
+        if let (Some(queue), Some(player)) = (requeue(&mix), self.players.get_mut(&id)) {
+            player.stones = queue;
+        }
+    }
+
+    /// A mix loosed for the first time goes into the player's mix book.
+    pub(crate) fn remember_mix(&mut self, id: u64, stones: &[Element]) {
+        let mix = canonical(stones);
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if mix.is_empty() || player.mixes.contains(&mix) {
+            return;
+        }
+        player.mixes.push(mix);
+        let known = player.mixes.len();
+        self.log(
+            id,
+            Channel::System,
+            format!(
+                "New mix: {}. It is in your mix book ({known} of {MIX_COUNT}).",
+                mix_name(stones)
+            ),
+        );
+    }
+
     pub fn unqueue(&mut self, id: u64) {
         if let Some(player) = self.players.get_mut(&id) {
             player.stones.clear();
@@ -59,7 +105,8 @@ impl World {
     fn fizzle(&mut self, id: u64, held: Vec<Element>, added: Element) {
         let mut elements = held;
         elements.push(added);
-        let sting = elements.len() as i32;
+        let wet = self.player_has(id, Status::Soaked);
+        let sting = elements.len() as i32 * if wet { 2 } else { 1 };
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
@@ -75,12 +122,15 @@ impl World {
             target: None,
             elements,
             landed: false,
+            from_npc: None,
+            shape: Shape::Bolt,
         });
-        self.log(
-            id,
-            Channel::Combat,
-            "The spark runs up the water and bites your hands.",
-        );
+        let line = if wet {
+            "The spark runs up the water and through your wet sleeves."
+        } else {
+            "The spark runs up the water and bites your hands."
+        };
+        self.log(id, Channel::Combat, line);
     }
 
     pub fn cast(&mut self, id: u64, npc_id: u64) {
@@ -126,38 +176,97 @@ impl World {
     }
 
     fn loose_bolt(&mut self, id: u64, npc_id: u64) {
-        let Some(kind) = self.npc_brief(npc_id).map(|(kind, _, _)| kind) else {
+        let Some((kind, _, _)) = self.npc_brief(npc_id) else {
             return;
         };
-        let Some(player) = self.players.get_mut(&id) else {
+        let Some(stones) = self.take_stones(id) else {
             return;
         };
-        let stones = std::mem::take(&mut player.stones);
-        player.attack_cooldown = CAST_SPEED;
-        player.intent = Intent::None;
+        if let Some(player) = self.players.get_mut(&id) {
+            player.intent = Intent::None;
+        }
+        self.remember_mix(id, &stones);
         let name = mix_name(&stones);
         let noun = kind.noun();
-        let level = self.skill_level(id, CASTING);
-        let aim = level + stones.len() as i32;
-        if !self.lands(aim, kind.defence()) {
-            self.casts.push(CastView {
-                caster: id,
-                target: Some(npc_id),
-                elements: stones,
-                landed: false,
-            });
+        let landed = self.lands(self.cast_aim(id, &stones), kind.defence());
+        self.casts.push(CastView {
+            caster: id,
+            target: Some(npc_id),
+            elements: stones.clone(),
+            landed,
+            from_npc: None,
+            shape: Shape::Bolt,
+        });
+        if !landed {
             self.miss_npc(id, npc_id, format!("Your {name} goes wide of the {noun}."));
             return;
         }
-        let max_hit = 2 + (level - 1) / 3 + bolt_bonus(&stones);
-        let mut damage = 1 + self.roll(max_hit as u32) as i32;
-        let flame = count(&stones, Element::Flame);
-        let tide = count(&stones, Element::Tide);
-        let spark = count(&stones, Element::Spark);
+        let damage = self.cast_roll(id, &stones, 1, 1);
+        let mixed = self.mix_into(
+            id,
+            npc_id,
+            &stones,
+            damage,
+            format!("Your {name} hits the {noun} for {{}}."),
+            true,
+        );
+        let points = mixed.damage as u32 * 8 + 5 * stones.len() as u32;
+        self.land_mix(id, npc_id, mixed, &[(CASTING, points)]);
+    }
+
+    /// Empties the queue into a cast and starts the cooldown.
+    pub(crate) fn take_stones(&mut self, id: u64) -> Option<Vec<Element>> {
+        let player = self.players.get_mut(&id)?;
+        if player.stones.is_empty() {
+            return None;
+        }
+        player.attack_cooldown = CAST_SPEED;
+        Some(std::mem::take(&mut player.stones))
+    }
+
+    pub(crate) fn cast_aim(&self, id: u64, stones: &[Element]) -> i32 {
+        self.skill_level(id, CASTING) + stones.len() as i32
+    }
+
+    /// A cast's damage roll, scaled by `num / den` for shapes that spread it.
+    pub(crate) fn cast_roll(&mut self, id: u64, stones: &[Element], num: i32, den: i32) -> i32 {
+        let level = self.skill_level(id, CASTING);
+        let max_hit = ((2 + (level - 1) / 3 + bolt_bonus(stones)) * num / den).max(1);
+        1 + self.roll(max_hit as u32) as i32
+    }
+
+    /// Lays a mix on one foe: reads the statuses it already has, sets new
+    /// ones, and scales `damage` for a soak. `lead` names the hit, with `{}`
+    /// where the damage goes. Arcs are only gathered when `may_arc`.
+    pub(crate) fn mix_into(
+        &mut self,
+        id: u64,
+        npc_id: u64,
+        stones: &[Element],
+        damage: i32,
+        lead: String,
+        may_arc: bool,
+    ) -> Mixed {
+        let Some((kind, _, tile)) = self.npc_brief(npc_id) else {
+            return Mixed {
+                damage,
+                line: lead,
+                conducted: false,
+                arcs: Vec::new(),
+            };
+        };
+        let noun = kind.noun();
+        let mut damage = damage;
+        let flame = count(stones, Element::Flame);
+        let tide = count(stones, Element::Tide);
+        let spark = count(stones, Element::Spark);
+        let frost = count(stones, Element::Frost);
         let soaked = self.npc_has(npc_id, Status::Soaked);
-        let mut line = format!("Your {name} hits the {noun} for {{}}.");
-        let mut ignite = flame > 0;
+        let charged = self.npc_has(npc_id, Status::Charged);
+        let iced = self.npc_has(npc_id, Status::Chilled) || self.npc_has(npc_id, Status::Frozen);
+        let mut line = lead;
         let mut conducted = false;
+        let mut steamed = false;
         if soaked && spark > 0 {
             damage *= 2;
             conducted = true;
@@ -165,91 +274,120 @@ impl World {
             line = format!("The spark runs through the soaked {noun} for {{}}.");
         } else if soaked && flame > 0 {
             damage = (damage + 1) / 2;
-            ignite = false;
+            steamed = true;
             self.clear_status(npc_id, Status::Soaked);
             line = format!("Steam hisses off the soaked {noun}. {{}} damage.");
         }
-        if tide > 0 {
-            if self.npc_has(npc_id, Status::Burning) {
-                self.clear_status(npc_id, Status::Burning);
-                line.push_str(" The burn goes out.");
+        if flame > 0 {
+            if iced {
+                self.clear_status(npc_id, Status::Chilled);
+                self.clear_status(npc_id, Status::Frozen);
+                self.set_status(npc_id, Status::Soaked, MELT_TICKS, Some(id));
+                line.push_str(" The ice melts.");
+            } else if !steamed {
+                let fed = if self.beside_fire(tile.0, tile.1) {
+                    2
+                } else {
+                    1
+                };
+                self.set_status(npc_id, Status::Burning, BURN_TICKS * flame * fed, Some(id));
+                if fed > 1 {
+                    line.push_str(" The fire beside it feeds the burn.");
+                }
             }
+        }
+        if (tide > 0 || frost > 0) && self.clear_status(npc_id, Status::Burning) {
+            line.push_str(" The burn goes out.");
+        }
+        if tide > 0 {
             self.set_status(npc_id, Status::Soaked, SOAK_TICKS * tide, Some(id));
+            self.leave_puddle(tile.0, tile.1);
         }
-        if ignite {
-            self.set_status(npc_id, Status::Burning, BURN_TICKS * flame, Some(id));
+        if frost > 0 {
+            if self.clear_status(npc_id, Status::Soaked) {
+                self.clear_status(npc_id, Status::Chilled);
+                self.set_status(npc_id, Status::Frozen, FREEZE_TICKS + frost - 1, Some(id));
+                line.push_str(" It freezes solid.");
+            } else {
+                self.set_status(npc_id, Status::Chilled, CHILL_TICKS * frost, Some(id));
+            }
         }
-        self.casts.push(CastView {
-            caster: id,
-            target: Some(npc_id),
-            elements: stones.clone(),
-            landed: true,
-        });
-        if conducted {
+        let arcs = if spark > 0 && charged {
+            self.clear_status(npc_id, Status::Charged);
+            if may_arc {
+                self.arc_targets(id, npc_id, tile)
+            } else {
+                Vec::new()
+            }
+        } else {
+            if spark > 0 && !conducted && !self.npc_has(npc_id, Status::Soaked) {
+                self.set_status(npc_id, Status::Charged, CHARGE_TICKS, Some(id));
+            }
+            Vec::new()
+        };
+        Mixed {
+            damage,
+            line,
+            conducted,
+            arcs,
+        }
+    }
+
+    /// Deals a mixed hit: the wound and its xp, Oss's lesson, and any arcs.
+    pub(crate) fn land_mix(&mut self, id: u64, npc_id: u64, mixed: Mixed, xp: &[(usize, u32)]) {
+        if mixed.conducted {
             self.note_conducted(id);
         }
-        let points = damage as u32 * 8 + 5 * stones.len() as u32;
+        let damage = mixed.damage;
         self.wound_npc(
             id,
             npc_id,
             damage,
-            &[(CASTING, points)],
-            Some(line.replace("{}", &damage.to_string())),
+            xp,
+            Some(mixed.line.replace("{}", &damage.to_string())),
         );
+        let jolt = (damage / 2).max(1);
+        for (arc, arc_kind) in mixed.arcs {
+            self.casts.push(CastView {
+                caster: id,
+                target: Some(arc),
+                elements: vec![Element::Spark],
+                landed: true,
+                from_npc: Some(npc_id),
+                shape: Shape::Bolt,
+            });
+            self.set_status(arc, Status::Charged, CHARGE_TICKS, Some(id));
+            self.wound_npc(
+                id,
+                arc,
+                jolt,
+                &[(CASTING, jolt as u32 * 8)],
+                Some(format!(
+                    "The charge arcs to the {} for {jolt}.",
+                    arc_kind.noun()
+                )),
+            );
+        }
     }
 
-    pub(crate) fn npc_has(&self, npc_id: u64, status: Status) -> bool {
-        self.npcs
+    /// Foes near a charged one that a spark jumps to: alive, hostile, and
+    /// ones this player may fight.
+    fn arc_targets(&self, id: u64, from: u64, tile: (i32, i32)) -> Vec<(u64, NpcKind)> {
+        let quest = self.players.get(&id).map(|player| player.quest);
+        let mut found: Vec<(u64, NpcKind)> = self
+            .npcs
             .iter()
-            .find(|npc| npc.id == npc_id)
-            .is_some_and(|npc| npc.statuses.iter().any(|effect| effect.status == status))
-    }
-
-    fn clear_status(&mut self, npc_id: u64, status: Status) {
-        if let Some(npc) = self.npcs.iter_mut().find(|npc| npc.id == npc_id) {
-            npc.statuses.retain(|effect| effect.status != status);
-        }
-    }
-
-    fn set_status(&mut self, npc_id: u64, status: Status, ticks: u32, by: Option<u64>) {
-        let Some(npc) = self.npcs.iter_mut().find(|npc| npc.id == npc_id) else {
-            return;
-        };
-        match npc
-            .statuses
-            .iter_mut()
-            .find(|effect| effect.status == status)
-        {
-            Some(effect) => {
-                effect.ticks = effect.ticks.max(ticks);
-                effect.by = by;
-            }
-            None => npc.statuses.push(Effect { status, ticks, by }),
-        }
-    }
-
-    /// Runs out statuses once a tick. A burn takes a point each tick, in
-    /// the name of whoever lit it; it goes out if they have left.
-    pub(crate) fn weather_statuses(&mut self) {
-        let mut burns = Vec::new();
-        for npc in self.npcs.iter_mut().filter(|npc| npc.alive) {
-            for effect in &mut npc.statuses {
-                if effect.status == Status::Burning {
-                    if let Some(by) = effect.by {
-                        burns.push((npc.id, by));
-                    }
-                }
-                effect.ticks = effect.ticks.saturating_sub(1);
-            }
-            npc.statuses.retain(|effect| effect.ticks > 0);
-        }
-        for (npc_id, by) in burns {
-            if self.players.contains_key(&by) {
-                self.wound_npc(by, npc_id, 1, &[(CASTING, 4)], None);
-            } else {
-                self.clear_status(npc_id, Status::Burning);
-            }
-        }
+            .filter(|npc| {
+                npc.id != from
+                    && npc.alive
+                    && npc.kind.hostile()
+                    && quest.is_some_and(|quest| captain_shown(quest, npc.kind))
+                    && map::chebyshev(tile, (npc.x, npc.y)) <= ARC_REACH
+            })
+            .map(|npc| (npc.id, npc.kind))
+            .collect();
+        found.sort_by_key(|(id, _)| *id);
+        found
     }
 
     pub(crate) fn cast_visible(&self, viewer: u64, x: i32, y: i32, cast: &CastView) -> bool {

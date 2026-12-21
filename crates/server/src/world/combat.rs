@@ -130,6 +130,17 @@ impl World {
         }
         let max_hit = (3 + (power - 1) / 2).max(1) + strike.strength;
         let damage = 1 + self.roll(max_hit as u32) as i32;
+        if let Some(stones) = self.take_imbue(id) {
+            let style = strike.style;
+            self.imbued_hit(id, npc_id, stones, damage, &|dealt| {
+                let points = dealt as u32 * 8;
+                match style {
+                    Style::Melee => vec![(0, points), (1, points)],
+                    Style::Ranged => vec![(RANGED, points)],
+                }
+            });
+            return;
+        }
         let points = damage as u32 * 8;
         let xp: &[(usize, u32)] = match strike.style {
             Style::Melee => &[(0, points), (1, points)],
@@ -296,8 +307,9 @@ impl World {
         if self
             .players
             .get(&player_id)
-            .is_some_and(|player| player.down_for > 0)
+            .is_none_or(|player| player.hp <= 0 || player.down_for > 0)
         {
+            self.npcs[index].target = None;
             return;
         }
         let kind = self.npcs[index].kind;
@@ -314,7 +326,8 @@ impl World {
         } else {
             stats.melee_defence
         };
-        let defence = self.skill_level(player_id, 2) + armour;
+        let defence = self.skill_level(player_id, 2) + armour + self.ward_defence(player_id);
+        let npc_id = self.npcs[index].id;
         if !self.lands(kind.accuracy(), defence) {
             self.hits.push(Hitsplat {
                 npc: None,
@@ -327,7 +340,8 @@ impl World {
                 format!("The {} misses you.", kind.noun()),
             );
             self.npcs[index].attack_cooldown = ATTACK_SPEED;
-            self.retaliate(player_id, self.npcs[index].id);
+            self.retaliate(player_id, npc_id);
+            self.ward_strikes_back(player_id, npc_id);
             return;
         }
         let dead = {
@@ -349,12 +363,13 @@ impl World {
         );
         self.grant_xp(player_id, 2, damage as u32 * 8, None);
         self.grant_xp(player_id, 3, damage as u32 * 3, None);
+        self.npcs[index].attack_cooldown = ATTACK_SPEED;
         if dead {
             self.die(player_id, kind.noun());
         } else {
-            self.retaliate(player_id, self.npcs[index].id);
+            self.retaliate(player_id, npc_id);
+            self.ward_strikes_back(player_id, npc_id);
         }
-        self.npcs[index].attack_cooldown = ATTACK_SPEED;
     }
 
     /// Like OSRS: an idle or working player strikes back; one walking,
@@ -368,7 +383,11 @@ impl World {
         if !player.settings.auto_retaliate || !idle || player.dialogue.is_some() {
             return;
         }
-        player.intent = Intent::Attack(npc_id);
+        player.intent = if player.stones.is_empty() {
+            Intent::Attack(npc_id)
+        } else {
+            Intent::Cast(npc_id)
+        };
         player.path.clear();
         player.labor = 0;
     }
@@ -389,6 +408,10 @@ impl World {
         player.dialogue = None;
         player.labor = 0;
         player.stones.clear();
+        player.statuses.clear();
+        player.ward = None;
+        player.imbue = None;
+        player.pending = None;
         self.log(id, Channel::Combat, "You fall.");
     }
 

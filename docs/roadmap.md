@@ -35,7 +35,8 @@ These facts shape every item below.
 - **Client.** `crates/client` is a software rasterizer on `softbuffer` and `winit`,
   with no GPU. Long raster work runs on a pool of workers. Static scenery is cached
   as pixels while the camera holds still, and as a world-space mesh while it moves.
-- **Skills.** There are 12 (`SKILL_COUNT`). Ranged is index 10 and Crafting is 11.
+- **Skills.** There are 13 (`SKILL_COUNT`). Ranged is index 10, Crafting is 11, and
+  Casting is 12.
   Adding one means updating `SKILL_NAMES`, `Skill`, `skills()`, `starting_xp`, the
   save padding, and the client skill sheet. **There is no Firemaking skill.**
   Lighting a fire grants Woodworking xp.
@@ -53,7 +54,7 @@ These facts shape every item below.
 | 7 | Accessibility basics | near | S | everyone |
 | 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
 | 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
-| 9a | Elemental casting: a queued mix, a shape, and statuses the next tick can see | mid | M | a magician's loop that sits on the 600 ms tick |
+| 9a | Elemental casting: a queued mix, a shape, and statuses the next tick can see (done: all four steps) | mid | M | a magician's loop that sits on the 600 ms tick |
 | 10 | Crafting leftovers (tanning rack, a use for bones) and the Firemaking question. Hide armour, including on the figure, has shipped | mid | S–M | uses for `Hide`, `Bone`, logs |
 | 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
 | 12 | Road Warden contracts (slayer-like) | mid | S–M | repeatable combat goals |
@@ -247,9 +248,34 @@ a stone, tide soaks for 10 a stone and puts out burns, a spark doubles on the
 soaked, and flame on the soaked only steams. The client has a stone bar
 (`hud/stones.rs`), bolts in flight and status drips and flames (`render/casting.rs`).
 
-**Open:** friendly fire. A spray that also hits whoever is standing in it, ally or
-not, and a death line such as "Ada was killed by Bram's casting." This may stay out.
-Decide it before the spray shape is built, not before the bolt.
+**Done (statuses, step 2):** a fourth stone, frost (flame cancels it too). Five
+statuses: soaked, burning, chilled (acts every other tick), frozen (frost on the
+soaked: no moves or blows for a few ticks) and charged (a spark on a dry foe; the
+next spark arcs to every foe within 2 tiles for half). Flame on ice melts it to a
+soak. A tide bolt leaves a puddle on the tile for 12 ticks, and puddles are sent as
+`GroundMark`s. The river's edge soaks whoever stands beside it, and a campfire dries
+and thaws and makes a burn beside it last twice as long (`world/statuses.rs`).
+Players carry statuses too; a fizzle stings double when wet. Rain waits for
+weather (item 14).
+
+**Done (shapes, step 3):** `Shape` in `proto/casting.rs`; `world/shapes.rs`. A
+spray hits every foe within a step for two thirds, with no arcs, and a tide spray
+puddles the 3x3 around the caster. A ward lasts 10 ticks plus 5 a stone, adds a
+point of defence a stone, and lays its mix on each foe that swings at the caster
+(sparks in it bite for a point each). An imbue needs a blade or a bow in hand,
+lasts 50 ticks, and rides the next blow that lands, adding the stones' bolt weight.
+Shapes lock in their stones when clicked and go off on the next tick the hands are
+free. **Friendly fire is out:** there is no player-versus-player anywhere, so a
+spray never harms players; only its puddles touch them.
+
+**Done (remembered mixes, step 4):** every mix a player looses (any shape) is
+written, order-free, into a mix book saved with the player (`mixes` on the save,
+serde default). The stone bar's book button opens it as a sheet (`hud/mixbook.rs`)
+showing how many of the 21 mixes are found; clicking a row sends `recall`, which
+loads that mix into the queue if it was cast before. Mixes not yet found still work
+when queued by hand.
+
+**Decided:** friendly fire stays out (see shapes, below).
 
 ### 10. Crafting, and the Firemaking question
 **Why:** `Hide` and `Bone` pile up with nowhere to go except Hob, Willa, and Ned.

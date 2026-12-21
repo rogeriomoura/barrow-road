@@ -16,6 +16,15 @@ pub(crate) fn interact(id: u64, kind: &str) -> Cmd {
     }
 }
 
+/// What a left click on an actor sends: a cast instead of an attack while
+/// stones are held.
+pub(crate) fn click_actor(id: u64, kind: &str, holding_stones: bool) -> Cmd {
+    match interact(id, kind) {
+        Cmd::Attack { npc } if holding_stones => Cmd::Cast { npc },
+        cmd => cmd,
+    }
+}
+
 pub(crate) fn peaceful(kind: &str) -> bool {
     matches!(
         kind,

@@ -24,11 +24,16 @@ pub(crate) enum HudIcon {
     Flame,
     Tide,
     Spark,
+    Frost,
     Weather,
+    Spray,
+    Ward,
+    Imbue,
+    Book,
 }
 
 #[cfg(test)]
-pub(crate) const ALL_HUD_ICONS: [HudIcon; 20] = [
+pub(crate) const ALL_HUD_ICONS: [HudIcon; 25] = [
     HudIcon::Bag,
     HudIcon::Helm,
     HudIcon::Skills,
@@ -48,7 +53,12 @@ pub(crate) const ALL_HUD_ICONS: [HudIcon; 20] = [
     HudIcon::Flame,
     HudIcon::Tide,
     HudIcon::Spark,
+    HudIcon::Frost,
     HudIcon::Weather,
+    HudIcon::Spray,
+    HudIcon::Ward,
+    HudIcon::Imbue,
+    HudIcon::Book,
 ];
 
 pub(crate) const GHOST: u32 = 0x40382d;
@@ -191,14 +201,85 @@ pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
             layers.extend(bolt((0.5, 0.5), 1.0));
             layers
         }
+        HudIcon::Frost => {
+            let mut layers = stone(0x3a5468);
+            layers.extend(flake((0.5, 0.5), 1.0));
+            layers
+        }
+        HudIcon::Spray => {
+            let mut layers = Vec::new();
+            for ray in 0..8 {
+                let angle = ray as f32 * std::f32::consts::FRAC_PI_4;
+                let (c, s) = (angle.cos(), angle.sin());
+                layers.push((
+                    Capsule(
+                        (0.5 + c * 0.16, 0.5 + s * 0.16),
+                        (0.5 + c * 0.38, 0.5 + s * 0.38),
+                        0.035,
+                    ),
+                    0xf0b050,
+                ));
+                layers.push((Circle((0.5 + c * 0.4, 0.5 + s * 0.4), 0.05), 0xffe08a));
+            }
+            layers.push((Circle((0.5, 0.5), 0.13), 0xffd24a));
+            layers.push((Circle((0.5, 0.5), 0.06), 0xfff6d0));
+            layers
+        }
+        HudIcon::Ward => vec![
+            (Ring((0.5, 0.5), 0.34, 0.06), 0x6ec0ff),
+            (Ring((0.5, 0.5), 0.24, 0.03), 0xbfe6ff),
+            (Circle((0.5, 0.42), 0.09), 0xe8c088),
+            (Ellipse((0.5, 0.66), (0.13, 0.1), 0.0), 0x4a6ea8),
+            (Circle((0.22, 0.3), 0.05), 0xfff6d0),
+            (Circle((0.78, 0.7), 0.05), 0xfff6d0),
+        ],
+        HudIcon::Imbue => vec![
+            (Capsule((0.3, 0.74), (0.72, 0.24), 0.05), 0xc8d2dc),
+            (Capsule((0.36, 0.66), (0.68, 0.28), 0.018), 0xffffff),
+            (Capsule((0.22, 0.66), (0.38, 0.82), 0.04), 0x8a6238),
+            (Capsule((0.24, 0.84), (0.2, 0.88), 0.04), 0x6a4a2a),
+            (Circle((0.66, 0.5), 0.07), 0xff8a2a),
+            (Circle((0.5, 0.36), 0.05), 0x6ec0ff),
+            (Circle((0.8, 0.34), 0.05), 0xffe24a),
+        ],
+        HudIcon::Book => vec![
+            (Rect((0.53, 0.52), (0.3, 0.36), 0.04), 0xece0c0),
+            (Rect((0.47, 0.5), (0.3, 0.36), 0.05), 0x6a3a5a),
+            (Rect((0.2, 0.5), (0.04, 0.36), 0.02), 0x4a2440),
+            (Ring((0.5, 0.5), 0.12, 0.025), 0xd2aa52),
+            (Circle((0.44, 0.44), 0.035), 0xff8a2a),
+            (Circle((0.56, 0.44), 0.035), 0x6ec0ff),
+            (Circle((0.44, 0.56), 0.035), 0xffe24a),
+            (Circle((0.56, 0.56), 0.035), 0xdff4ff),
+        ],
         HudIcon::Weather => {
             let mut layers = vec![(Circle((0.5, 0.5), 0.42), 0x2e2a36)];
-            layers.extend(flame((0.3, 0.6), 0.55));
-            layers.extend(drop((0.7, 0.6), 0.55));
-            layers.extend(bolt((0.5, 0.3), 0.55));
+            layers.extend(flame((0.31, 0.33), 0.5));
+            layers.extend(drop((0.69, 0.33), 0.5));
+            layers.extend(bolt((0.31, 0.69), 0.5));
+            layers.extend(flake((0.69, 0.69), 0.5));
             layers
         }
     }
+}
+
+fn flake(center: (f32, f32), size: f32) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    let mut layers = Vec::new();
+    for arm in 0..3 {
+        let angle = arm as f32 * std::f32::consts::PI / 3.0 + 0.3;
+        let (dx, dy) = (angle.cos() * 0.25 * size, angle.sin() * 0.25 * size);
+        layers.push((
+            Capsule(
+                (center.0 - dx, center.1 - dy),
+                (center.0 + dx, center.1 + dy),
+                0.035 * size,
+            ),
+            0xdff4ff,
+        ));
+    }
+    layers.push((Circle(center, 0.07 * size), 0x9fd8ff));
+    layers
 }
 
 fn stone(face: u32) -> Vec<(Shape, u32)> {
