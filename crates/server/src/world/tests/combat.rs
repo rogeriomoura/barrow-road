@@ -316,3 +316,64 @@ fn a_shot_spends_one_arrow() {
     world.step();
     assert_eq!(count(&world, id, ItemKind::Arrow), 3);
 }
+
+#[test]
+fn a_player_lies_where_they_fell_and_then_wakes_in_town() {
+    let mut world = world("fall");
+    let id = world.connect("Ada", "").unwrap().id;
+    {
+        let player = world.players.get_mut(&id).unwrap();
+        player.x = 20;
+        player.y = 20;
+    }
+    world.die(id);
+    let fallen = world.snapshot_for(id).unwrap();
+    assert_eq!(fallen.you.hp, 0);
+    assert_eq!((fallen.you.x, fallen.you.y), (20, 20));
+    assert!(fallen.messages.iter().any(|line| line.text == "You fall."));
+    world.walk(id, 21, 20);
+    world.step();
+    assert_eq!(pos(&world, id), (20, 20));
+    for _ in 0..3 {
+        world.step();
+    }
+    assert_eq!(world.snapshot_for(id).unwrap().you.hp, 0);
+    world.step();
+    let woken = world.snapshot_for(id).unwrap();
+    assert_eq!(woken.you.hp, woken.you.max_hp);
+    assert_eq!((woken.you.x, woken.you.y), SPAWN_TILE);
+    assert!(woken
+        .messages
+        .iter()
+        .any(|line| line.text == "You wake up in town."));
+}
+
+#[test]
+fn a_dead_mob_stays_in_view_long_enough_to_fall() {
+    let mut world = world("corpse");
+    let id = world.connect("Ada", "").unwrap().id;
+    {
+        let player = world.players.get_mut(&id).unwrap();
+        player.x = BANDIT_TILE.0 - 1;
+        player.y = BANDIT_TILE.1;
+    }
+    boost(&mut world, id);
+    world
+        .npcs
+        .iter_mut()
+        .find(|npc| npc.id == ID_BANDIT)
+        .unwrap()
+        .hp = 1;
+    world.attack(id, ID_BANDIT);
+    world.step();
+    let during = world.snapshot_for(id).unwrap();
+    assert!(during
+        .npcs
+        .iter()
+        .any(|npc| npc.id == ID_BANDIT && npc.hp == 0));
+    for _ in 0..6 {
+        world.step();
+    }
+    let after = world.snapshot_for(id).unwrap();
+    assert!(after.npcs.iter().all(|npc| npc.id != ID_BANDIT));
+}

@@ -512,6 +512,46 @@ fn finer_grades_get_brighter_fittings() {
 }
 
 #[test]
+#[ignore = "writes target/death.png"]
+fn death_frames() {
+    let (cw, ch) = SHEET_CELL;
+    let falls = [0.0_f32, 0.45, 1.0];
+    let (w, h) = (cw * falls.len(), ch * 2);
+    let mut sheet = vec![0u32; w * h];
+    for (row, beast) in [false, true].into_iter().enumerate() {
+        for (column, fall) in falls.iter().enumerate() {
+            let mut pose = anim::Pose::idle();
+            pose.fall = *fall;
+            let cell = sheet_cell(0.7, 0.55, 2.4, &|p, at| {
+                if beast {
+                    draw_look(p, npc_look("wolf"), at, &pose);
+                } else {
+                    draw_figure(
+                        p,
+                        at.0,
+                        at.1,
+                        at.2,
+                        (YOU, 0x1d3f6e, SKIN),
+                        &pose,
+                        None,
+                        None,
+                        Worn::default(),
+                        Appearance::default(),
+                        None,
+                    );
+                }
+            });
+            for (line, pixels) in cell.chunks(cw).enumerate() {
+                let start = (row * ch + line) * w + column * cw;
+                sheet[start..start + cw].copy_from_slice(pixels);
+            }
+        }
+    }
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/death.png");
+    std::fs::write(path, encode_png(&sheet, w as u32, h as u32)).unwrap();
+}
+
+#[test]
 fn every_villager_has_a_mark_of_their_trade() {
     let mut marks = Vec::new();
     for kind in NPC_KINDS.iter().filter(|kind| peaceful(kind)) {

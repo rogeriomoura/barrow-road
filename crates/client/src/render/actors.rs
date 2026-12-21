@@ -22,14 +22,20 @@ struct Body {
     origin: P3,
     forward: P3,
     right: P3,
+    up: P3,
 }
 
 impl Body {
     fn facing(x: f32, y: f32, feet: f32, pose: &anim::Pose) -> Self {
+        let flat = (pose.facing_x, pose.facing_y, 0.0);
+        let right = anim::right_of(pose.facing_x, pose.facing_y);
+        let angle = collapse(pose.fall) * std::f32::consts::FRAC_PI_2 * 0.86;
+        let (s, c) = angle.sin_cos();
         Self {
             origin: (x + 0.5, y + 0.5, feet),
-            forward: (pose.facing_x, pose.facing_y, 0.0),
-            right: anim::right_of(pose.facing_x, pose.facing_y),
+            forward: (flat.0 * c, flat.1 * c, -s),
+            right,
+            up: (flat.0 * s, flat.1 * s, c),
         }
     }
 
@@ -40,14 +46,14 @@ impl Body {
     fn dir(&self, local: P3) -> P3 {
         add(
             add(scale(self.forward, local.0), scale(self.right, local.1)),
-            (0.0, 0.0, local.2),
+            scale(self.up, local.2),
         )
     }
 
     /// Forward, left, up: a right-handed basis, so shapes built on it keep
     /// their faces outward.
     fn axes(&self) -> [P3; 3] {
-        [self.forward, scale(self.right, -1.0), UP]
+        [self.forward, scale(self.right, -1.0), self.up]
     }
 }
 
@@ -2832,6 +2838,18 @@ pub(crate) fn step_delta(motion: &Motion, now: Instant, tick: Duration) -> (f32,
     (dx, dy)
 }
 
+fn collapse(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t) * (1.0 - t)
+}
+
+pub(crate) fn fall_amount(started: Option<Instant>, now: Instant) -> f32 {
+    let Some(start) = started else {
+        return 0.0;
+    };
+    (now.saturating_duration_since(start).as_secs_f32() / 0.85).clamp(0.0, 1.0)
+}
+
 fn swing_phase(started: &mut Option<Instant>, now: Instant) -> f32 {
     let Some(start) = *started else {
         return 1.0;
@@ -2850,6 +2868,7 @@ pub(crate) fn pose_for(
     motion: &Motion,
     swing_started: &mut Option<Instant>,
     flinch_started: &mut Option<Instant>,
+    down_since: Option<Instant>,
     now: Instant,
     tick: Duration,
     time_secs: f32,
@@ -2865,7 +2884,12 @@ pub(crate) fn pose_for(
     } else {
         *facing
     };
-    let pose = anim::Pose::compose(dx, dy, time_secs, swing, hold);
+    let mut pose = anim::Pose::compose(dx, dy, time_secs, swing, hold);
+    pose.fall = fall_amount(down_since, now);
+    if pose.fall > 0.0 {
+        pose.moving = false;
+        pose.swing = 1.0;
+    }
     *facing = (pose.facing_x, pose.facing_y);
     let kick = anim::recoil(flinch, pose.facing_x, pose.facing_y);
     ((x + kick.0, y + kick.1, feet + kick.2), pose)
@@ -2896,6 +2920,7 @@ pub(crate) fn pose_sprite(
         &motion,
         &mut swing,
         &mut flinch,
+        sprite.down_since,
         now,
         tick,
         time_secs,

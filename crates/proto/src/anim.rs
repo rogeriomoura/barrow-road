@@ -31,6 +31,8 @@ pub struct Pose {
     pub phase: f32,
     /// 0 at the start of a swing, 1 or more when the swing is over.
     pub swing: f32,
+    /// 0 standing, 1 lying after a death.
+    pub fall: f32,
 }
 
 impl Pose {
@@ -41,6 +43,7 @@ impl Pose {
             moving: false,
             phase: 0.0,
             swing: 1.0,
+            fall: 0.0,
         }
     }
 
@@ -54,6 +57,7 @@ impl Pose {
             moving,
             phase: if moving { time_secs * GAIT_HZ } else { 0.0 },
             swing,
+            fall: 0.0,
         }
     }
 }
@@ -79,6 +83,20 @@ pub fn right_of(facing_x: f32, facing_y: f32) -> (f32, f32, f32) {
 /// Offset in tiles, world axes, added to that limb's rest position.
 pub fn limb_offset(pose: &Pose, limb: Limb) -> (f32, f32, f32) {
     let (fx, fy) = (pose.facing_x, pose.facing_y);
+    let (rx, ry, _) = right_of(fx, fy);
+    let at = |forward: f32, right: f32, up: f32| {
+        (fx * forward + rx * right, fy * forward + ry * right, up)
+    };
+    if pose.fall > 0.0 {
+        let t = pose.fall;
+        return match limb {
+            Limb::LeftLeg => at(0.1 * t, 0.06 * t, 0.0),
+            Limb::RightLeg => at(0.1 * t, -0.06 * t, 0.0),
+            Limb::LeftArm => at(0.04 * t, -0.16 * t, -0.08 * t),
+            Limb::RightArm => at(0.04 * t, 0.16 * t, -0.08 * t),
+            Limb::Body | Limb::Head => (0.0, 0.0, 0.0),
+        };
+    }
     let wave = if pose.moving {
         step_wave(pose.phase)
     } else {
@@ -88,10 +106,6 @@ pub fn limb_offset(pose: &Pose, limb: Limb) -> (f32, f32, f32) {
     let swinging = (0.0..1.0).contains(&pose.swing);
     let strike = if swinging { tent(pose.swing) } else { 0.0 };
     let lunge = strike * LUNGE;
-    let (rx, ry, _) = right_of(fx, fy);
-    let at = |forward: f32, right: f32, up: f32| {
-        (fx * forward + rx * right, fy * forward + ry * right, up)
-    };
 
     match limb {
         Limb::LeftLeg => at(wave * LEG_REACH, 0.0, wave.max(0.0) * LEG_LIFT),
@@ -354,6 +368,12 @@ mod tests {
         let idle = Pose::compose(0.0, 0.0, 2.0, 1.0, (1.0, 0.0));
         assert_eq!(limb_offset(&idle, Limb::Body).2, 0.0);
         assert_eq!(limb_offset(&Pose::idle(), Limb::Body).2, 0.0);
+        let mut fallen = Pose::idle();
+        fallen.fall = 1.0;
+        fallen.moving = true;
+        assert_eq!(limb_offset(&fallen, Limb::Body), (0.0, 0.0, 0.0));
+        let arm = limb_offset(&fallen, Limb::LeftArm);
+        assert!(arm.0.abs() + arm.1.abs() > 0.05, "{arm:?}");
         let foot = limb_offset(&idle, Limb::RightLeg);
         assert_eq!(foot.0, 0.0);
         assert_eq!(foot.1, 0.0);

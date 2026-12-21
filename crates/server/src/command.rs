@@ -94,6 +94,33 @@ pub enum Command {
     },
 }
 
+impl Command {
+    pub(crate) fn actor(&self) -> Option<u64> {
+        match self {
+            Command::Join { .. } | Command::Disconnect { .. } => None,
+            Command::Walk { player, .. }
+            | Command::Attack { player, .. }
+            | Command::Talk { player, .. }
+            | Command::Say { player, .. }
+            | Command::Eat { player }
+            | Command::Use { player, .. }
+            | Command::Buy { player, .. }
+            | Command::Sell { player, .. }
+            | Command::Take { player, .. }
+            | Command::Shift { player, .. }
+            | Command::Split { player, .. }
+            | Command::Drop { player, .. }
+            | Command::Setting { player, .. }
+            | Command::Choose { player, .. }
+            | Command::Gather { player, .. }
+            | Command::Make { player, .. }
+            | Command::Unequip { player, .. }
+            | Command::Close { player }
+            | Command::Appear { player, .. } => Some(*player),
+        }
+    }
+}
+
 pub struct Session {
     pub id: u64,
     pub snaps: mpsc::Receiver<Snapshot>,

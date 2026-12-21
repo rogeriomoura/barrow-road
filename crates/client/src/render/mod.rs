@@ -229,6 +229,7 @@ pub(crate) fn render_world(
             &motion,
             &mut swing,
             &mut flinch,
+            view.you_down,
             now,
             tick,
             time_secs,

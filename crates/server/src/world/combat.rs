@@ -3,7 +3,7 @@ use crate::map::{self, SPAWN_TILE};
 use crate::proto::{Channel, Gear, Hitsplat, ItemKind, QuestId, QuestStage, SideStage};
 
 use crate::world::items::consume_at;
-use crate::world::npcs::{NpcKind, RESPAWN_TICKS};
+use crate::world::npcs::{NpcKind, CORPSE_TICKS, RESPAWN_TICKS};
 use crate::world::skills::RANGED;
 use crate::world::{Intent, Player, World};
 
@@ -257,6 +257,13 @@ impl World {
     }
 
     pub(crate) fn hit_player(&mut self, index: usize, player_id: u64) {
+        if self
+            .players
+            .get(&player_id)
+            .is_some_and(|player| player.down_for > 0)
+        {
+            return;
+        }
         let kind = self.npcs[index].kind;
         let damage = kind.damage();
         let reach = map::chebyshev(
@@ -330,16 +337,16 @@ impl World {
         player.labor = 0;
     }
 
-    fn die(&mut self, id: u64) {
+    pub(crate) fn die(&mut self, id: u64) {
         if let Some(player) = self.players.get_mut(&id) {
-            player.hp = player.max_hp;
-            player.x = SPAWN_TILE.0;
-            player.y = SPAWN_TILE.1;
+            player.hp = 0;
+            player.down_for = CORPSE_TICKS;
             player.intent = Intent::None;
             player.path.clear();
             player.dialogue = None;
+            player.labor = 0;
         }
-        self.log(id, Channel::Combat, "You wake up in town.");
+        self.log(id, Channel::Combat, "You fall.");
     }
 
     fn lands(&mut self, attack: i32, defence: i32) -> bool {

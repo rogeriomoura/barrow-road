@@ -140,6 +140,7 @@ fn clicking_a_creature_tile_is_not_a_walk() {
         facing_y: 0.0,
         swing_started: None,
         flinch_started: None,
+        down_since: None,
         combat_until: None,
     };
     assert!(sprite_covers_tile(

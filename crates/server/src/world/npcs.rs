@@ -48,6 +48,7 @@ const AGGRO: i32 = 4;
 pub(crate) const AGGRO_TICKS: u32 = 4;
 const LEASH: i32 = 6;
 pub(crate) const RESPAWN_TICKS: u32 = 20;
+pub(crate) const CORPSE_TICKS: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NpcKind {

@@ -322,6 +322,7 @@ pub(crate) fn standing(id: u64, name: &str, kind: &str, x: i32, y: i32) -> Sprit
         facing_y: 0.0,
         swing_started: None,
         flinch_started: None,
+        down_since: None,
         combat_until: None,
     }
 }

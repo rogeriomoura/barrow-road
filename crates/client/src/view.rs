@@ -55,6 +55,10 @@ impl Motion {
         if (self.to_x - nx).abs() < 0.01 && (self.to_y - ny).abs() < 0.01 {
             return;
         }
+        if (self.to_x - nx).hypot(self.to_y - ny) > 6.0 {
+            *self = Self::snap(x, y, now);
+            return;
+        }
         let (cx, cy) = self.at(now, tick);
         self.from_x = cx;
         self.from_y = cy;
@@ -82,6 +86,7 @@ pub(crate) struct Sprite {
     pub(crate) facing_y: f32,
     pub(crate) swing_started: Option<Instant>,
     pub(crate) flinch_started: Option<Instant>,
+    pub(crate) down_since: Option<Instant>,
     pub(crate) combat_until: Option<Instant>,
 }
 
@@ -98,6 +103,7 @@ pub(crate) struct View {
     pub(crate) you_facing: (f32, f32),
     pub(crate) you_swing: Option<Instant>,
     pub(crate) you_flinch: Option<Instant>,
+    pub(crate) you_down: Option<Instant>,
     pub(crate) you_combat: Option<Instant>,
     pub(crate) you_focus: Option<u64>,
     pub(crate) destination: Option<(i32, i32)>,
@@ -135,6 +141,7 @@ impl View {
             you_facing: (0.0, -1.0),
             you_swing: None,
             you_flinch: None,
+            you_down: None,
             you_combat: None,
             you_focus: None,
             destination: None,
@@ -211,6 +218,13 @@ impl View {
         self.resources = snapshot.resources.clone();
         self.fires = snapshot.fires.clone();
         self.note_swings(&snapshot, now);
+        if snapshot.you.hp <= 0 {
+            if self.you_down.is_none() {
+                self.you_down = Some(now);
+            }
+        } else {
+            self.you_down = None;
+        }
         self.you = Some(snapshot.you);
     }
 
@@ -380,6 +394,13 @@ fn sync_sprites(
         if let Some(sprite) = map.get_mut(&actor.id) {
             sprite.name = actor.name.clone();
             sprite.kind = actor.kind.clone();
+            if actor.hp <= 0 {
+                if sprite.down_since.is_none() {
+                    sprite.down_since = Some(now);
+                }
+            } else {
+                sprite.down_since = None;
+            }
             sprite.hp = actor.hp;
             sprite.max_hp = actor.max_hp;
             sprite.level = actor.level;
@@ -416,6 +437,7 @@ impl Sprite {
             facing_y: -1.0,
             swing_started: None,
             flinch_started: None,
+            down_since: if actor.hp <= 0 { Some(now) } else { None },
             combat_until: None,
         }
     }

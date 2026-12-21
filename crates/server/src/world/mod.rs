@@ -46,10 +46,10 @@ use crate::world::items::{
 };
 use crate::world::npcs::wild_spawns;
 use crate::world::npcs::{
-    captain_shown, npc, Npc, NpcKind, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM, ID_CAPTAIN,
-    ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT, ID_RAT_TWO,
-    ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH,
-    ID_WOLF_SOUTH, ID_WREN,
+    captain_shown, npc, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
+    ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT,
+    ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH,
+    ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
 };
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
 use crate::world::saves::{
@@ -72,6 +72,10 @@ pub(crate) enum Intent {
     Craft(Recipe, u8, (i32, i32)),
 }
 
+fn corpse_visible(npc: &Npc) -> bool {
+    !npc.alive && npc.respawn_in + CORPSE_TICKS >= RESPAWN_TICKS
+}
+
 pub(crate) struct Player {
     pub(crate) id: u64,
     pub(crate) name: String,
@@ -91,6 +95,7 @@ pub(crate) struct Player {
     pub(crate) worn: Worn,
     pub(crate) appearance: Appearance,
     pub(crate) shaped: bool,
+    pub(crate) down_for: u32,
     pub(crate) xp: [u32; SKILL_COUNT],
     pub(crate) fight_xp: HashMap<u64, [u32; SKILL_COUNT]>,
     pub(crate) xp_gains: Vec<XpGain>,
@@ -172,6 +177,15 @@ impl World {
     }
 
     pub fn handle(&mut self, command: Command) {
+        if let Some(id) = command.actor() {
+            if self
+                .players
+                .get(&id)
+                .is_some_and(|player| player.down_for > 0)
+            {
+                return;
+            }
+        }
         match command {
             Command::Join {
                 name,
@@ -310,6 +324,7 @@ impl World {
                 worn,
                 appearance,
                 shaped,
+                down_for: 0,
                 xp,
                 fight_xp: HashMap::new(),
                 xp_gains: Vec::new(),
@@ -440,7 +455,9 @@ impl World {
             .npcs
             .iter()
             .filter(|npc| {
-                npc.alive && map::in_view(x, y, npc.x, npc.y) && captain_shown(you.quest, npc.kind)
+                (npc.alive || corpse_visible(npc))
+                    && map::in_view(x, y, npc.x, npc.y)
+                    && captain_shown(you.quest, npc.kind)
             })
             .map(|npc| ActorView {
                 id: npc.id,
@@ -526,6 +543,9 @@ impl World {
     }
 
     fn player_act(&mut self, id: u64) {
+        if self.settle_down(id) {
+            return;
+        }
         let Some((pos, intent, cooldown)) = self.players.get_mut(&id).map(|player| {
             if player.attack_cooldown > 0 {
                 player.attack_cooldown -= 1;
@@ -544,6 +564,28 @@ impl World {
             Intent::Gather(node) => self.pursue_gather(id, pos, node),
             Intent::Craft(recipe, tier, tile) => self.pursue_craft(id, pos, recipe, tier, tile),
         }
+    }
+
+    /// Holds a fallen player on the tile where they died, then wakes them in town.
+    /// Returns true when they are still down and should not act.
+    fn settle_down(&mut self, id: u64) -> bool {
+        let Some(player) = self.players.get_mut(&id) else {
+            return true;
+        };
+        if player.down_for == 0 {
+            return false;
+        }
+        player.down_for -= 1;
+        player.intent = Intent::None;
+        player.path.clear();
+        if player.down_for > 0 {
+            return true;
+        }
+        player.hp = player.max_hp;
+        player.x = SPAWN_TILE.0;
+        player.y = SPAWN_TILE.1;
+        self.log(id, Channel::Combat, "You wake up in town.");
+        true
     }
 
     pub(crate) fn clear_intent(&mut self, id: u64) {
