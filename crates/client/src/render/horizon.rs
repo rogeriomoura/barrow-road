@@ -550,6 +550,7 @@ fn draw_wood(p: &mut Painter, view: &View, x: i32, y: i32, span: i32, corners: [
 
 /// What stands on map tiles past the detailed square, so distant landmarks
 /// keep their outline: the real models `near` it, plain shapes further out.
+/// Cliffs are always real, because a plain ridge reads as a blank wall.
 fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
     let ch = view.tile_at(x, y);
     let (xf, yf) = (x as f32, y as f32);
@@ -622,7 +623,7 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
         }
     };
     let border = x == 0 || y == 0 || x == view.width - 1 || y == view.height - 1;
-    if near && !border && draw_standing(p, view, x, y) {
+    if (near || ch == '#') && !border && draw_standing(p, view, x, y) {
         return;
     }
     match ch {
@@ -630,7 +631,6 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
             let color = mix_color(NEEDLES, FOREST.0, hashf(x, y, 91));
             spire(p, (xf + 0.5, yf + 0.5, z - 0.1), 2.2, 0.55, color);
         }
-        '#' => block(p, 2.7, 0.3, 0x6c6a5e, mean_color(Material::Moss)),
         'W' => block(p, 1.7, 0.0, 0xa48e6e, 0xb9a88e),
         'K' => block(p, 2.4, 0.0, 0x857f74, 0x8a8478),
         'H' => {
