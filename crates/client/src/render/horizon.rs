@@ -2,7 +2,8 @@ use std::sync::OnceLock;
 
 use barrow_proto::ground;
 
-use crate::math::{add, cross, dot, normalize, scale, sub, P3};
+use crate::math::{add, cross, dot, lerp3, normalize, scale, sub, P3};
+use crate::render::light::dither_row;
 use crate::render::materials::{mean_color, tile_mean, value_noise};
 use crate::render::painter::{draw_prism, Painter};
 use crate::render::raster::{light_at, Lens, Material, Paint};
@@ -10,7 +11,7 @@ use crate::render::scenery::{house_origin, house_tones};
 use crate::render::terrain::{
     corner_z, draw_standing, floor_material, floor_under, hashf, is_water, mound_rise,
 };
-use crate::theme::{hash2, mix_color, shift_color};
+use crate::theme::{channels, hash2, mix_color, pack, shift_color};
 use crate::view::View;
 
 pub(crate) const HAZE: u32 = 0xc9d6df;
@@ -31,6 +32,34 @@ const WHITE: Paint = Paint {
     dim: false,
     blend: 0.0,
 };
+
+/// The colours the backdrop is painted in. [`SkyTones::DAY`] is what the
+/// static layer bakes in; `light.rs` paints over it at other hours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SkyTones {
+    pub(crate) haze: u32,
+    pub(crate) zenith: u32,
+    pub(crate) mid: u32,
+    pub(crate) cloud: (u32, u32),
+    pub(crate) far_range: (u32, u32),
+    pub(crate) near_hills: (u32, u32),
+    pub(crate) forest: (u32, u32),
+    /// Dithers the open sky, whose dark gradients would show as bands.
+    pub(crate) smooth: bool,
+}
+
+impl SkyTones {
+    pub(crate) const DAY: SkyTones = SkyTones {
+        haze: HAZE,
+        zenith: ZENITH,
+        mid: SKY_MID,
+        cloud: CLOUD,
+        far_range: FAR_RANGE,
+        near_hills: NEAR_HILLS,
+        forest: FOREST,
+        smooth: false,
+    };
+}
 
 /// How the backdrop behind the world lines up with the camera: the horizon
 /// row and the heading of every column, so far hills turn with the view.
@@ -99,6 +128,18 @@ impl Backdrop {
         )
     }
 
+    /// How much cloud is over a point of the sky, for what shines behind it.
+    pub(crate) fn cloud_cover(&self, x: f32, y: f32) -> f32 {
+        let ray = self.ray(x, y);
+        let rise = ray.2 / ray.0.hypot(ray.1).max(1e-3);
+        let fade = ((rise - 0.025) / 0.2).clamp(0.0, 1.0);
+        if fade <= 0.0 {
+            return 0.0;
+        }
+        let inv = CLOUD_SCALE / ray.2.max(1e-3);
+        cloud_at(cloud_texels(), ray.0 * inv, ray.1 * inv) * fade
+    }
+
     pub(crate) fn ridges(&self, width: usize) -> Vec<Ridge> {
         (0..width)
             .map(|x| {
@@ -116,14 +157,14 @@ impl Backdrop {
 
     /// Paints one screen row of sky, clouds, far hills and the hazy land
     /// under the horizon.
-    pub(crate) fn paint_row(&self, y: f32, line: &mut [u32], ridges: &[Ridge]) {
+    pub(crate) fn paint_row(&self, y: f32, line: &mut [u32], ridges: &[Ridge], tones: &SkyTones) {
         let above = self.horizon - y;
         if above < 0.0 {
             let focal = self.focal.max(1.0);
             let drop = -above / focal;
             // Below the foothills the world covers this row, so one colour is enough.
             if drop > 0.28 {
-                line.fill(FOREST.0);
+                line.fill(tones.forest.0);
                 return;
             }
             for (x, (pixel, ridge)) in line.iter_mut().zip(ridges).enumerate() {
@@ -134,22 +175,25 @@ impl Backdrop {
                 let speck = (hash2(x as i32 / 8, y as i32 / 6) % 7) as f32 / 6.0;
                 if drop < mountain_base {
                     let crest = 1.0 - drop / mountain_base;
-                    let rock =
-                        mix_color(FAR_RANGE.0, FAR_RANGE.1, ridge.far_lit * 0.7 + speck * 0.3);
-                    *pixel = mix_color(HAZE, rock, 0.4 + 0.55 * crest);
+                    let rock = mix_color(
+                        tones.far_range.0,
+                        tones.far_range.1,
+                        ridge.far_lit * 0.7 + speck * 0.3,
+                    );
+                    *pixel = mix_color(tones.haze, rock, 0.4 + 0.55 * crest);
                 } else if drop < hill_base {
                     let span = (hill_base - mountain_base).max(1e-3);
                     let crest = 1.0 - (drop - mountain_base) / span;
                     let rock = mix_color(
-                        NEAR_HILLS.0,
-                        NEAR_HILLS.1,
+                        tones.near_hills.0,
+                        tones.near_hills.1,
                         ridge.near_lit * 0.65 + speck * 0.35,
                     );
-                    *pixel = mix_color(HAZE, rock, 0.5 + 0.45 * crest);
+                    *pixel = mix_color(tones.haze, rock, 0.5 + 0.45 * crest);
                 } else {
                     let t = ((drop - hill_base) / 0.1).clamp(0.0, 1.0);
-                    let far_green = mix_color(NEAR_HILLS.1, HAZE, 0.28);
-                    let wood = mix_color(FOREST.1, FOREST.0, speck);
+                    let far_green = mix_color(tones.near_hills.1, tones.haze, 0.28);
+                    let wood = mix_color(tones.forest.1, tones.forest.0, speck);
                     *pixel = mix_color(far_green, wood, 0.35 + 0.65 * t);
                 }
             }
@@ -157,7 +201,7 @@ impl Backdrop {
         }
         let center = self.ray(self.cx, y);
         let rise = center.2 / center.0.hypot(center.1).max(1e-3);
-        let base = sky_tone(rise);
+        let base = sky_tone(rise, tones);
         let fade = ((rise - 0.025) / 0.2).clamp(0.0, 1.0);
         let clouds = (fade > 0.0).then(|| {
             let start = self.ray(0.5, y);
@@ -168,21 +212,33 @@ impl Backdrop {
             )
         });
         let texels = cloud_texels();
+        let fine = fine_tone(rise, tones);
+        let nudge = dither_row(y as usize);
         for (x, (pixel, ridge)) in line.iter_mut().zip(ridges).enumerate() {
             if above < ridge.near {
                 let crest = (above / ridge.near.max(1.0)).clamp(0.0, 1.0);
-                let rock = mix_color(NEAR_HILLS.0, NEAR_HILLS.1, ridge.near_lit);
-                *pixel = mix_color(HAZE, rock, 0.42 + 0.58 * crest);
-            } else if above < ridge.far {
+                let rock = mix_color(tones.near_hills.0, tones.near_hills.1, ridge.near_lit);
+                *pixel = mix_color(tones.haze, rock, 0.42 + 0.58 * crest);
+                continue;
+            }
+            if above < ridge.far {
                 let span = (ridge.far - ridge.near).max(1.0);
                 let crest = ((above - ridge.near) / span).clamp(0.0, 1.0);
-                let rock = mix_color(FAR_RANGE.0, FAR_RANGE.1, ridge.far_lit);
-                *pixel = mix_color(HAZE, rock, 0.28 + 0.72 * crest);
-            } else if let Some(((u0, v0), (du, dv))) = clouds {
+                let rock = mix_color(tones.far_range.0, tones.far_range.1, ridge.far_lit);
+                *pixel = mix_color(tones.haze, rock, 0.28 + 0.72 * crest);
+                continue;
+            }
+            let base = if tones.smooth {
+                let nudge = nudge[x % nudge.len()];
+                pack(add(fine, (nudge, nudge, nudge)))
+            } else {
+                base
+            };
+            if let Some(((u0, v0), (du, dv))) = clouds {
                 let x = x as f32;
                 let density = cloud_at(texels, u0 + du * x, v0 + dv * x) * fade;
                 *pixel = if density > 0.0 {
-                    let cloud = mix_color(CLOUD.0, CLOUD.1, (density - 0.35).max(0.0));
+                    let cloud = mix_color(tones.cloud.0, tones.cloud.1, (density - 0.35).max(0.0));
                     mix_color(base, cloud, density.min(1.0) * 0.9)
                 } else {
                     base
@@ -194,11 +250,19 @@ impl Backdrop {
     }
 }
 
-fn sky_tone(rise: f32) -> u32 {
+fn sky_tone(rise: f32, tones: &SkyTones) -> u32 {
     let up = (rise / 0.85).clamp(0.0, 1.0);
-    let blue = mix_color(SKY_MID, ZENITH, up.sqrt());
+    let blue = mix_color(tones.mid, tones.zenith, up.sqrt());
     let low = (1.0 - rise / 0.22).clamp(0.0, 1.0);
-    mix_color(blue, HAZE, low * low * 0.8)
+    mix_color(blue, tones.haze, low * low * 0.8)
+}
+
+/// [`sky_tone`] before rounding to whole colours, never quite 255.
+fn fine_tone(rise: f32, tones: &SkyTones) -> P3 {
+    let up = (rise / 0.85).clamp(0.0, 1.0);
+    let blue = lerp3(channels(tones.mid), channels(tones.zenith), up.sqrt());
+    let low = (1.0 - rise / 0.22).clamp(0.0, 1.0);
+    scale(lerp3(blue, channels(tones.haze), low * low * 0.8), 0.996)
 }
 
 fn cloud_texels() -> &'static [u8] {

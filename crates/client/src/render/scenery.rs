@@ -785,6 +785,24 @@ pub(crate) fn light_windows(p: &mut Painter, view: &View, (x, y): (i32, i32)) {
     });
 }
 
+/// The middle of each window of a house and the way it looks out.
+pub(crate) fn window_spots(view: &View, (x, y): (i32, i32)) -> Vec<(P3, (f32, f32))> {
+    let ch = view.tile_at(x, y);
+    let house = House::of(view, house_bounds(view, x, y, ch), ch, false);
+    let mut spots = Vec::new();
+    house.each_window(|side, (x, y)| {
+        let (dx, dy) = side.step();
+        let (dx, dy) = (dx as f32, dy as f32);
+        let at = (
+            x as f32 + 0.5 + dx * 0.5,
+            y as f32 + 0.5 + dy * 0.5,
+            house.top - 0.31,
+        );
+        spots.push((at, (dx, dy)));
+    });
+    spots
+}
+
 pub(crate) fn felled(view: &View, x: i32, y: i32) -> bool {
     view.resources
         .iter()

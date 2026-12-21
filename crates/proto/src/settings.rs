@@ -11,14 +11,16 @@ pub enum SettingKey {
     MinimapColours,
     LargeChat,
     ArrowWalk,
+    BrighterNights,
 }
 
 impl SettingKey {
-    pub const ALL: [SettingKey; 4] = [
+    pub const ALL: [SettingKey; 5] = [
         SettingKey::AutoRetaliate,
         SettingKey::MinimapColours,
         SettingKey::LargeChat,
         SettingKey::ArrowWalk,
+        SettingKey::BrighterNights,
     ];
 
     pub fn title(self) -> &'static str {
@@ -27,6 +29,7 @@ impl SettingKey {
             SettingKey::MinimapColours => "Minimap colours",
             SettingKey::LargeChat => "Large chat text",
             SettingKey::ArrowWalk => "Arrow keys walk",
+            SettingKey::BrighterNights => "Brighter nights",
         }
     }
 
@@ -36,6 +39,7 @@ impl SettingKey {
             SettingKey::MinimapColours => "Use blue and orange instead of green and red",
             SettingKey::LargeChat => "Bigger letters in the messages and the chat line",
             SettingKey::ArrowWalk => "Arrows walk and Shift+arrows turn the view, not the reverse",
+            SettingKey::BrighterNights => "Keep more light in the valley after dusk",
         }
     }
 }
@@ -51,6 +55,8 @@ pub struct Settings {
     #[serde(default)]
     pub arrow_walk: bool,
     #[serde(default)]
+    pub brighter_nights: bool,
+    #[serde(default)]
     pub style: FightStyle,
 }
 
@@ -61,6 +67,7 @@ impl Default for Settings {
             minimap_colours: false,
             large_chat: false,
             arrow_walk: false,
+            brighter_nights: false,
             style: FightStyle::default(),
         }
     }
@@ -73,6 +80,7 @@ impl Settings {
             SettingKey::MinimapColours => self.minimap_colours,
             SettingKey::LargeChat => self.large_chat,
             SettingKey::ArrowWalk => self.arrow_walk,
+            SettingKey::BrighterNights => self.brighter_nights,
         }
     }
 
@@ -82,6 +90,7 @@ impl Settings {
             SettingKey::MinimapColours => self.minimap_colours = on,
             SettingKey::LargeChat => self.large_chat = on,
             SettingKey::ArrowWalk => self.arrow_walk = on,
+            SettingKey::BrighterNights => self.brighter_nights = on,
         }
     }
 }
@@ -96,6 +105,7 @@ mod tests {
         assert!(settings.auto_retaliate);
         assert!(!settings.minimap_colours);
         assert!(!settings.large_chat && !settings.arrow_walk);
+        assert!(!settings.brighter_nights);
         assert_eq!(settings.style, FightStyle::Balanced);
         assert_eq!(settings, Settings::default());
     }

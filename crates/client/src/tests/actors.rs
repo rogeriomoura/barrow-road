@@ -203,6 +203,7 @@ fn sheet_painter(
         height: h as i32,
         tris: Vec::new(),
         dynamic: Vec::new(),
+        glow: Vec::new(),
         live: true,
         record: None,
     };

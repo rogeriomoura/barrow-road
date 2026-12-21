@@ -22,9 +22,10 @@ pub(crate) fn blit_scene(buffer: &mut [u32], width: u32, layout: &Layout, scene:
     let columns: Vec<usize> = (0..vw)
         .map(|x| (x * scene.width / vw).min(scene.width - 1))
         .collect();
+    let pixels = scene.shown();
     for y in 0..vh {
         let sy = (y * scene.height / vh).min(scene.height - 1);
-        let source = &scene.color[sy * scene.width..(sy + 1) * scene.width];
+        let source = &pixels[sy * scene.width..(sy + 1) * scene.width];
         let start = (vy + y) * width as usize + vx;
         let Some(row) = buffer.get_mut(start..start + vw) else {
             break;
@@ -145,8 +146,9 @@ fn compose_rows(
         }
         return;
     };
+    let pixels = scene.shown();
     let small_row = (ly * scene.height / vh).min(scene.height - 1) * scene.width;
-    let small = |fx: usize| scene.color[small_row + columns[fx]];
+    let small = |fx: usize| pixels[small_row + columns[fx]];
     let exact = scene.width == vw * s && scene.height == vh * s;
     if exact && s == 1 {
         spread(first, 0, fw);
@@ -183,11 +185,11 @@ fn compose_rows(
             let out = &mut row[from..from + (end - start) * s];
             if exact {
                 let source = py * scene.width + start * s;
-                out.copy_from_slice(&scene.color[source..source + out.len()]);
+                out.copy_from_slice(&pixels[source..source + out.len()]);
             } else {
                 let tap = Tap::at((py as f32 + 0.5) * ky - 0.5, scene.height);
-                let row0 = &scene.color[tap.i0 * scene.width..][..scene.width];
-                let row1 = &scene.color[tap.i1 * scene.width..][..scene.width];
+                let row0 = &pixels[tap.i0 * scene.width..][..scene.width];
+                let row1 = &pixels[tap.i1 * scene.width..][..scene.width];
                 for (pixel, x) in out.iter_mut().zip(&taps[start * s..]) {
                     *pixel = mix_color(
                         mix_color(row0[x.i0], row0[x.i1], x.t),

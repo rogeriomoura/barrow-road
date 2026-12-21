@@ -67,6 +67,7 @@ fn every_loot_kind_has_a_model_in_the_dynamic_layer() {
             height: 150,
             tris: Vec::new(),
             dynamic: Vec::new(),
+            glow: Vec::new(),
             live: true,
             record: None,
         };

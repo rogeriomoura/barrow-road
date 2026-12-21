@@ -11,6 +11,10 @@ pub const MINUTE_MS: u64 = 2_000;
 pub const DAWN: u16 = 5 * 60;
 pub const DUSK: u16 = 21 * 60;
 pub const NOON: u16 = 12 * 60;
+/// When the morning light has given way to the plain light of day.
+pub const MIDDAY: u16 = 10 * 60;
+/// When the light begins to turn gold.
+pub const EVENING: u16 = 17 * 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GameTime {
@@ -25,6 +29,15 @@ pub enum DayKind {
     Plain,
     Market,
     Chapel,
+}
+
+/// The four parts of a day, each with a light of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DayPart {
+    Morning,
+    Midday,
+    Evening,
+    Night,
 }
 
 impl Default for GameTime {
@@ -50,6 +63,15 @@ impl GameTime {
 
     pub fn is_dark(self) -> bool {
         !(DAWN..DUSK).contains(&self.minute)
+    }
+
+    pub fn part(self) -> DayPart {
+        match self.minute {
+            _ if self.is_dark() => DayPart::Night,
+            minute if minute < MIDDAY => DayPart::Morning,
+            minute if minute < EVENING => DayPart::Midday,
+            _ => DayPart::Evening,
+        }
     }
 
     pub fn kind(self) -> DayKind {
@@ -99,6 +121,35 @@ mod tests {
         assert_eq!(noon.face(), "12:00");
         assert_eq!(noon.kind(), DayKind::Plain);
         assert!(!noon.is_dark());
+    }
+
+    #[test]
+    fn a_day_goes_through_its_four_parts_in_order() {
+        let parts: Vec<DayPart> = (0..24)
+            .map(|hour| {
+                GameTime {
+                    day: 1,
+                    minute: (hour + 5) % 24 * 60,
+                }
+                .part()
+            })
+            .collect();
+        let long = |part| parts.iter().filter(|&&each| each == part).count();
+        assert_eq!(long(DayPart::Morning), 5);
+        assert_eq!(long(DayPart::Midday), 7);
+        assert_eq!(long(DayPart::Evening), 4);
+        assert_eq!(long(DayPart::Night), 8);
+        let mut order = parts.clone();
+        order.dedup();
+        assert_eq!(
+            order,
+            [
+                DayPart::Morning,
+                DayPart::Midday,
+                DayPart::Evening,
+                DayPart::Night
+            ]
+        );
     }
 
     #[test]

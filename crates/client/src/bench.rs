@@ -18,9 +18,10 @@ pub(crate) enum Phase {
     Dynamic,
     Raster,
     Sky,
+    Light,
 }
 
-static NANOS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static NANOS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 static TRIS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 pub(crate) fn note(phase: Phase, since: Instant) {
@@ -32,18 +33,19 @@ pub(crate) fn note_tris(statics: usize, dynamic: usize) {
     TRIS[1].store(dynamic as u64, Ordering::Relaxed);
 }
 
-fn take() -> ([f64; 4], [u64; 2]) {
+fn take() -> ([f64; 5], [u64; 2]) {
     let nanos = std::array::from_fn(|i| NANOS[i].swap(0, Ordering::Relaxed) as f64 / 1e6);
     let tris = std::array::from_fn(|i| TRIS[i].swap(0, Ordering::Relaxed));
     (nanos, tris)
 }
 
-const COLUMNS: [&str; 8] = [
+const COLUMNS: [&str; 9] = [
     "frame",
     "statics",
     "dynamic",
     "raster",
     "sky*",
+    "light",
     "hud",
     "composite",
     "text",
@@ -69,7 +71,7 @@ pub(crate) fn run_bench(frames: usize, scene: BenchScene) {
     for mode in ["still", "moving", "rebuild"] {
         let mut buffer = SceneBuffer::new();
         buffer.scale = scene_scale(size);
-        let mut rows: Vec<[f64; 8]> = Vec::with_capacity(frames);
+        let mut rows: Vec<[f64; 9]> = Vec::with_capacity(frames);
         let mut tris = [0u64; 2];
         for index in 0..frames + 3 {
             if mode != "still" {
@@ -125,7 +127,8 @@ pub(crate) fn run_bench(frames: usize, scene: BenchScene) {
                 nanos[1],
                 nanos[2],
                 nanos[3],
-                paint_ms - nanos[0] - nanos[1] - nanos[2],
+                nanos[4],
+                paint_ms - nanos[0] - nanos[1] - nanos[2] - nanos[4],
                 ms(painted, composed),
                 ms(composed, done),
             ]);

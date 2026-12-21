@@ -413,7 +413,7 @@ pub(crate) fn sample(material: Material, x: f32, y: f32, z: f32) -> u32 {
         Material::Leaves(tier) => leaves(tier, x, y, z),
         Material::Ore(ore) => ore_rock(ore, x, y, z),
         Material::Water(ms) => water(x, y, ms),
-        Material::Flat(color) | Material::Glow(color) => color,
+        Material::Flat(color) | Material::Glow(color) | Material::Ember(color) => color,
         Material::Cloth(color) => {
             let n = value_noise((x + y) * 14.0, z * 14.0);
             shift_color(color, ((n - 0.5) * 16.0) as i32)

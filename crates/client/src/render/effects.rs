@@ -4,7 +4,7 @@ use crate::render::terrain::{lay, surface_at};
 use crate::theme::HOVER;
 
 pub(crate) fn draw_marker(p: &mut Painter, x: i32, y: i32) {
-    let gold = Paint::of(Material::Flat(HOVER));
+    let gold = Paint::of(Material::Ember(HOVER));
     let (x, y) = (x as f32, y as f32);
     let posts = [
         (x + 0.04, y + 0.04, x + 0.18, y + 0.18),
@@ -39,13 +39,13 @@ pub(crate) fn draw_fire(p: &mut Painter, x: i32, y: i32, time_secs: f32) {
         p,
         (cx + 0.42, cy + 0.44, z + 0.04),
         (cx + 0.58, cy + 0.58, top),
-        Paint::of(Material::Flat(0xff8a24)),
+        Paint::of(Material::Ember(0xff8a24)),
     );
     draw_box(
         p,
         (cx + 0.46, cy + 0.47, z + 0.1),
         (cx + 0.54, cy + 0.54, top + 0.06),
-        Paint::of(Material::Flat(0xfff0a0)),
+        Paint::of(Material::Ember(0xfff0a0)),
     );
 }
 
@@ -57,7 +57,7 @@ pub(crate) fn draw_tile_fill(p: &mut Painter, x: f32, y: f32, lift: f32, color: 
             lay(x + 0.92, y + 0.92, lift),
             lay(x + 0.08, y + 0.92, lift),
         ],
-        Paint::glaze(Material::Flat(color), blend),
+        Paint::glaze(Material::Ember(color), blend),
     );
 }
 
@@ -86,14 +86,14 @@ pub(crate) fn draw_tile_outline(
                 lay(x2, y2, lift),
                 lay(x0, y2, lift),
             ],
-            Paint::of(Material::Flat(color)),
+            Paint::of(Material::Ember(color)),
         );
     }
 }
 
 pub(crate) fn draw_path_mark(p: &mut Painter, x: f32, y: f32) {
     let (cx, cy, lift) = (x + 0.5, y + 0.5, 0.05);
-    let mark = Paint::of(Material::Flat(0xfff6dc));
+    let mark = Paint::of(Material::Ember(0xfff6dc));
     p.face(
         &[
             lay(cx - 0.22, cy - 0.04, lift),
@@ -128,7 +128,7 @@ pub(crate) fn draw_ring(p: &mut Painter, x: f32, y: f32) {
                 lay(cx + c1 * outer, cy + s1 * outer, lift),
                 lay(cx + c0 * outer, cy + s0 * outer, lift),
             ],
-            Paint::glaze(Material::Flat(0xf0d78a), 0.5),
+            Paint::glaze(Material::Ember(0xf0d78a), 0.5),
         );
     }
 }

@@ -19,6 +19,7 @@ use crate::hud::trade::TradeStep;
 use crate::net::Incoming;
 use crate::pick::peaceful;
 use crate::render::actors::step_delta;
+use crate::render::light::Hour;
 
 const COMBAT_HOLD: Duration = Duration::from_millis(3500);
 pub(crate) const BOLT_LIFE: Duration = Duration::from_millis(1100);
@@ -122,6 +123,8 @@ pub(crate) struct View {
     pub(crate) tick_ms: u64,
     pub(crate) server_tick: u64,
     pub(crate) time: GameTime,
+    /// The same hour, moving smoothly, for the light.
+    pub(crate) hour: Hour,
     pub(crate) you: Option<SelfView>,
     pub(crate) you_motion: Option<Motion>,
     pub(crate) you_facing: (f32, f32),
@@ -170,6 +173,7 @@ impl View {
             tick_ms: barrow_proto::proto::TICK_MS,
             server_tick: 0,
             time: GameTime::default(),
+            hour: Hour::new(GameTime::default(), Instant::now()),
             you: None,
             you_motion: None,
             you_facing: (0.0, -1.0),
@@ -245,6 +249,7 @@ impl View {
         let tick = self.tick();
         self.server_tick = snapshot.tick;
         self.time = snapshot.time;
+        self.hour.tell(snapshot.time, now);
         for line in &snapshot.messages {
             self.push_log(line.clone());
         }

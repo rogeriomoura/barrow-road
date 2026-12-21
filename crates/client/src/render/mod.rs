@@ -4,12 +4,15 @@ pub(crate) mod composite;
 pub(crate) mod decor;
 pub(crate) mod effects;
 pub(crate) mod horizon;
+pub(crate) mod lamps;
+pub(crate) mod light;
 pub(crate) mod loot;
 pub(crate) mod materials;
 pub(crate) mod painter;
 pub(crate) mod props;
 pub(crate) mod raster;
 pub(crate) mod scenery;
+pub(crate) mod stars;
 pub(crate) mod terrain;
 
 use std::time::Instant;
@@ -30,6 +33,7 @@ use crate::render::effects::{
     draw_fire, draw_marker, draw_path_mark, draw_tile_fill, draw_tile_outline,
 };
 use crate::render::horizon::{draw_beyond, Backdrop};
+use crate::render::light::{illuminate, kindle, Moment};
 use crate::render::loot::{draw_loot, loot_spots};
 use crate::render::painter::{bounds, Painter};
 use crate::render::props::{
@@ -58,6 +62,7 @@ pub(crate) fn render_world(
         height: scene.height as i32,
         tris: Vec::new(),
         dynamic: Vec::with_capacity(4096),
+        glow: Vec::new(),
         live: false,
         record: None,
     };
@@ -103,10 +108,13 @@ pub(crate) fn render_world(
                 }
             }
         }
+        scene.light.keep_steady(&mut p.glow);
         note(Phase::Statics, start);
     }
     let start = Instant::now();
     p.live = true;
+    let moment = Moment::of(view, now, time_secs);
+    kindle(&mut p, &mut scene.light, view, &moment);
     let mut furnaces = Vec::new();
     let mut campfires = Vec::new();
     for y in y0..y1 {
@@ -297,4 +305,5 @@ pub(crate) fn render_world(
     let start = Instant::now();
     present_scene(scene, key, sky, rebuild.then_some(p.tris), p.dynamic);
     note(Phase::Raster, start);
+    illuminate(scene, &lens, &moment, &p.glow);
 }

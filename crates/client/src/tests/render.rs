@@ -375,6 +375,7 @@ fn a_face_turned_away_from_the_eye_is_skipped() {
         height: 150,
         tris: Vec::new(),
         dynamic: Vec::new(),
+        glow: Vec::new(),
         live: false,
         record: None,
     };
@@ -506,6 +507,7 @@ fn a_finished_lantern_quest_hangs_a_lit_lamp() {
         height: 120,
         tris: Vec::new(),
         dynamic: Vec::new(),
+        glow: Vec::new(),
         live: true,
         record: None,
     };
@@ -578,6 +580,7 @@ fn tile_facets(view: &View, x: i32, y: i32) -> Vec<Facet> {
         height: 150,
         tris: Vec::new(),
         dynamic: Vec::new(),
+        glow: Vec::new(),
         live: false,
         record: Some(Vec::new()),
     };

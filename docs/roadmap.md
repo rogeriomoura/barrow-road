@@ -380,9 +380,12 @@ counter it needs is in `quests/square.rs` (`quarry`, `note_kill`).
    Loot ownership extends to the party (`GroundItem::owner` becomes a set).
 
 ### 14. Day and night, then weather
-**Done:** step 1, the clock (`proto/clock.rs`, `world/clock.rs`, `hud/clock.rs`).
+**Done:** step 1, the clock (`proto/clock.rs`, `world/clock.rs`, `hud/clock.rs`), and steps
+2 and 3, the light and the lamps (`render/light.rs`, `render/lamps.rs`, `render/stars.rs`):
+four looks (morning, midday, evening, night) with dawn and dusk between them, each drifting
+into the next all day long.
 
-**Why:** The valley is always at noon. A world clock that all clients share gives the
+**Why:** The valley was always at noon. A world clock that all clients share gives the
 light, the town (14a), and quests something to follow.
 
 **Decisions:**

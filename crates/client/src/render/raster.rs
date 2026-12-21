@@ -3,7 +3,8 @@ use barrow_proto::proto::ResourceView;
 use crate::bench::{note, Phase};
 use crate::layout::{layout, FrameSize, Viewport};
 use crate::math::{dot, sub, P3};
-use crate::render::horizon::{Backdrop, Ridge, HAZE as HAZE_COLOR};
+use crate::render::horizon::{Backdrop, Ridge, SkyTones, HAZE as HAZE_COLOR};
+use crate::render::light::Light;
 use crate::render::materials::{block_texel, cacheable, sample, tile_of, GroundCache};
 use crate::render::painter::Facet;
 use crate::theme::{mix_color, SUN};
@@ -18,7 +19,7 @@ const HAZE: P3 = (
     ((HAZE_COLOR >> 8) & 0xff) as f32,
     (HAZE_COLOR & 0xff) as f32,
 );
-const SCENE_STRIP: usize = 16;
+pub(crate) const SCENE_STRIP: usize = 16;
 const SCENE_PIXEL_BUDGET: f32 = 4_000_000.0;
 pub(crate) const WALL_TOP: f32 = 1.15;
 pub(crate) const FULL_TURN: (f32, f32) =
@@ -55,6 +56,8 @@ pub(crate) enum Material {
     Leaves(u8),
     Ore(u8),
     Glow(u32),
+    /// Shaded like `Flat`, and like `Glow` it keeps its colour in the dark.
+    Ember(u32),
     Water(u32),
     Flat(u32),
     Cloth(u32),
@@ -109,6 +112,7 @@ pub(crate) struct SceneBuffer {
     pub(crate) mesh: Vec<Facet>,
     pub(crate) mesh_bounds: Vec<(P3, P3)>,
     pub(crate) mesh_key: Option<ShapeKey>,
+    pub(crate) light: Light,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -192,6 +196,7 @@ impl SceneBuffer {
             mesh: Vec::new(),
             mesh_bounds: Vec::new(),
             mesh_key: None,
+            light: Light::default(),
         }
     }
 
@@ -203,6 +208,11 @@ impl SceneBuffer {
             self.color.resize(pixels, SKY_HORIZON);
             self.depth.resize(pixels, f32::MAX);
         }
+    }
+
+    /// The picture to show: as lit at this hour, or as drawn by day.
+    pub(crate) fn shown(&self) -> &[u32] {
+        self.light.shown().unwrap_or(&self.color)
     }
 
     pub(crate) fn viewport(&self) -> Viewport {
@@ -415,6 +425,27 @@ pub(crate) struct Tri {
     pub(crate) tile: Option<(i32, i32)>,
 }
 
+impl Tri {
+    /// The first and last pixel this triangle covers on the row whose centre
+    /// is `py`.
+    #[inline]
+    fn span(&self, py: f32) -> Option<(usize, usize)> {
+        let mut lo = self.x0 as f32;
+        let mut hi = (self.x1 - 1) as f32;
+        for &(a, b, c) in &self.edges {
+            let k = b * py + c;
+            if a > 0.0 {
+                lo = lo.max((-k / a - 0.5).ceil());
+            } else if a < 0.0 {
+                hi = hi.min((-k / a - 0.5).floor());
+            } else if k < 0.0 {
+                hi = lo - 1.0;
+            }
+        }
+        (lo <= hi).then_some((lo as usize, hi as usize))
+    }
+}
+
 pub(crate) fn setup_tri(
     a: Corner,
     b: Corner,
@@ -488,27 +519,14 @@ pub(crate) fn raster_rows(
     let glaze = tri.paint.blend;
     for y in tri.y0.max(top)..tri.y1.min(bottom) {
         let py = y as f32 + 0.5;
-        let mut lo = tri.x0 as f32;
-        let mut hi = (tri.x1 - 1) as f32;
-        for &(a, b, c) in &tri.edges {
-            let k = b * py + c;
-            if a > 0.0 {
-                lo = lo.max((-k / a - 0.5).ceil());
-            } else if a < 0.0 {
-                hi = hi.min((-k / a - 0.5).floor());
-            } else if k < 0.0 {
-                hi = lo - 1.0;
-            }
-        }
-        if lo > hi {
+        let Some((lo, hi)) = tri.span(py) else {
             continue;
-        }
+        };
         let base = |plane: Plane| (plane.c + plane.dy * py, plane.dx);
         let z = base(tri.z);
         let world = tri.world.map(base);
         let light = tri.light.map(base);
         let row = (y - top) as usize * width;
-        let (lo, hi) = (lo as usize, hi as usize);
         let depths = &mut depth[row + lo..=row + hi];
         let colors = &mut color[row + lo..=row + hi];
         for (i, (stored, pixel)) in depths.iter_mut().zip(colors.iter_mut()).enumerate() {
@@ -535,6 +553,46 @@ pub(crate) fn raster_rows(
             );
             *pixel = if glaze > 0.0 {
                 mix_color(*pixel, lit, glaze)
+            } else {
+                lit
+            };
+        }
+    }
+}
+
+/// Draws a triangle of something that shines over the lit picture, wherever
+/// nothing in `depth` stands in front of it.
+pub(crate) fn shine_rows(
+    tri: &Tri,
+    color: &mut [u32],
+    depth: &[f32],
+    width: usize,
+    top: i32,
+    bottom: i32,
+) {
+    let (Material::Glow(albedo) | Material::Ember(albedo)) = tri.paint.material else {
+        return;
+    };
+    let blend = tri.paint.blend;
+    for y in tri.y0.max(top)..tri.y1.min(bottom) {
+        let py = y as f32 + 0.5;
+        let Some((lo, hi)) = tri.span(py) else {
+            continue;
+        };
+        let row = (y - top) as usize * width;
+        let at = |plane: &Plane, px: f32| plane.c + plane.dy * py + plane.dx * px;
+        for x in lo..=hi {
+            let px = x as f32 + 0.5;
+            let z = tri.z.c + tri.z.dy * py + tri.z.dx * px;
+            if z > depth[row + x] {
+                continue;
+            }
+            let light = &tri.light;
+            let light = (at(&light[0], px), at(&light[1], px), at(&light[2], px));
+            let lit = tone(albedo, light, 1.0, fog_at(z));
+            let pixel = &mut color[row + x];
+            *pixel = if blend > 0.0 {
+                mix_color(*pixel, lit, blend)
             } else {
                 lit
             };
@@ -610,7 +668,7 @@ impl Sky {
     ) {
         for (r, line) in color.chunks_mut(width).enumerate() {
             let y = (row0 + r) as f32 + 0.5;
-            self.backdrop.paint_row(y, line, ridges);
+            self.backdrop.paint_row(y, line, ridges, &SkyTones::DAY);
             let Some((sx, sy)) = self.sun else {
                 continue;
             };
@@ -717,7 +775,10 @@ fn rasterize_strips(
 
 /// Each strip's triangles, in drawing order: equal depths keep the first
 /// triangle drawn, so the order decides pixels.
-fn bin_strips<'a>(strips: usize, layers: &[(&'a [Tri], &'a [Tri])]) -> Vec<Vec<&'a Tri>> {
+pub(crate) fn bin_strips<'a>(
+    strips: usize,
+    layers: &[(&'a [Tri], &'a [Tri])],
+) -> Vec<Vec<&'a Tri>> {
     let mut bins: Vec<Vec<&Tri>> = (0..strips).map(|_| Vec::new()).collect();
     for (solid, glazed) in layers {
         for tri in solid.iter().chain(glazed.iter()) {

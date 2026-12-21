@@ -8,6 +8,7 @@ pub(crate) mod fight;
 pub(crate) mod hud;
 pub(crate) mod icons;
 pub(crate) mod keys;
+pub(crate) mod light;
 pub(crate) mod loot;
 pub(crate) mod menus;
 pub(crate) mod minimap;

@@ -8,6 +8,8 @@ pub(crate) struct Painter {
     pub(crate) height: i32,
     pub(crate) tris: Vec<Tri>,
     pub(crate) dynamic: Vec<Tri>,
+    /// Copies of the triangles that shine in the dark, from either layer.
+    pub(crate) glow: Vec<Tri>,
     pub(crate) live: bool,
     pub(crate) record: Option<Vec<Facet>>,
 }
@@ -68,6 +70,9 @@ impl Painter {
             return;
         };
         if let Some(tri) = setup_tri(a, b, c, paint, self.width, self.height) {
+            if matches!(paint.material, Material::Glow(_) | Material::Ember(_)) {
+                self.glow.push(tri);
+            }
             if self.live {
                 self.dynamic.push(tri);
             } else {

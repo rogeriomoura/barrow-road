@@ -5,6 +5,7 @@
 # moving frames (static layer rebuilt every frame), and writes each scene's
 # shot to OUTDIR so you can see what was timed. RETINA=1 adds 3024x1964 at
 # scale 2, where the scene is upscaled by a fractional factor (bilinear).
+# BARROW_TIME=23:00 times them by night, with the light pass and lamps.
 set -u
 BIN=$1
 OUT=$2
@@ -16,7 +17,7 @@ run() {
   shift
   local saves
   saves=$(mktemp -d target/shot-saves/bench.XXXX)
-  BARROW_TIME=12:00 BARROW_DEV=1 BARROW_ADDR=$ADDR BARROW_SAVES=$saves "$BIN/barrow-road" >/dev/null 2>&1 &
+  BARROW_TIME=${BARROW_TIME:-12:00} BARROW_DEV=1 BARROW_ADDR=$ADDR BARROW_SAVES=$saves "$BIN/barrow-road" >/dev/null 2>&1 &
   local pid=$!
   sleep 0.6
   for size in "1600x1000 1" "2200x1520 2" ${RETINA:+"3024x1964 2"}; do
