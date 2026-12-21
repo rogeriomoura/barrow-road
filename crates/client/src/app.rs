@@ -1,0 +1,747 @@
+use std::num::NonZeroU32;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use barrow_proto::proto::{
+    Channel, Message,
+};
+use softbuffer::{Context, Surface};
+use tokio::sync::mpsc::UnboundedSender;
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::keyboard::{Key, NamedKey};
+use winit::window::{Window, WindowId};
+
+use crate::camera::{Camera, focus_point};
+use crate::frame::{paint};
+use crate::hud::buttons::{button_at, toggle_sheet};
+use crate::hud::dialogue::{DialogueHit, DialogueKey, dialogue_chrome, dialogue_key};
+use crate::hud::inventory::{BagDrag, UiAction, bag_action, bag_menu, filled_bag_slot, slot_under, ui_action};
+use crate::hud::menus::{ActionMenu, MenuAct, is_station, open_menu, station_at, station_rows, tile_menu};
+use crate::hud::minimap::{MapPick, follow_map, map_chrome, map_pick};
+use crate::hud::sheets::{Sheet, bag_chrome, blocks_ground, sheet_frame};
+use crate::hud::shop::{shop_window, shopping};
+use crate::items::{item_title};
+use crate::layout::{FrameSize, frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size};
+use crate::net::{Cmd, Incoming};
+use crate::pick::{actor_at, ground_tile, interact, npc_on_tile};
+use crate::render::composite::{composite, upscale};
+use crate::render::loot::{LootSpot, loot_at, loot_on_tile, loot_spots};
+use crate::render::raster::{SceneBuffer, scene_scale};
+use crate::render::scenery::{resource_at, resource_on_tile};
+use crate::text::{flush_text};
+use crate::theme::{BG};
+use crate::view::{View};
+
+pub(crate) const FRAME: Duration = Duration::from_micros(16_667);
+const BACKGROUND_FRAME: Duration = Duration::from_millis(50);
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct HeldArrows {
+    pub(crate) left: bool,
+    pub(crate) right: bool,
+    pub(crate) up: bool,
+    pub(crate) down: bool,
+}
+
+impl HeldArrows {
+    pub(crate) fn set(&mut self, key: &Key, down: bool) -> bool {
+        let slot = match key {
+            Key::Named(NamedKey::ArrowLeft) => &mut self.left,
+            Key::Named(NamedKey::ArrowRight) => &mut self.right,
+            Key::Named(NamedKey::ArrowUp) => &mut self.up,
+            Key::Named(NamedKey::ArrowDown) => &mut self.down,
+            _ => return false,
+        };
+        *slot = down;
+        true
+    }
+}
+
+pub(crate) struct App {
+    pub(crate) name: String,
+    pub(crate) window: Option<Rc<Window>>,
+    pub(crate) surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+    pub(crate) cursor: Option<PhysicalPosition<f64>>,
+    pub(crate) orbiting: bool,
+    pub(crate) arrows: HeldArrows,
+    pub(crate) last_frame: Instant,
+    pub(crate) next_frame: Instant,
+    pub(crate) focused: bool,
+    pub(crate) occluded: bool,
+    pub(crate) zoom: i32,
+    pub(crate) command_held: bool,
+    pub(crate) say: String,
+    pub(crate) sheet: Option<Sheet>,
+    pub(crate) saw_shop: bool,
+    pub(crate) menu: Option<ActionMenu>,
+    pub(crate) drag: Option<BagDrag>,
+    pub(crate) camera: Camera,
+    pub(crate) epoch: Instant,
+    pub(crate) frame: Vec<u32>,
+    pub(crate) scene: SceneBuffer,
+    pub(crate) cmds: UnboundedSender<Cmd>,
+    pub(crate) incoming: std::sync::mpsc::Receiver<Incoming>,
+    pub(crate) view: View,
+}
+
+impl App {
+    fn command_actor(&mut self, id: u64, kind: &str) {
+        let cmd = interact(id, kind);
+        if !matches!(cmd, Cmd::Talk { .. }) {
+            self.view.you_focus = Some(id);
+        }
+        self.send(cmd);
+    }
+
+    pub(crate) fn send(&mut self, cmd: Cmd) {
+        if self.cmds.send(cmd).is_err() {
+            self.view.status = "Disconnected.".into();
+        }
+    }
+
+    pub(crate) fn drain(&mut self) {
+        let now = Instant::now();
+        while let Ok(incoming) = self.incoming.try_recv() {
+            self.view.apply(incoming, now);
+        }
+        let shopping = self
+            .view
+            .you
+            .as_ref()
+            .is_some_and(|you| shopping(you).is_some());
+        if shopping && !self.saw_shop {
+            self.sheet = Some(Sheet::Inventory);
+        }
+        self.saw_shop = shopping;
+    }
+
+    pub(crate) fn frame_size(&self) -> Option<FrameSize> {
+        let window = self.window.as_ref()?;
+        let size = window.inner_size();
+        Some(frame_size(
+            size.width,
+            size.height,
+            window.scale_factor(),
+            self.zoom,
+        ))
+    }
+
+    fn take_loot(&mut self, spot: LootSpot) {
+        self.view.you_focus = None;
+        self.view.destination = Some(spot.tile);
+        self.send(Cmd::Take { item: spot.id });
+    }
+
+    fn use_station(&mut self, x: i32, y: i32) {
+        let rows = station_rows(self.view.you.as_ref(), self.view.tile_at(x, y));
+        if let Some(row) = rows.into_iter().next() {
+            self.view.you_focus = None;
+            self.view.destination = Some((x, y));
+            self.run_menu(row.act);
+        }
+    }
+
+    fn gather_node(&mut self, id: u64, x: i32, y: i32) {
+        self.view.you_focus = None;
+        self.view.destination = Some((x, y));
+        self.send(Cmd::Gather { node: id });
+    }
+
+    pub(crate) fn act(&mut self, action: UiAction) {
+        match action {
+            UiAction::Buy(kind) => self.send(Cmd::Buy { kind }),
+            UiAction::Sell(kind) => self.send(Cmd::Sell { kind }),
+            UiAction::Use(slot) => self.send(Cmd::Use { slot }),
+            UiAction::Close => self.send(Cmd::Close),
+            UiAction::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
+            UiAction::Refuse(kind) => {
+                let shopkeeper = self
+                    .view
+                    .you
+                    .as_ref()
+                    .and_then(|you| you.dialogue.as_ref())
+                    .map_or("The shop", |dialogue| dialogue.name.as_str())
+                    .to_string();
+                self.view.push_log(Message {
+                    channel: Channel::System,
+                    text: format!(
+                        "{shopkeeper} won't buy the {}.",
+                        item_title(kind).to_lowercase()
+                    ),
+                });
+            }
+            UiAction::Block => {}
+        }
+    }
+
+    fn click(&mut self, position: PhysicalPosition<f64>) {
+        if self.menu.is_some() {
+            let chosen = self.menu.as_ref().and_then(|menu| {
+                let index = menu.row_at(position)?;
+                Some(menu.rows[index].act.clone())
+            });
+            self.menu = None;
+            if let Some(act) = chosen {
+                self.run_menu(act);
+            }
+            return;
+        }
+        let Some(size) = self.frame_size() else {
+            return;
+        };
+        if self.view.width <= 0 {
+            return;
+        }
+        let layout = layout(size.width, size.height);
+        let now = Instant::now();
+        let focus = focus_point(&self.view, now);
+        let view = scene_viewport(&layout);
+        let mouse = scene_mouse(&layout, position);
+        let spoken = self.view.you.as_ref().and_then(|you| {
+            you.dialogue
+                .as_ref()
+                .map(|dialogue| dialogue_chrome(&layout, dialogue).hit(position))
+        });
+        match spoken {
+            Some(DialogueHit::Choose(option)) => {
+                self.send(Cmd::Choose { option });
+                return;
+            }
+            Some(DialogueHit::Close) => {
+                self.send(Cmd::Close);
+                return;
+            }
+            Some(DialogueHit::Frame) => return,
+            Some(DialogueHit::Outside) | None => {}
+        }
+        if let Some(sheet) = button_at(&layout, position) {
+            self.sheet = toggle_sheet(self.sheet, sheet);
+            return;
+        }
+        let sheet = self.sheet;
+        if let Some(slot) = filled_bag_slot(&layout, &self.view, sheet, position) {
+            self.drag = Some(BagDrag {
+                slot,
+                origin: position,
+            });
+            return;
+        }
+        if let Some(action) = self
+            .view
+            .you
+            .as_ref()
+            .and_then(|you| ui_action(&layout, you, sheet, position))
+        {
+            self.act(action);
+            return;
+        }
+        if let Some(open) = sheet {
+            if sheet_frame(&layout, open, self.view.you.as_ref()).contains(position) {
+                return;
+            }
+        }
+        if let Some(pick) = map_pick(
+            &map_chrome(layout.view_w),
+            self.camera,
+            (focus.0, focus.1),
+            position,
+        ) {
+            match pick {
+                MapPick::North => self.camera.face_north(),
+                MapPick::Tile(x, y) => {
+                    if let Some(cmd) = follow_map(&mut self.view, x, y) {
+                        self.send(cmd);
+                    }
+                }
+            }
+            return;
+        }
+        if blocks_ground(&layout, sheet, self.view.you.as_ref(), position) {
+            return;
+        }
+        let tick = self.view.tick();
+        if let Some((id, kind)) =
+            actor_at(&self.view.npcs, &self.camera, focus, view, mouse, now, tick)
+        {
+            self.command_actor(id, &kind);
+            return;
+        }
+        let spots = loot_spots(&self.view.ground);
+        if let Some(spot) = loot_at(&spots, &self.camera, focus, view, mouse) {
+            self.take_loot(spot);
+            return;
+        }
+        if let Some((id, x, y)) =
+            resource_at(&self.view.resources, &self.camera, focus, view, mouse)
+                .map(|node| (node.id, node.x, node.y))
+        {
+            self.gather_node(id, x, y);
+            return;
+        }
+        if let Some((x, y)) = station_at(&self.view, &self.camera, focus, view, mouse) {
+            self.use_station(x, y);
+            return;
+        }
+        let Some((x, y)) = ground_tile(&self.camera, focus, view, mouse) else {
+            return;
+        };
+        if let Some((id, kind)) = npc_on_tile(&self.view.npcs, x, y, now, tick) {
+            self.command_actor(id, &kind);
+            return;
+        }
+        if let Some(spot) = loot_on_tile(&spots, x, y) {
+            self.take_loot(spot);
+            return;
+        }
+        if let Some((id, tx, ty)) =
+            resource_on_tile(&self.view.resources, x, y).map(|node| (node.id, node.x, node.y))
+        {
+            self.gather_node(id, tx, ty);
+            return;
+        }
+        if is_station(self.view.tile_at(x, y)) {
+            self.use_station(x, y);
+            return;
+        }
+        if self.view.wall_at(x, y) {
+            return;
+        }
+        self.view.you_focus = None;
+        self.view.destination = Some((x, y));
+        self.send(Cmd::Walk { x, y });
+    }
+
+    fn release(&mut self, position: PhysicalPosition<f64>) {
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+        let Some(size) = self.frame_size() else {
+            return;
+        };
+        if self.view.width <= 0 {
+            return;
+        }
+        let layout = layout(size.width, size.height);
+        let dx = position.x - drag.origin.x;
+        let dy = position.y - drag.origin.y;
+        let slipped = dx * dx + dy * dy >= 16.0;
+        let target = if self.sheet == Some(Sheet::Inventory) {
+            let covered = self.view.you.as_ref().is_some_and(|you| {
+                shopping(you)
+                    .and_then(|shop| shop_window(&layout, shop))
+                    .is_some_and(|window| window.frame.contains(position))
+            });
+            if covered {
+                None
+            } else {
+                let bag = bag_chrome(&layout);
+                slot_under(bag.grid_x, bag.grid_y, position)
+            }
+        } else {
+            None
+        };
+        if let Some(to) = target {
+            if to != drag.slot {
+                self.send(Cmd::Shift {
+                    from: drag.slot,
+                    to,
+                });
+                return;
+            }
+        }
+        if slipped {
+            return;
+        }
+        let action = self.view.you.as_ref().map(|you| bag_action(you, drag.slot));
+        if let Some(action) = action {
+            self.act(action);
+        }
+    }
+
+    fn right_click(&mut self, position: PhysicalPosition<f64>) {
+        self.drag = None;
+        self.menu = None;
+        let Some(size) = self.frame_size() else {
+            return;
+        };
+        if self.view.width <= 0 {
+            return;
+        }
+        let layout = layout(size.width, size.height);
+        let now = Instant::now();
+        let focus = focus_point(&self.view, now);
+        let scene = scene_viewport(&layout);
+        let spoken = self.view.you.as_ref().and_then(|you| {
+            you.dialogue
+                .as_ref()
+                .map(|dialogue| dialogue_chrome(&layout, dialogue).hit(position))
+        });
+        if !matches!(spoken, None | Some(DialogueHit::Outside)) {
+            return;
+        }
+        let bag_rows = self.view.you.as_ref().and_then(|you| {
+            let shop_hit = shopping(you)
+                .and_then(|shop| shop_window(&layout, shop))
+                .is_some_and(|window| window.frame.contains(position));
+            if shop_hit || self.sheet != Some(Sheet::Inventory) {
+                return None;
+            }
+            let bag = bag_chrome(&layout);
+            let slot = slot_under(bag.grid_x, bag.grid_y, position)?;
+            you.slots
+                .iter()
+                .any(|item| item.index == slot && item.count > 0)
+                .then(|| bag_menu(you, slot))
+        });
+        if let Some(rows) = bag_rows {
+            self.menu = Some(open_menu(
+                rows,
+                (position.x as i32, position.y as i32),
+                size.width,
+                size.height,
+            ));
+            return;
+        }
+        if blocks_ground(&layout, self.sheet, self.view.you.as_ref(), position) {
+            return;
+        }
+        if map_chrome(layout.view_w).covers(position) {
+            return;
+        }
+        let px = position.x as i32 - layout.view_x;
+        let py = position.y as i32 - layout.view_y;
+        if px < 0 || py < 0 || px >= layout.view_w || py >= layout.view_h {
+            return;
+        }
+        let mouse = scene_mouse(&layout, position);
+        let picked = resource_at(&self.view.resources, &self.camera, focus, scene, mouse)
+            .map(|node| (node.x, node.y))
+            .or_else(|| station_at(&self.view, &self.camera, focus, scene, mouse));
+        let Some((x, y)) = picked.or_else(|| ground_tile(&self.camera, focus, scene, mouse)) else {
+            return;
+        };
+        let rows = tile_menu(&self.view, x, y, now);
+        if rows.is_empty() {
+            return;
+        }
+        self.menu = Some(open_menu(
+            rows,
+            (position.x as i32, position.y as i32),
+            size.width,
+            size.height,
+        ));
+    }
+
+    fn run_menu(&mut self, act: MenuAct) {
+        match act {
+            MenuAct::Attack(npc) => {
+                self.view.you_focus = Some(npc);
+                self.send(Cmd::Attack { npc });
+            }
+            MenuAct::Talk(npc) => self.send(Cmd::Talk { npc }),
+            MenuAct::Take { item, tile } => {
+                self.view.you_focus = None;
+                self.view.destination = Some(tile);
+                self.send(Cmd::Take { item });
+            }
+            MenuAct::Gather { node, tile } => {
+                self.view.you_focus = None;
+                self.view.destination = Some(tile);
+                self.send(Cmd::Gather { node });
+            }
+            MenuAct::Walk(x, y) => {
+                if self.view.wall_at(x, y) {
+                    return;
+                }
+                self.view.you_focus = None;
+                self.view.destination = Some((x, y));
+                self.send(Cmd::Walk { x, y });
+            }
+            MenuAct::Examine(text) => self.view.push_log(Message {
+                channel: Channel::System,
+                text,
+            }),
+            MenuAct::UseSlot(slot) => self.send(Cmd::Use { slot }),
+            MenuAct::Split(slot) => self.send(Cmd::Split { slot }),
+            MenuAct::Make { recipe, tier } => self.send(Cmd::Make { recipe, tier }),
+            MenuAct::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
+            MenuAct::Sell(kind) => self.send(Cmd::Sell { kind }),
+            MenuAct::Refuse(kind) => self.act(UiAction::Refuse(kind)),
+            MenuAct::Cancel => {}
+        }
+    }
+
+    fn redraw(&mut self) {
+        self.drain();
+        let Some(size) = self.frame_size() else {
+            return;
+        };
+        let Some(surface) = self.surface.as_mut() else {
+            return;
+        };
+        let (Some(width), Some(height)) = (
+            NonZeroU32::new(size.screen_w),
+            NonZeroU32::new(size.screen_h),
+        ) else {
+            return;
+        };
+        if surface.resize(width, height).is_err() {
+            return;
+        }
+        let mut buffer = match surface.buffer_mut() {
+            Ok(buffer) => buffer,
+            Err(_) => return,
+        };
+        let frame_pixels = (size.width * size.height) as usize;
+        if self.frame.len() != frame_pixels {
+            self.frame.resize(frame_pixels, BG);
+        }
+        self.scene.scale = scene_scale(size);
+        let now = Instant::now();
+        self.camera.turn_held(
+            self.arrows,
+            now.saturating_duration_since(self.last_frame).as_secs_f32(),
+        );
+        self.last_frame = now;
+        self.view.settle_destination(now);
+        let time_secs = now.saturating_duration_since(self.epoch).as_secs_f32();
+        paint(
+            &mut self.frame,
+            size.width,
+            size.height,
+            &mut self.scene,
+            &mut self.view,
+            &self.camera,
+            &self.say,
+            self.cursor,
+            now,
+            time_secs,
+            self.sheet,
+            self.menu.as_ref(),
+            self.drag.as_ref().map(|drag| (drag.slot, self.cursor)),
+        );
+        if self.scene.live {
+            let layout = layout(size.width, size.height);
+            composite(&self.frame, size, Some((&self.scene, &layout)), &mut buffer);
+        } else {
+            upscale(&self.frame, size, &mut buffer);
+        }
+        flush_text(&mut buffer, size);
+        let _ = buffer.present();
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let monitor = event_loop
+            .primary_monitor()
+            .or_else(|| event_loop.available_monitors().next())
+            .map(|monitor| monitor.size().to_logical::<f64>(monitor.scale_factor()));
+        let (win_w, win_h) = monitor
+            .map(|size| window_size(size.width, size.height))
+            .unwrap_or((1100.0, 760.0));
+        let attributes = Window::default_attributes()
+            .with_title(format!("Barrow Road — {}", self.name))
+            .with_inner_size(LogicalSize::new(win_w, win_h))
+            .with_min_inner_size(LogicalSize::new(720.0, 480.0));
+        let window = Rc::new(event_loop.create_window(attributes).expect("open window"));
+        let context = Context::new(window.clone()).expect("graphics context");
+        let surface = Surface::new(&context, window.clone()).expect("graphics surface");
+        self.surface = Some(surface);
+        self.window = Some(window);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::RedrawRequested => self.redraw(),
+            WindowEvent::CursorMoved { position, .. } => {
+                let scale = self.frame_size().map(|size| size.scale).unwrap_or(1) as f64;
+                let position = PhysicalPosition::new(position.x / scale, position.y / scale);
+                if self.orbiting {
+                    if let Some(previous) = self.cursor {
+                        let dx = ((position.x - previous.x) * scale) as f32;
+                        let dy = ((position.y - previous.y) * scale) as f32;
+                        self.camera.orbit(dx * 0.005, dy * 0.004);
+                    }
+                }
+                self.cursor = Some(position);
+            }
+            WindowEvent::MouseWheel { delta, .. } => match delta {
+                MouseScrollDelta::LineDelta(_, y) => self.camera.zoom(y * 1.15),
+                MouseScrollDelta::PixelDelta(offset) => {
+                    self.camera
+                        .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
+                }
+            },
+            WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => {
+                self.camera.zoom(delta as f32 * 12.0);
+            }
+            WindowEvent::RotationGesture { delta, .. } if delta.is_finite() => {
+                self.camera.orbit(-delta.to_radians(), 0.0);
+            }
+            WindowEvent::MouseInput { state, button, .. } => match (button, state) {
+                (winit::event::MouseButton::Middle, ElementState::Pressed) => self.orbiting = true,
+                (winit::event::MouseButton::Middle, ElementState::Released) => {
+                    self.orbiting = false
+                }
+                (winit::event::MouseButton::Left, ElementState::Pressed) => {
+                    if let Some(position) = self.cursor {
+                        self.click(position);
+                    }
+                }
+                (winit::event::MouseButton::Left, ElementState::Released) => {
+                    if let Some(position) = self.cursor {
+                        self.release(position);
+                    } else {
+                        self.drag = None;
+                    }
+                }
+                (winit::event::MouseButton::Right, ElementState::Pressed) => {
+                    if let Some(position) = self.cursor {
+                        self.right_click(position);
+                    }
+                }
+                _ => {}
+            },
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                if !focused {
+                    self.orbiting = false;
+                    self.arrows = HeldArrows::default();
+                    self.command_held = false;
+                    self.drag = None;
+                }
+            }
+            WindowEvent::Occluded(occluded) => {
+                self.occluded = occluded;
+                self.next_frame = Instant::now();
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                let state = modifiers.state();
+                self.command_held = state.super_key() || state.control_key();
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                let pressed = event.state == ElementState::Pressed;
+                if self.arrows.set(&event.logical_key, pressed) || !pressed {
+                    return;
+                }
+                let answer = if self.command_held {
+                    None
+                } else {
+                    self.view
+                        .you
+                        .as_ref()
+                        .and_then(|you| you.dialogue.as_ref())
+                        .and_then(|dialogue| {
+                            dialogue_key(dialogue, &event.logical_key, self.say.is_empty())
+                        })
+                };
+                if let Some(answer) = answer {
+                    if !event.repeat {
+                        match answer {
+                            DialogueKey::Choose(option) => self.send(Cmd::Choose { option }),
+                            DialogueKey::Close => self.send(Cmd::Close),
+                            DialogueKey::Swallow => {}
+                        }
+                    }
+                    return;
+                }
+                match event.logical_key {
+                    Key::Character(text) if self.command_held => {
+                        let step = match text.as_str() {
+                            "=" | "+" => 1,
+                            "-" | "_" => -1,
+                            "0" => -self.zoom,
+                            _ => 0,
+                        };
+                        if let Some(window) = &self.window {
+                            let size = window.inner_size();
+                            self.zoom = settle_zoom(
+                                size.width,
+                                size.height,
+                                window.scale_factor(),
+                                self.zoom + step,
+                            );
+                        }
+                    }
+                    Key::Named(NamedKey::Enter) if !event.repeat => {
+                        let text = self.say.trim().to_string();
+                        if !text.is_empty() {
+                            self.send(Cmd::Say { text });
+                            self.say.clear();
+                        }
+                    }
+                    Key::Named(NamedKey::Backspace) => {
+                        self.say.pop();
+                    }
+                    Key::Named(NamedKey::Space) => {
+                        if !self.say.is_empty() && self.say.chars().count() < 80 {
+                            self.say.push(' ');
+                        }
+                    }
+                    Key::Named(NamedKey::Escape) => {
+                        if self
+                            .view
+                            .you
+                            .as_ref()
+                            .is_some_and(|you| you.dialogue.is_some())
+                        {
+                            self.send(Cmd::Close);
+                        }
+                        self.say.clear();
+                    }
+                    Key::Character(text)
+                        if self.say.is_empty() && text.as_str() == "1" && !event.repeat =>
+                    {
+                        self.send(Cmd::Eat);
+                    }
+                    Key::Character(text) => {
+                        for ch in text.chars() {
+                            if !ch.is_control() && self.say.chars().count() < 80 {
+                                self.say.push(ch);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.occluded {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        let now = Instant::now();
+        if now >= self.next_frame {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+            let interval = if self.focused {
+                FRAME
+            } else {
+                BACKGROUND_FRAME
+            };
+            self.next_frame = next_deadline(self.next_frame, now, interval);
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
+    }
+}
+
+pub(crate) fn next_deadline(previous: Instant, now: Instant, interval: Duration) -> Instant {
+    let next = previous + interval;
+    if next <= now {
+        now + interval
+    } else {
+        next
+    }
+}

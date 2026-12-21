@@ -1,0 +1,624 @@
+
+use barrow_proto::proto::ResourceView;
+
+use crate::layout::{FrameSize, Viewport, layout};
+use crate::math::{P3, dot, sub};
+use crate::render::materials::{GroundCache, block_texel, cacheable, sample, tile_of};
+use crate::theme::{SUN, mix_color};
+use crate::view::{View};
+
+const SUN_DIR: P3 = (0.4212, 0.1605, 0.8926);
+pub(crate) const UP: P3 = (0.0, 0.0, 1.0);
+const SKY_ZENITH: u32 = 0x3b6c9c;
+const SKY_HORIZON: u32 = 0xdde3da;
+const HAZE: P3 = (206.0, 214.0, 210.0);
+const SCENE_STRIP: usize = 16;
+const SCENE_PIXEL_BUDGET: f32 = 4_000_000.0;
+pub(crate) const WALL_TOP: f32 = 1.15;
+pub(crate) const FULL_TURN: (f32, f32) = (-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
+
+#[derive(Clone, Copy)]
+pub(crate) struct Vert {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) z: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Material {
+    Grass,
+    Meadow,
+    Path,
+    Earth,
+    Cobble,
+    Crypt,
+    TownWall,
+    BarrowWall,
+    Rock,
+    Moss,
+    Plaster,
+    Timber,
+    Bark,
+    Roof,
+    Leaves(u8),
+    Ore(u8),
+    Glow(u32),
+    Water(u32),
+    Flat(u32),
+    Cloth(u32),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Paint {
+    pub(crate) material: Material,
+    pub(crate) dim: bool,
+    pub(crate) blend: f32,
+}
+
+impl Paint {
+    pub(crate) fn of(material: Material) -> Self {
+        Self {
+            material,
+            dim: false,
+            blend: 0.0,
+        }
+    }
+
+    pub(crate) fn dim(material: Material, dim: bool) -> Self {
+        Self {
+            material,
+            dim,
+            blend: 0.0,
+        }
+    }
+
+    pub(crate) fn glaze(material: Material, blend: f32) -> Self {
+        Self {
+            material,
+            dim: false,
+            blend,
+        }
+    }
+}
+
+pub(crate) struct SceneBuffer {
+    pub(crate) color: Vec<u32>,
+    pub(crate) depth: Vec<f32>,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) scale: f32,
+    pub(crate) live: bool,
+    pub(crate) ground: GroundCache,
+    pub(crate) base_color: Vec<u32>,
+    pub(crate) base_depth: Vec<f32>,
+    pub(crate) base_key: Option<StaticKey>,
+    pub(crate) pending_key: Option<StaticKey>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct StaticKey {
+    pub(crate) lens: [f32; 15],
+    pub(crate) size: (usize, usize),
+    pub(crate) center: (i32, i32),
+    pub(crate) radius: i32,
+    pub(crate) map: (usize, usize),
+    pub(crate) felled: u64,
+}
+
+impl StaticKey {
+    pub(crate) fn of(lens: &Lens, scene: &SceneBuffer, view: &View, center: (i32, i32)) -> Self {
+        let l = lens;
+        Self {
+            lens: [
+                l.eye.0,
+                l.eye.1,
+                l.eye.2,
+                l.right.0,
+                l.right.1,
+                l.right.2,
+                l.up.0,
+                l.up.1,
+                l.up.2,
+                l.forward.0,
+                l.forward.1,
+                l.forward.2,
+                l.focal,
+                l.cx,
+                l.cy,
+            ],
+            size: (scene.width, scene.height),
+            center,
+            radius: view.view_radius,
+            map: (view.tiles.as_ptr() as usize, view.tiles.len()),
+            felled: felled_print(&view.resources),
+        }
+    }
+}
+
+fn felled_print(nodes: &[ResourceView]) -> u64 {
+    nodes
+        .iter()
+        .filter(|node| node.down)
+        .fold(0xcbf2_9ce4_8422_2325u64, |hash, node| {
+            let key = ((node.x as u64) << 32) ^ node.y as u64;
+            (hash ^ key).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+pub(crate) enum Prefill<'a> {
+    Sky(Sky),
+    Copy(&'a [u32], &'a [f32]),
+}
+
+impl SceneBuffer {
+    pub(crate) fn new() -> Self {
+        Self {
+            color: Vec::new(),
+            depth: Vec::new(),
+            width: 1,
+            height: 1,
+            scale: 1.0,
+            live: false,
+            ground: GroundCache::default(),
+            base_color: Vec::new(),
+            base_depth: Vec::new(),
+            base_key: None,
+            pending_key: None,
+        }
+    }
+
+    pub(crate) fn fit(&mut self, view_w: i32, view_h: i32) {
+        self.width = ((view_w.max(1) as f32 * self.scale).round() as usize).max(1);
+        self.height = ((view_h.max(1) as f32 * self.scale).round() as usize).max(1);
+        let pixels = self.width * self.height;
+        if self.color.len() < pixels {
+            self.color.resize(pixels, SKY_HORIZON);
+            self.depth.resize(pixels, f32::MAX);
+        }
+    }
+
+    pub(crate) fn viewport(&self) -> Viewport {
+        Viewport {
+            x: 0.0,
+            y: 0.0,
+            w: self.width as f32,
+            h: self.height as f32,
+        }
+    }
+}
+
+pub(crate) fn scene_scale(size: FrameSize) -> f32 {
+    let layout = layout(size.width, size.height);
+    let frame_pixels = layout.view_w.max(1) as f32 * layout.view_h.max(1) as f32;
+    let fit = (SCENE_PIXEL_BUDGET / frame_pixels).sqrt();
+    (size.scale as f32).min(fit).max(1.0)
+}
+
+fn worker_count() -> usize {
+    static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *COUNT.get_or_init(|| {
+        std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(4)
+            .clamp(1, 8)
+    })
+}
+
+pub(crate) fn run_parallel<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
+    let threads = worker_count().min(items.len());
+    if threads <= 1 {
+        items.into_iter().for_each(work);
+        return;
+    }
+    let queue = std::sync::Mutex::new(items.into_iter());
+    let next = || queue.lock().ok().and_then(|mut items| items.next());
+    std::thread::scope(|scope| {
+        for _ in 1..threads {
+            scope.spawn(|| {
+                while let Some(item) = next() {
+                    work(item);
+                }
+            });
+        }
+        while let Some(item) = next() {
+            work(item);
+        }
+    });
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Lens {
+    pub(crate) eye: P3,
+    pub(crate) right: P3,
+    pub(crate) up: P3,
+    pub(crate) forward: P3,
+    pub(crate) focal: f32,
+    pub(crate) cx: f32,
+    pub(crate) cy: f32,
+}
+
+impl Lens {
+    pub(crate) fn project(&self, point: P3) -> Option<(f32, f32, f32)> {
+        let rel = sub(point, self.eye);
+        let z = dot(rel, self.forward);
+        if z < 0.5 {
+            return None;
+        }
+        let scale = self.focal / z;
+        Some((
+            self.cx + dot(rel, self.right) * scale,
+            self.cy - dot(rel, self.up) * scale,
+            z,
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Corner {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) z: f32,
+    pub(crate) world: P3,
+    pub(crate) light: P3,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Plane {
+    pub(crate) dx: f32,
+    pub(crate) dy: f32,
+    pub(crate) c: f32,
+}
+
+impl Plane {
+    pub(crate) fn fit(a: &Corner, b: &Corner, c: &Corner, area: f32, f: [f32; 3]) -> Self {
+        let dx = ((f[1] - f[0]) * (c.y - a.y) - (f[2] - f[0]) * (b.y - a.y)) / area;
+        let dy = ((f[2] - f[0]) * (b.x - a.x) - (f[1] - f[0]) * (c.x - a.x)) / area;
+        Self {
+            dx,
+            dy,
+            c: f[0] - dx * a.x - dy * a.y,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Tri {
+    pub(crate) x0: i32,
+    pub(crate) x1: i32,
+    pub(crate) y0: i32,
+    pub(crate) y1: i32,
+    pub(crate) near: f32,
+    pub(crate) edges: [(f32, f32, f32); 3],
+    pub(crate) z: Plane,
+    pub(crate) world: [Plane; 3],
+    pub(crate) light: [Plane; 3],
+    pub(crate) paint: Paint,
+    pub(crate) tile: Option<(i32, i32)>,
+}
+
+pub(crate) fn setup_tri(
+    a: Corner,
+    b: Corner,
+    c: Corner,
+    paint: Paint,
+    width: i32,
+    height: i32,
+) -> Option<Tri> {
+    let (mut b, mut c) = (b, c);
+    let mut area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if area.abs() < 0.5 {
+        return None;
+    }
+    if area < 0.0 {
+        std::mem::swap(&mut b, &mut c);
+        area = -area;
+    }
+    let x0 = a.x.min(b.x).min(c.x).floor().max(0.0) as i32;
+    let x1 = a.x.max(b.x).max(c.x).ceil().min(width as f32) as i32;
+    let y0 = a.y.min(b.y).min(c.y).floor().max(0.0) as i32;
+    let y1 = a.y.max(b.y).max(c.y).ceil().min(height as f32) as i32;
+    if x0 >= x1 || y0 >= y1 {
+        return None;
+    }
+    let edge = |p: &Corner, q: &Corner| {
+        (
+            -(q.y - p.y),
+            q.x - p.x,
+            (q.y - p.y) * p.x - (q.x - p.x) * p.y,
+        )
+    };
+    let fit = |f: [f32; 3]| Plane::fit(&a, &b, &c, area, f);
+    Some(Tri {
+        x0,
+        x1,
+        y0,
+        y1,
+        near: a.z.min(b.z).min(c.z),
+        edges: [edge(&b, &c), edge(&c, &a), edge(&a, &b)],
+        z: fit([a.z, b.z, c.z]),
+        world: [
+            fit([a.world.0, b.world.0, c.world.0]),
+            fit([a.world.1, b.world.1, c.world.1]),
+            fit([a.world.2, b.world.2, c.world.2]),
+        ],
+        light: [
+            fit([a.light.0, b.light.0, c.light.0]),
+            fit([a.light.1, b.light.1, c.light.1]),
+            fit([a.light.2, b.light.2, c.light.2]),
+        ],
+        paint,
+        tile: if cacheable(paint.material) {
+            tile_of([a.world, b.world, c.world])
+        } else {
+            None
+        },
+    })
+}
+
+pub(crate) fn raster_rows(
+    tri: &Tri,
+    ground: &GroundCache,
+    color: &mut [u32],
+    depth: &mut [f32],
+    width: usize,
+    top: i32,
+    bottom: i32,
+) {
+    let texture = tri_texture(tri, ground);
+    let dim = if tri.paint.dim { 0.42 } else { 1.0 };
+    let glaze = tri.paint.blend;
+    for y in tri.y0.max(top)..tri.y1.min(bottom) {
+        let py = y as f32 + 0.5;
+        let mut lo = tri.x0 as f32;
+        let mut hi = (tri.x1 - 1) as f32;
+        for &(a, b, c) in &tri.edges {
+            let k = b * py + c;
+            if a > 0.0 {
+                lo = lo.max((-k / a - 0.5).ceil());
+            } else if a < 0.0 {
+                hi = hi.min((-k / a - 0.5).floor());
+            } else if k < 0.0 {
+                hi = lo - 1.0;
+            }
+        }
+        if lo > hi {
+            continue;
+        }
+        let base = |plane: Plane| (plane.c + plane.dy * py, plane.dx);
+        let z = base(tri.z);
+        let world = tri.world.map(base);
+        let light = tri.light.map(base);
+        let row = (y - top) as usize * width;
+        let (lo, hi) = (lo as usize, hi as usize);
+        let depths = &mut depth[row + lo..=row + hi];
+        let colors = &mut color[row + lo..=row + hi];
+        for (i, (stored, pixel)) in depths.iter_mut().zip(colors.iter_mut()).enumerate() {
+            let px = (lo + i) as f32 + 0.5;
+            let d = z.0 + z.1 * px;
+            if d >= *stored {
+                continue;
+            }
+            *stored = d;
+            let at = |plane: (f32, f32)| plane.0 + plane.1 * px;
+            let (wx, wy) = (at(world[0]), at(world[1]));
+            let albedo = match texture {
+                Texture::Block(block, ox, oy) => block_texel(block, wx - ox, wy - oy),
+                Texture::Lookup => ground
+                    .lookup(tri.paint.material, wx, wy)
+                    .unwrap_or_else(|| sample(tri.paint.material, wx, wy, at(world[2]))),
+                Texture::Procedural => sample(tri.paint.material, wx, wy, at(world[2])),
+            };
+            let lit = tone(
+                albedo,
+                (at(light[0]), at(light[1]), at(light[2])),
+                dim,
+                fog_at(d),
+            );
+            *pixel = if glaze > 0.0 {
+                mix_color(*pixel, lit, glaze)
+            } else {
+                lit
+            };
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Texture<'a> {
+    Block(&'a [u32], f32, f32),
+    Lookup,
+    Procedural,
+}
+
+fn tri_texture<'a>(tri: &Tri, ground: &'a GroundCache) -> Texture<'a> {
+    if !cacheable(tri.paint.material) {
+        return Texture::Procedural;
+    }
+    match tri.tile.and_then(|tile| {
+        ground
+            .block(tri.paint.material, tile)
+            .map(|block| (block, tile))
+    }) {
+        Some((block, (x, y))) => Texture::Block(block, x as f32, y as f32),
+        None => Texture::Lookup,
+    }
+}
+
+#[inline]
+fn tone(albedo: u32, light: P3, dim: f32, fog: f32) -> u32 {
+    let channel = |value: u32, light: f32, haze: f32| {
+        let lit = value as f32 * light * dim;
+        let lit = lit - (lit - 200.0).max(0.0) * 0.55;
+        (lit + (haze - lit) * fog).clamp(0.0, 255.0) as u32
+    };
+    let r = channel((albedo >> 16) & 0xff, light.0, HAZE.0);
+    let g = channel((albedo >> 8) & 0xff, light.1, HAZE.1);
+    let b = channel(albedo & 0xff, light.2, HAZE.2);
+    (r << 16) | (g << 8) | b
+}
+
+fn fog_at(depth: f32) -> f32 {
+    let t = ((depth - 13.0) / 26.0).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t) * 0.55
+}
+
+pub(crate) fn light_at(normal: P3) -> P3 {
+    let sun = dot(normal, SUN_DIR).max(0.0) * 0.82;
+    let sky = 0.5 + 0.5 * normal.2;
+    let bounce = 1.0 - sky;
+    (
+        sun + sky * 0.50 + bounce * 0.30,
+        sun * 0.94 + sky * 0.55 + bounce * 0.26,
+        sun * 0.82 + sky * 0.64 + bounce * 0.20,
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Sky {
+    pub(crate) sun: Option<(f32, f32)>,
+    pub(crate) radius: f32,
+}
+
+impl Sky {
+    pub(crate) fn fill(&self, color: &mut [u32], width: usize, row0: usize, height: usize) {
+        for (r, line) in color.chunks_mut(width).enumerate() {
+            let y = (row0 + r) as f32;
+            let t = (y / height.max(1) as f32).clamp(0.0, 1.0);
+            let base = mix_color(SKY_ZENITH, SKY_HORIZON, t.powf(1.6));
+            line.fill(base);
+            let Some((sx, sy)) = self.sun else {
+                continue;
+            };
+            let dy = y - sy;
+            if dy.abs() >= self.radius {
+                continue;
+            }
+            let reach = (self.radius * self.radius - dy * dy).sqrt();
+            let x0 = (sx - reach).floor().max(0.0) as usize;
+            let x1 = ((sx + reach).ceil().max(0.0) as usize).min(width);
+            for (x, pixel) in line.iter_mut().enumerate().take(x1).skip(x0) {
+                let dx = x as f32 - sx;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist < self.radius {
+                    let glow = (1.0 - dist / self.radius).powi(2);
+                    *pixel = mix_color(base, SUN, glow * 0.85);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn rasterize(
+    target: (&mut [u32], &mut [f32]),
+    width: usize,
+    height: usize,
+    prefill: Prefill,
+    ground: &GroundCache,
+    layers: &[(&[Tri], &[Tri])],
+) {
+    let pixels = width * height;
+    let strip = SCENE_STRIP * width;
+    let strips: Vec<(usize, &mut [u32], &mut [f32])> = target.0[..pixels]
+        .chunks_mut(strip)
+        .zip(target.1[..pixels].chunks_mut(strip))
+        .enumerate()
+        .map(|(index, (color, depth))| (index * SCENE_STRIP, color, depth))
+        .collect();
+    run_parallel(strips, |(row0, color, depth)| {
+        let rows = color.len() / width;
+        match &prefill {
+            Prefill::Sky(sky) => {
+                sky.fill(color, width, row0, height);
+                depth.fill(f32::MAX);
+            }
+            Prefill::Copy(base_color, base_depth) => {
+                let at = row0 * width;
+                color.copy_from_slice(&base_color[at..at + color.len()]);
+                depth.copy_from_slice(&base_depth[at..at + depth.len()]);
+            }
+        }
+        let (top, bottom) = (row0 as i32, (row0 + rows) as i32);
+        for (solid, glazed) in layers {
+            for tri in solid.iter().chain(glazed.iter()) {
+                if tri.y1 > top && tri.y0 < bottom {
+                    raster_rows(tri, ground, color, depth, width, top, bottom);
+                }
+            }
+        }
+    });
+}
+
+pub(crate) fn split_layer(tris: Vec<Tri>) -> (Vec<Tri>, Vec<Tri>) {
+    let (mut solid, glazed): (Vec<Tri>, Vec<Tri>) =
+        tris.into_iter().partition(|tri| tri.paint.blend <= 0.0);
+    solid.sort_unstable_by(|a, b| a.near.total_cmp(&b.near));
+    (solid, glazed)
+}
+
+pub(crate) fn present_scene(
+    scene: &mut SceneBuffer,
+    key: StaticKey,
+    sky: Sky,
+    statics: Option<Vec<Tri>>,
+    dynamic: Vec<Tri>,
+) {
+    let (width, height) = (scene.width, scene.height);
+    let pixels = width * height;
+    let dynamic = split_layer(dynamic);
+    let SceneBuffer {
+        color,
+        depth,
+        ground,
+        base_color,
+        base_depth,
+        base_key,
+        pending_key,
+        ..
+    } = scene;
+    let Some(statics) = statics else {
+        rasterize(
+            (color, depth),
+            width,
+            height,
+            Prefill::Copy(base_color, base_depth),
+            ground,
+            &[(&dynamic.0, &dynamic.1)],
+        );
+        return;
+    };
+    let statics = split_layer(statics);
+    if *pending_key != Some(key) {
+        *pending_key = Some(key);
+        *base_key = None;
+        rasterize(
+            (color, depth),
+            width,
+            height,
+            Prefill::Sky(sky),
+            ground,
+            &[(&statics.0, &statics.1), (&dynamic.0, &dynamic.1)],
+        );
+        return;
+    }
+    if base_color.len() < pixels {
+        base_color.resize(pixels, SKY_HORIZON);
+        base_depth.resize(pixels, f32::MAX);
+    }
+    rasterize(
+        (base_color, base_depth),
+        width,
+        height,
+        Prefill::Sky(sky),
+        ground,
+        &[(&statics.0, &statics.1)],
+    );
+    *base_key = Some(key);
+    rasterize(
+        (color, depth),
+        width,
+        height,
+        Prefill::Copy(base_color, base_depth),
+        ground,
+        &[(&dynamic.0, &dynamic.1)],
+    );
+}

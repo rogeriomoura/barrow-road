@@ -1,0 +1,91 @@
+
+
+
+pub(crate) const BG: u32 = 0x141311;
+pub(crate) const YOU: u32 = 0x4aa3ff;
+pub(crate) const OTHER: u32 = 0x6fd0c4;
+pub(crate) const MARSHAL: u32 = 0xe2c14d;
+const WOLF: u32 = 0xd08445;
+const BANDIT: u32 = 0xd24b4b;
+pub(crate) const INK: u32 = 0xe7e1d6;
+pub(crate) const DIM: u32 = 0x9a9388;
+pub(crate) const HP_BACK: u32 = 0x3a2220;
+pub(crate) const HP_FILL: u32 = 0x63c46c;
+pub(crate) const SAY_BG: u32 = 0x221f1c;
+pub(crate) const CHROME: u32 = SAY_BG;
+pub(crate) const CHROME_EDGE: u32 = 0x3e3a36;
+pub(crate) const SUN: u32 = 0xfff1c4;
+pub(crate) const HOVER: u32 = 0xf0d78a;
+pub(crate) const SKIN: u32 = 0xd7a67a;
+pub(crate) const BOOT: u32 = 0x4a3424;
+pub(crate) const FUR: u32 = 0x6b5134;
+
+#[inline]
+pub(crate) fn lerp_rgb(a: u32, b: u32, t: u32) -> u32 {
+    let rb = ((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8;
+    let g = ((a & 0x00ff00) * (256 - t) + (b & 0x00ff00) * t) >> 8;
+    (rb & 0xff00ff) | (g & 0x00ff00)
+}
+
+pub(crate) fn scale_color(color: u32, percent: u32) -> u32 {
+    shade(color, percent)
+}
+
+pub(crate) fn mix_color(a: u32, b: u32, t: f32) -> u32 {
+    let mix = |from: u32, to: u32| (from as f32 + (to as f32 - from as f32) * t) as u32;
+    let r = mix((a >> 16) & 0xff, (b >> 16) & 0xff).min(255);
+    let g = mix((a >> 8) & 0xff, (b >> 8) & 0xff).min(255);
+    let bl = mix(a & 0xff, b & 0xff).min(255);
+    (r << 16) | (g << 8) | bl
+}
+
+pub(crate) const fn hash2(x: i32, y: i32) -> u32 {
+    let mut n = x
+        .wrapping_mul(374761393)
+        .wrapping_add(y.wrapping_mul(668265263));
+    n = (n ^ (n >> 13)).wrapping_mul(1274126177);
+    (n ^ (n >> 16)) as u32
+}
+
+pub(crate) fn shift_color(color: u32, delta: i32) -> u32 {
+    let shift = |channel: u32| (channel as i32 + delta).clamp(0, 255) as u32;
+    let r = shift((color >> 16) & 0xff);
+    let g = shift((color >> 8) & 0xff);
+    let b = shift(color & 0xff);
+    (r << 16) | (g << 8) | b
+}
+
+pub(crate) fn kind_color(kind: &str) -> u32 {
+    match kind {
+        "wolf" => WOLF,
+        "boar" => 0xc7663c,
+        "rat" => 0xcf9a6a,
+        "bandit" => BANDIT,
+        "skeleton" => 0xe0876a,
+        "captain" => 0xff6f4f,
+        "marshal" => MARSHAL,
+        "townsfolk" => 0x8fb35a,
+        "miller" => 0xd8cfb8,
+        "shop" => 0xb48fd0,
+        "apothecary" => 0x6fc2b0,
+        "hermit" => 0xb8a888,
+        "scout" => 0xc8a26a,
+        "priest" => 0xa8c8e8,
+        "woodcutter" => 0x3d8a42,
+        "mason" => 0x9aa4b0,
+        "fisher" => 0x5aa8c8,
+        "grovehand" => 0x6aaa55,
+        "quarryhand" => 0xb09070,
+        "pondhand" => 0x6ec4b0,
+        "player" => OTHER,
+        _ => INK,
+    }
+}
+
+pub(crate) fn shade(color: u32, percent: u32) -> u32 {
+    let scale = |channel: u32| (channel * percent / 100).min(255);
+    let r = scale((color >> 16) & 0xff);
+    let g = scale((color >> 8) & 0xff);
+    let b = scale(color & 0xff);
+    (r << 16) | (g << 8) | b
+}

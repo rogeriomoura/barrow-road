@@ -1,0 +1,389 @@
+use std::time::Instant;
+
+use barrow_proto::proto::{
+    QuestId, QuestStage, SideStage,
+};
+
+use crate::camera::{Camera};
+use crate::hud::menus::{MenuAct, MenuRow, tile_menu};
+use crate::layout::{FrameSize, Layout, Viewport};
+use crate::render::composite::{blit_scene, composite, upscale};
+use crate::render::materials::{GROUND_TEXELS, GroundCache, sample, tile_of};
+use crate::render::painter::{Painter};
+use crate::render::props::{DRAUGHT_AT, LAMP_AT, LOCKET_AT, MILL_WHEEL_AT, WAYSTONE_AT, WorldChange, draw_lamp_post, within_reach, world_changes};
+use crate::render::raster::{Corner, Material, Paint, Prefill, SceneBuffer, Sky, raster_rows, rasterize, setup_tri, split_layer};
+use crate::render::terrain::{surface_at};
+use crate::tests::{field_with_a_wall, render_tiny, shopper, side, tiny_world};
+use crate::theme::{BG};
+
+#[test]
+fn upscale_repeats_pixels_and_clears_the_leftover_edge() {
+    let size = FrameSize {
+        width: 2,
+        height: 1,
+        scale: 2,
+        screen_w: 5,
+        screen_h: 3,
+    };
+    let mut screen = vec![7u32; 15];
+    upscale(&[1, 2], size, &mut screen);
+    assert_eq!(&screen[0..5], &[1, 1, 2, 2, BG]);
+    assert_eq!(&screen[5..10], &[1, 1, 2, 2, BG]);
+    assert_eq!(&screen[10..15], &[BG; 5]);
+}
+
+#[test]
+fn a_triangle_covers_its_center_only() {
+    let mut scene = vec![0; 20 * 20];
+    let mut depth = vec![f32::MAX; 20 * 20];
+    let corner = |x: f32, y: f32| Corner {
+        x,
+        y,
+        z: 4.0,
+        world: (x, y, 0.0),
+        light: (1.0, 1.0, 1.0),
+    };
+    let tri = setup_tri(
+        corner(1.0, 1.0),
+        corner(15.0, 1.0),
+        corner(1.0, 15.0),
+        Paint::of(Material::Flat(0xff0000)),
+        20,
+        20,
+    )
+    .expect("on screen");
+    raster_rows(
+        &tri,
+        &GroundCache::default(),
+        &mut scene,
+        &mut depth,
+        20,
+        0,
+        20,
+    );
+    assert_eq!(scene[5 * 20 + 4] & 0xffff, 0);
+    assert!(scene[5 * 20 + 4] >> 16 > 0xc0);
+    assert_eq!(scene[18 * 20 + 18], 0);
+    assert!(depth[5 * 20 + 4] < 5.0);
+}
+
+#[test]
+fn a_still_camera_reuses_the_static_layer_without_changing_the_picture() {
+    let mut view = tiny_world();
+    let camera = Camera::new();
+    let now = Instant::now();
+    let mut cached = SceneBuffer::new();
+    for _ in 0..3 {
+        render_tiny(&mut cached, &mut view, &camera, now);
+    }
+    assert!(cached.base_key.is_some());
+    let mut fresh = SceneBuffer::new();
+    render_tiny(&mut fresh, &mut view, &camera, now);
+    assert!(fresh.base_key.is_none());
+    assert_eq!(cached.color[..160 * 120], fresh.color[..160 * 120]);
+    let mut turned = camera;
+    turned.yaw += 0.3;
+    render_tiny(&mut cached, &mut view, &turned, now);
+    assert!(cached.base_key.is_none());
+    let mut fresh_turned = SceneBuffer::new();
+    render_tiny(&mut fresh_turned, &mut view, &turned, now);
+    assert_eq!(cached.color[..160 * 120], fresh_turned.color[..160 * 120]);
+}
+
+#[test]
+fn a_baked_ground_tile_matches_the_procedural_texture_at_texel_centers() {
+    let view = tiny_world();
+    let mut ground = GroundCache::default();
+    ground.prepare(&view, (6, 3), 6);
+    for (material, (x, y)) in [
+        (Material::Meadow, (1, 1)),
+        (Material::Path, (8, 1)),
+        (Material::Cobble, (8, 2)),
+        (Material::Crypt, (9, 5)),
+    ] {
+        for (u, v) in [(0, 0), (17, 40), (63, 63)] {
+            let wx = x as f32 + (u as f32 + 0.5) / GROUND_TEXELS as f32;
+            let wy = y as f32 + (v as f32 + 0.5) / GROUND_TEXELS as f32;
+            assert_eq!(
+                ground.lookup(material, wx, wy),
+                Some(sample(material, wx, wy, 0.0))
+            );
+        }
+    }
+    assert_eq!(ground.lookup(Material::Grass, 8.5, 1.5), None);
+    assert_eq!(ground.lookup(Material::Path, 3.5, 3.5), None);
+}
+
+#[test]
+fn only_a_face_inside_one_tile_is_textured_from_its_block() {
+    assert_eq!(
+        tile_of([(3.0, 4.0, 0.0), (4.0, 4.0, 0.1), (4.0, 5.0, 0.2)]),
+        Some((3, 4))
+    );
+    assert_eq!(
+        tile_of([(3.0, 4.0, 0.0), (5.0, 4.0, 0.0), (5.0, 5.0, 0.0)]),
+        None
+    );
+    assert_eq!(
+        tile_of([(3.2, 4.0, 0.0), (3.2, 4.0, 1.0), (3.9, 4.6, 1.0)]),
+        Some((3, 4))
+    );
+}
+
+#[test]
+fn strips_paint_the_same_pixels_as_one_pass() {
+    let corner = |x: f32, y: f32, z: f32| Corner {
+        x,
+        y,
+        z,
+        world: (x * 0.1, y * 0.1, 0.0),
+        light: (1.0, 0.9, 0.8),
+    };
+    let tris = [
+        setup_tri(
+            corner(2.0, 3.0, 5.0),
+            corner(60.0, 9.0, 6.0),
+            corner(20.0, 70.0, 7.0),
+            Paint::of(Material::Grass),
+            64,
+            64,
+        )
+        .unwrap(),
+        setup_tri(
+            corner(50.0, 1.0, 4.0),
+            corner(63.0, 60.0, 4.0),
+            corner(5.0, 40.0, 9.0),
+            Paint::of(Material::Cobble),
+            64,
+            64,
+        )
+        .unwrap(),
+    ];
+    let mut whole = (vec![0u32; 64 * 64], vec![f32::MAX; 64 * 64]);
+    for tri in &tris {
+        raster_rows(
+            tri,
+            &GroundCache::default(),
+            &mut whole.0,
+            &mut whole.1,
+            64,
+            0,
+            64,
+        );
+    }
+    let mut striped = (vec![0u32; 64 * 64], vec![f32::MAX; 64 * 64]);
+    for (index, (color, depth)) in striped
+        .0
+        .chunks_mut(64 * 5)
+        .zip(striped.1.chunks_mut(64 * 5))
+        .enumerate()
+    {
+        let top = (index * 5) as i32;
+        for tri in &tris {
+            raster_rows(
+                tri,
+                &GroundCache::default(),
+                color,
+                depth,
+                64,
+                top,
+                top + (color.len() / 64) as i32,
+            );
+        }
+    }
+    assert_eq!(whole.0, striped.0);
+}
+
+#[test]
+fn a_face_turned_away_from_the_eye_is_skipped() {
+    let lens = Camera::new().lens(
+        (10.0, 10.0, 0.0),
+        Viewport {
+            x: 0.0,
+            y: 0.0,
+            w: 200.0,
+            h: 150.0,
+        },
+    );
+    let mut p = Painter {
+        lens,
+        width: 200,
+        height: 150,
+        tris: Vec::new(),
+        dynamic: Vec::new(),
+        live: false,
+    };
+    let up = [
+        (9.0, 9.0, 0.0),
+        (11.0, 9.0, 0.0),
+        (11.0, 11.0, 0.0),
+        (9.0, 11.0, 0.0),
+    ];
+    p.face(&up, Paint::of(Material::Grass));
+    assert_eq!(p.tris.len(), 2);
+    let down = [
+        (9.0, 9.0, 0.0),
+        (9.0, 11.0, 0.0),
+        (11.0, 11.0, 0.0),
+        (11.0, 9.0, 0.0),
+    ];
+    p.face(&down, Paint::of(Material::Grass));
+    assert_eq!(p.tris.len(), 2);
+}
+
+#[test]
+fn the_sharp_scene_shows_through_and_overlays_stay_on_top() {
+    let size = FrameSize {
+        width: 6,
+        height: 2,
+        scale: 2,
+        screen_w: 12,
+        screen_h: 4,
+    };
+    let layout = Layout {
+        view_x: 0,
+        view_y: 0,
+        view_w: 4,
+        view_h: 2,
+    };
+    let mut scene = SceneBuffer::new();
+    scene.scale = 2.0;
+    scene.fit(4, 2);
+    for (i, pixel) in scene.color.iter_mut().enumerate() {
+        *pixel = 100 + i as u32;
+    }
+    let mut frame = vec![7u32; 12];
+    blit_scene(&mut frame, 6, &layout, &scene);
+    frame[1] = 0xabcdef;
+    let mut screen = vec![0u32; 48];
+    composite(&frame, size, Some((&scene, &layout)), &mut screen);
+    assert_eq!(&screen[0..2], &[100, 101]);
+    assert_eq!(&screen[12..14], &[108, 109]);
+    assert_eq!(&screen[2..4], &[0xabcdef, 0xabcdef]);
+    assert_eq!(&screen[4..8], &[104, 105, 106, 107]);
+    assert_eq!(&screen[8..12], &[7, 7, 7, 7]);
+}
+
+#[test]
+fn the_world_changes_only_after_a_quest_is_finished() {
+    let mut you = shopper(None);
+    you.quest = QuestStage::NotStarted;
+    you.journal.clear();
+    assert!(world_changes(&you).is_empty());
+    you.journal = vec![side(QuestId::Lantern, SideStage::Accepted)];
+    assert!(world_changes(&you).is_empty());
+    you.journal = vec![side(QuestId::Lantern, SideStage::Done)];
+    assert_eq!(world_changes(&you), vec![WorldChange::Lamp]);
+    you.journal = vec![
+        side(QuestId::Hides, SideStage::Done),
+        side(QuestId::Herbs, SideStage::Done),
+        side(QuestId::Locket, SideStage::Done),
+        side(QuestId::Waystone, SideStage::Done),
+        side(QuestId::Lantern, SideStage::Accepted),
+    ];
+    you.quest = QuestStage::Done;
+    assert_eq!(
+        world_changes(&you),
+        vec![
+            WorldChange::Mill,
+            WorldChange::Draught,
+            WorldChange::Locket,
+            WorldChange::Waymark,
+            WorldChange::Banner,
+        ]
+    );
+    let (x, y) = LAMP_AT;
+    let beside = ((x - 30.5).powi(2) + (y - 6.5).powi(2)).sqrt();
+    assert!(beside < 0.7, "{beside}");
+    assert!(x < 31.0 && y > 6.0);
+    let (mx, my) = MILL_WHEEL_AT;
+    assert!(mx > 16.0 && mx < 17.0 && (42..=43).contains(&(my.floor() as i32)));
+    assert!((DRAUGHT_AT.0 - 5.5).abs() < 1.0 && (DRAUGHT_AT.1 - 9.5).abs() < 1.0);
+    assert!((LOCKET_AT.0 - 60.0).abs() < 1.2 && (LOCKET_AT.1 - 22.0).abs() < 1.2);
+    assert!(WAYSTONE_AT.0.floor() as i32 == 58 && WAYSTONE_AT.1.floor() as i32 == 24);
+    let reach = 15 + 3;
+    assert!(!within_reach(4, 7, WAYSTONE_AT, reach));
+    assert!(!within_reach(4, 7, LOCKET_AT, reach));
+    assert!(!within_reach(4, 7, LAMP_AT, reach));
+    assert!(within_reach(58, 24, WAYSTONE_AT, reach));
+    assert!(within_reach(30, 6, LAMP_AT, reach));
+}
+
+#[test]
+fn a_finished_lantern_quest_hangs_a_lit_lamp() {
+    let hang = (
+        LAMP_AT.0 - 0.34,
+        LAMP_AT.1,
+        surface_at(LAMP_AT.0, LAMP_AT.1) + 1.1,
+    );
+    let mut camera = Camera::new();
+    camera.yaw = 0.0;
+    camera.pitch = 0.45;
+    camera.distance = 3.2;
+    let viewport = Viewport {
+        x: 0.0,
+        y: 0.0,
+        w: 160.0,
+        h: 120.0,
+    };
+    let mut painter = Painter {
+        lens: camera.lens(hang, viewport),
+        width: 160,
+        height: 120,
+        tris: Vec::new(),
+        dynamic: Vec::new(),
+        live: true,
+    };
+    draw_lamp_post(&mut painter, LAMP_AT.0, LAMP_AT.1);
+    assert!(!painter.dynamic.is_empty());
+    let layer = split_layer(std::mem::take(&mut painter.dynamic));
+    let mut color = vec![0u32; 160 * 120];
+    let mut depth = vec![f32::MAX; 160 * 120];
+    rasterize(
+        (&mut color, &mut depth),
+        160,
+        120,
+        Prefill::Sky(Sky {
+            sun: None,
+            radius: 0.0,
+        }),
+        &GroundCache::default(),
+        &[(&layer.0, &layer.1)],
+    );
+    let warm = color
+        .iter()
+        .filter(|px| {
+            let red = *px >> 16;
+            let blue = *px & 0xff;
+            red > 90 && red > blue + 20
+        })
+        .count();
+    assert!(warm > 4, "{warm}");
+}
+
+#[test]
+fn a_finished_quest_relic_can_be_examined_on_its_tile() {
+    let now = Instant::now();
+    let mut view = field_with_a_wall();
+    view.you = Some(shopper(None));
+    assert!(tile_menu(&view, 30, 6, now).is_empty());
+    view.you.as_mut().unwrap().journal = vec![side(QuestId::Lantern, SideStage::Done)];
+    let lamp = tile_menu(&view, 30, 6, now);
+    assert_eq!(
+        lamp.iter().map(MenuRow::plain).collect::<Vec<_>>(),
+        vec!["Examine Lamp post".to_string(), "Cancel".to_string()]
+    );
+    assert!(matches!(
+        lamp[0].act,
+        MenuAct::Examine(ref text) if text.contains("Bram")
+    ));
+    assert!(tile_menu(&view, 16, 42, now).is_empty());
+    view.you.as_mut().unwrap().journal = vec![side(QuestId::Hides, SideStage::Done)];
+    let mill = tile_menu(&view, 16, 42, now);
+    assert_eq!(mill[0].parts[1].0, "Mill wheel");
+    view.you.as_mut().unwrap().quest = QuestStage::Done;
+    view.you.as_mut().unwrap().journal.clear();
+    let banner = tile_menu(&view, 5, 4, now);
+    assert_eq!(banner[0].parts[1].0, "Banner");
+    assert!(tile_menu(&view, 58, 24, now).is_empty());
+}

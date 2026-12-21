@@ -1,0 +1,215 @@
+pub(crate) mod actors;
+pub(crate) mod composite;
+pub(crate) mod effects;
+pub(crate) mod loot;
+pub(crate) mod materials;
+pub(crate) mod painter;
+pub(crate) mod props;
+pub(crate) mod raster;
+pub(crate) mod scenery;
+pub(crate) mod terrain;
+
+use std::time::Instant;
+
+use barrow_proto::ground;
+
+use crate::camera::{Camera};
+use crate::hud::quest_marks::{quest_marks};
+use crate::math::{P3, add, normalize, scale};
+use crate::render::actors::{draw_figure, draw_npc, monster_aim, player_aim, pose_for, pose_sprite};
+use crate::render::effects::{draw_fire, draw_marker, draw_path_mark, draw_tile_fill, draw_tile_outline};
+use crate::render::loot::{draw_loot, loot_spots};
+use crate::render::painter::{Painter};
+use crate::render::props::{WAYSTONE_AT, draw_quest_changes, draw_waystone, within_reach};
+use crate::render::raster::{SceneBuffer, Sky, StaticKey, present_scene};
+use crate::render::scenery::{draw_furnace_fire, draw_resource};
+use crate::render::terrain::{draw_tile};
+use crate::theme::{OTHER, SKIN, YOU};
+use crate::view::{View, chebyshev, occupied, walk_path};
+
+pub(crate) fn render_world(
+    scene: &mut SceneBuffer,
+    view: &mut View,
+    camera: &Camera,
+    focus: P3,
+    hover: Option<(i32, i32)>,
+    now: Instant,
+    time_secs: f32,
+) {
+    let viewport = scene.viewport();
+    let lens = camera.lens(focus, viewport);
+    let mut p = Painter {
+        lens,
+        width: scene.width as i32,
+        height: scene.height as i32,
+        tris: Vec::new(),
+        dynamic: Vec::with_capacity(4096),
+        live: false,
+    };
+    let tick = view.tick();
+    let time_ms = (time_secs * 1000.0) as u32;
+    let (px, py) = view
+        .you
+        .as_ref()
+        .map(|you| (you.x, you.y))
+        .unwrap_or((0, 0));
+    let reach = view.view_radius + 3;
+    let x0 = (px - reach).max(0);
+    let y0 = (py - reach).max(0);
+    let x1 = (px + reach + 1).min(view.width);
+    let y1 = (py + reach + 1).min(view.height);
+    let key = StaticKey::of(&lens, scene, view, (px, py));
+    let rebuild = scene.base_key != Some(key);
+    if rebuild {
+        scene.ground.prepare(view, (px, py), reach);
+        p.tris.reserve(16_384);
+    }
+    let mut furnaces = Vec::new();
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let ch = view.tile_at(x, y);
+            if ch == ground::FURNACE {
+                furnaces.push((x, y));
+            }
+            let water = ch == '~';
+            if !water && !rebuild {
+                continue;
+            }
+            p.live = water;
+            let dim = chebyshev(px, py, x, y) > view.view_radius;
+            draw_tile(&mut p, view, x, y, dim, time_ms);
+        }
+    }
+    p.live = true;
+    for (x, y) in furnaces {
+        draw_furnace_fire(&mut p, view, x, y, time_secs);
+    }
+    if within_reach(px, py, WAYSTONE_AT, reach) {
+        draw_waystone(&mut p, WAYSTONE_AT.0, WAYSTONE_AT.1, false);
+    }
+    if let Some(you) = view.you.as_ref() {
+        draw_quest_changes(&mut p, you, time_secs, (px, py), reach);
+    }
+    let standing = view.you_motion.map(|motion| occupied(&motion, now, tick));
+    if let Some(goal) = view.destination {
+        if let Some(start) = standing {
+            for (tx, ty) in walk_path(view, start, goal) {
+                if (tx, ty) != goal && within_reach(px, py, (tx as f32, ty as f32), reach) {
+                    draw_path_mark(&mut p, tx as f32, ty as f32);
+                }
+            }
+        }
+        if within_reach(px, py, (goal.0 as f32, goal.1 as f32), reach)
+            && !view.wall_at(goal.0, goal.1)
+        {
+            draw_tile_fill(&mut p, goal.0 as f32, goal.1 as f32, 0.03, 0xf0d35a, 0.40);
+            draw_tile_outline(
+                &mut p,
+                goal.0 as f32,
+                goal.1 as f32,
+                0.05,
+                0xf5d76e,
+                0.02,
+                0.07,
+            );
+        }
+    }
+    if let Some((sx, sy)) = standing {
+        if sx >= 0 && sy >= 0 && sx < view.width && sy < view.height {
+            draw_tile_outline(&mut p, sx as f32, sy as f32, 0.07, 0x3ad4e0, 0.05, 0.045);
+        }
+    }
+    if let Some((hx, hy)) = hover {
+        if within_reach(px, py, (hx as f32, hy as f32), reach)
+            && hx >= 0
+            && hy >= 0
+            && hx < view.width
+            && hy < view.height
+            && !view.wall_at(hx, hy)
+        {
+            draw_marker(&mut p, hx, hy);
+        }
+    }
+    for spot in loot_spots(&view.ground) {
+        if within_reach(px, py, (spot.x, spot.y), reach) {
+            draw_loot(&mut p, &spot);
+        }
+    }
+    for node in &view.resources {
+        if within_reach(px, py, (node.x as f32, node.y as f32), reach) {
+            draw_resource(&mut p, node, time_secs);
+        }
+    }
+    for fire in &view.fires {
+        if within_reach(px, py, (fire.x as f32 + 0.5, fire.y as f32 + 0.5), reach) {
+            draw_fire(&mut p, fire.x, fire.y, time_secs);
+        }
+    }
+    let stage = view.you.as_ref().map(|you| you.quest);
+    let player_at = view.you_motion.map(|motion| motion.at(now, tick));
+    for sprite in view.npcs.values_mut() {
+        if !within_reach(px, py, (sprite.tile_x as f32, sprite.tile_y as f32), reach) {
+            continue;
+        }
+        let marked =
+            stage.is_some_and(|stage| quest_marks(stage).iter().any(|kind| sprite.kind == *kind));
+        let aim = player_at.and_then(|(px, py)| monster_aim(sprite, px, py, now, tick));
+        draw_npc(&mut p, sprite, now, tick, time_secs, marked, aim);
+    }
+    for sprite in view.others.values_mut() {
+        if !within_reach(px, py, (sprite.tile_x as f32, sprite.tile_y as f32), reach) {
+            continue;
+        }
+        let ((x, y, feet), pose) = pose_sprite(sprite, now, tick, time_secs, None);
+        draw_figure(
+            &mut p,
+            x,
+            y,
+            feet,
+            (OTHER, 0x245e58, SKIN),
+            &pose,
+            sprite.weapon,
+            sprite.armor,
+        );
+    }
+    if let Some(motion) = view.you_motion {
+        let mut facing = view.you_facing;
+        let mut swing = view.you_swing;
+        let mut flinch = view.you_flinch;
+        let aim = player_aim(view, now, tick);
+        let ((x, y, feet), pose) = pose_for(
+            &mut facing,
+            &motion,
+            &mut swing,
+            &mut flinch,
+            now,
+            tick,
+            time_secs,
+            aim,
+        );
+        view.you_facing = facing;
+        view.you_swing = swing;
+        view.you_flinch = flinch;
+        let (weapon, armor) = view
+            .you
+            .as_ref()
+            .map(|you| (you.weapon, you.armor))
+            .unwrap_or((None, None));
+        draw_figure(
+            &mut p,
+            x,
+            y,
+            feet,
+            (YOU, 0x1d3f6e, SKIN),
+            &pose,
+            weapon,
+            armor,
+        );
+    }
+    let sun_at = add(focus, scale(normalize((0.55, 0.22, 0.80)), 90.0));
+    let sky = Sky {
+        sun: lens.project(sun_at).map(|(x, y, _)| (x, y)),
+        radius: 0.3 * viewport.h,
+    };
+    present_scene(scene, key, sky, rebuild.then_some(p.tris), p.dynamic);
+}

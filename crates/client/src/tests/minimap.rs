@@ -1,0 +1,154 @@
+use std::time::Instant;
+
+use winit::dpi::PhysicalPosition;
+
+use crate::camera::{Camera};
+use crate::hud::minimap::{MapChrome, MapPick, NEEDLE, follow_map, map_chrome, map_ink, map_pick, paint_map, player_origin, screen_basis, screen_offset, world_offset};
+use crate::layout::{MARGIN, Viewport, layout};
+use crate::net::{Cmd};
+use crate::tests::tiny_world;
+use crate::theme::{BG, YOU};
+
+#[test]
+fn the_compass_sits_above_the_minimap_in_the_top_right() {
+    let view_w = layout(1100, 760).view_w;
+    let chrome = map_chrome(view_w);
+    assert!(chrome.compass.0 > view_w / 2);
+    assert!(chrome.map.0 > view_w / 2);
+    assert_eq!(chrome.compass.0 + chrome.compass_r, view_w - MARGIN);
+    assert_eq!(chrome.map.0 + chrome.map_r, view_w - MARGIN);
+    assert_eq!(chrome.compass.1 - chrome.compass_r, MARGIN);
+    let compass_bottom = chrome.compass.1 + chrome.compass_r;
+    let map_top = chrome.map.1 - chrome.map_r;
+    assert!(map_top - compass_bottom >= 4);
+    assert!(chrome.map.1 + chrome.map_r < layout(1100, 760).view_h);
+}
+
+#[test]
+fn the_compass_and_map_follow_the_camera() {
+    let viewport = Viewport {
+        x: 0.0,
+        y: 0.0,
+        w: 480.0,
+        h: 360.0,
+    };
+    let focus = (30.0, 20.0, 1.0);
+    for pitch in [0.30_f32, 0.72, 1.15] {
+        for yaw in [0.0, 0.8, -1.4, 2.5, 3.9] {
+            let mut camera = Camera::new();
+            camera.pitch = pitch;
+            camera.yaw = yaw;
+            let basis = screen_basis(camera);
+            let origin = camera.project(focus, focus, viewport).unwrap();
+            for world in [(0.0, -1.5), (1.5, 0.0), (0.0, 1.5), (-1.5, 0.0)] {
+                let point = (focus.0 + world.0, focus.1 + world.1, focus.2);
+                let screen = camera.project(point, focus, viewport).unwrap();
+                let (mx, my) = screen_offset(basis, world.0, world.1);
+                let sx = screen.x - origin.x;
+                let sy = screen.y - origin.y;
+                let sl = (sx * sx + sy * sy).sqrt().max(1e-4);
+                let ml = (mx * mx + my * my).sqrt().max(1e-4);
+                let dot = (sx / sl) * (mx / ml) + (sy / sl) * (my / ml);
+                assert!(
+                    dot > 0.8,
+                    "pitch {pitch} yaw {yaw} world {world:?} screen ({sx:.1},{sy:.1}) map ({mx:.1},{my:.1}) dot {dot:.3}"
+                );
+            }
+            let (sx, sy) = screen_offset(basis, 3.0, -4.0);
+            let (east, south) = world_offset(basis, sx, sy);
+            assert!((east - 3.0).abs() < 1e-4 && (south + 4.0).abs() < 1e-4);
+        }
+    }
+}
+
+#[test]
+fn clicking_the_compass_looks_north() {
+    let mut camera = Camera::new();
+    for yaw in [0.2, -0.4, 2.2, 5.8, -3.0] {
+        camera.yaw = yaw;
+        camera.face_north();
+        let (_, _, _, forward) = camera.axes((0.0, 0.0, 0.0));
+        assert!(forward.0.abs() < 0.02, "{yaw} -> {}", camera.yaw);
+        assert!(forward.1 < -0.4, "{yaw}");
+        assert!((camera.yaw - yaw).abs() <= std::f32::consts::PI + 0.01);
+    }
+}
+
+fn needle_mean(buffer: &[u32], width: u32, chrome: MapChrome) -> (i32, i32) {
+    let (cx, cy) = chrome.compass;
+    let r = chrome.compass_r + 1;
+    let mut sx = 0;
+    let mut sy = 0;
+    let mut n = 0;
+    for y in (cy - r).max(0)..=cy + r {
+        for x in (cx - r).max(0)..=cx + r {
+            if buffer[(y as u32 * width + x as u32) as usize] == NEEDLE {
+                sx += x;
+                sy += y;
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 4, "needle pixels {n}");
+    (sx / n, sy / n)
+}
+
+#[test]
+fn the_needle_points_north_and_the_map_scrolls_with_it() {
+    let width = 900u32;
+    let height = 400u32;
+    let layout = layout(width, height);
+    let view = tiny_world();
+    let now = Instant::now();
+    let chrome = map_chrome(layout.view_w);
+    let mut camera = Camera::new();
+    camera.face_north();
+    let mut buffer = vec![BG; (width * height) as usize];
+    paint_map(&mut buffer, width, height, &view, &camera, &layout, now);
+    let (_, ny) = needle_mean(&buffer, width, chrome);
+    assert!(
+        ny < chrome.compass.1 - 3,
+        "needle y {ny} center {}",
+        chrome.compass.1
+    );
+    assert_eq!(view.tile_at(6, 0), '#');
+    assert_ne!(map_ink(&view, 6, 0), map_ink(&view, 6, 6));
+    let above = (chrome.map.1 - 8) as u32 * width + chrome.map.0 as u32;
+    assert_eq!(buffer[above as usize], map_ink(&view, 6, 0));
+    let center = chrome.map.1 as u32 * width + chrome.map.0 as u32;
+    assert_eq!(buffer[center as usize], YOU);
+    let origin = player_origin(&view, now);
+    let on_compass = PhysicalPosition::new(chrome.compass.0 as f64, chrome.compass.1 as f64);
+    assert_eq!(
+        map_pick(&chrome, camera, origin, on_compass),
+        Some(MapPick::North)
+    );
+    let on_north = PhysicalPosition::new(chrome.map.0 as f64, (chrome.map.1 - 8) as f64);
+    assert_eq!(
+        map_pick(&chrome, camera, origin, on_north),
+        Some(MapPick::Tile(6, 0))
+    );
+    assert!(map_pick(&chrome, camera, origin, PhysicalPosition::new(4.0, 4.0)).is_none());
+    camera.yaw = std::f32::consts::PI;
+    buffer.fill(BG);
+    paint_map(&mut buffer, width, height, &view, &camera, &layout, now);
+    let (_, sy) = needle_mean(&buffer, width, chrome);
+    assert!(
+        sy > chrome.compass.1 + 3,
+        "needle y {sy} center {}",
+        chrome.compass.1
+    );
+}
+
+#[test]
+fn a_minimap_click_walks_on_open_ground_and_ignores_walls() {
+    let mut view = tiny_world();
+    assert!(follow_map(&mut view, 6, 0).is_none());
+    assert!(view.destination.is_none());
+    assert!(matches!(
+        follow_map(&mut view, 7, 3),
+        Some(Cmd::Walk { x: 7, y: 3 })
+    ));
+    assert_eq!(view.destination, Some((7, 3)));
+    assert!(view.you_focus.is_none());
+}

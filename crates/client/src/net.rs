@@ -1,0 +1,149 @@
+use std::io;
+
+use barrow_proto::proto::{
+    ClientMsg,
+    ItemKind, Recipe, ServerMsg,
+};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::tcp::OwnedWriteHalf;
+use tokio::net::TcpStream;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+
+
+pub(crate) enum Cmd {
+    Walk { x: i32, y: i32 },
+    Attack { npc: u64 },
+    Talk { npc: u64 },
+    Say { text: String },
+    Eat,
+    Use { slot: u8 },
+    Buy { kind: ItemKind },
+    Sell { kind: ItemKind },
+    Take { item: u64 },
+    Shift { from: u8, to: u8 },
+    Split { slot: u8 },
+    Choose { option: u8 },
+    Gather { node: u64 },
+    Make { recipe: Recipe, tier: u8 },
+    Unequip { weapon: bool },
+    Close,
+}
+
+pub(crate) enum Incoming {
+    Packet(ServerMsg),
+    Lost(String),
+}
+
+pub(crate) fn spawn_net(
+    name: String,
+    addr: String,
+) -> (UnboundedSender<Cmd>, std::sync::mpsc::Receiver<Incoming>) {
+    let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (in_tx, in_rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("net".into())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            runtime.block_on(net_loop(name, addr, cmd_rx, in_tx));
+        })
+        .expect("net thread");
+    (cmd_tx, in_rx)
+}
+
+async fn net_loop(
+    name: String,
+    addr: String,
+    mut cmds: UnboundedReceiver<Cmd>,
+    incoming: std::sync::mpsc::Sender<Incoming>,
+) {
+    let stream = match TcpStream::connect(&addr).await {
+        Ok(stream) => stream,
+        Err(err) => {
+            let _ = incoming.send(Incoming::Lost(format!(
+                "Cannot reach {addr} ({err}). Start the server with cargo run."
+            )));
+            return;
+        }
+    };
+    let _ = stream.set_nodelay(true);
+    let (read, mut write) = stream.into_split();
+    if write_msg(&mut write, &ClientMsg::Join { name })
+        .await
+        .is_err()
+    {
+        let _ = incoming.send(Incoming::Lost("The connection closed before join.".into()));
+        return;
+    }
+
+    let (line_tx, mut lines) = tokio::sync::mpsc::unbounded_channel();
+    let reader = tokio::spawn(async move {
+        let mut incoming_lines = BufReader::new(read).lines();
+        while let Ok(Some(line)) = incoming_lines.next_line().await {
+            if line_tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+
+    loop {
+        tokio::select! {
+            line = lines.recv() => {
+                match line {
+                    Some(line) if line.is_empty() => {}
+                    Some(line) => match serde_json::from_str::<ServerMsg>(&line) {
+                        Ok(message) => {
+                            if incoming.send(Incoming::Packet(message)).is_err() {
+                                break;
+                            }
+                        }
+                        Err(_) => {
+                            let _ = incoming.send(Incoming::Lost(
+                                "The server sent a line this client could not read.".into(),
+                            ));
+                        }
+                    },
+                    None => {
+                        let _ = incoming.send(Incoming::Lost("Disconnected.".into()));
+                        break;
+                    }
+                }
+            }
+            cmd = cmds.recv() => {
+                let Some(cmd) = cmd else { break };
+                let message = match cmd {
+                    Cmd::Walk { x, y } => ClientMsg::Walk { x, y },
+                    Cmd::Attack { npc } => ClientMsg::Attack { npc },
+                    Cmd::Talk { npc } => ClientMsg::Talk { npc },
+                    Cmd::Say { text } => ClientMsg::Say { text },
+                    Cmd::Eat => ClientMsg::Eat,
+                    Cmd::Use { slot } => ClientMsg::Use { slot },
+                    Cmd::Buy { kind } => ClientMsg::Buy { kind },
+                    Cmd::Sell { kind } => ClientMsg::Sell { kind },
+                    Cmd::Take { item } => ClientMsg::Take { item },
+                    Cmd::Shift { from, to } => ClientMsg::Shift { from, to },
+                    Cmd::Split { slot } => ClientMsg::Split { slot },
+                    Cmd::Choose { option } => ClientMsg::Choose { option },
+                    Cmd::Gather { node } => ClientMsg::Gather { node },
+                    Cmd::Make { recipe, tier } => ClientMsg::Make { recipe, tier },
+                    Cmd::Unequip { weapon } => ClientMsg::Unequip { weapon },
+                    Cmd::Close => ClientMsg::Close,
+                };
+                if write_msg(&mut write, &message).await.is_err() {
+                    let _ = incoming.send(Incoming::Lost("Disconnected.".into()));
+                    break;
+                }
+            }
+        }
+    }
+    reader.abort();
+}
+
+async fn write_msg(write: &mut OwnedWriteHalf, message: &ClientMsg) -> io::Result<()> {
+    let mut line = serde_json::to_string(message)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    line.push('\n');
+    write.write_all(line.as_bytes()).await
+}

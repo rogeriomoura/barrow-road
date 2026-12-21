@@ -1,0 +1,472 @@
+
+use barrow_proto::proto::{
+    ItemKind, Recipe,
+    SelfView, Skill, SlotState,
+};
+use winit::dpi::PhysicalPosition;
+
+use crate::hud::menus::{MenuAct, MenuRow, article, examine_item};
+use crate::hud::sheets::{Sheet, bag_chrome, equipment_chrome, equipment_hover, worn_line_box};
+use crate::hud::shop::{sell_price, shop_window, shopping};
+use crate::hud::widgets::{fill_rect, inset};
+use crate::icons::{Overlay, Picture, overlay, paint_icon};
+use crate::items::{bar_of, item_title, metal_word, piece_label, skill_level_of, smelt_inputs, tier_need, wood_word};
+use crate::layout::{HitBox, INV_COLS, INV_ROWS, Layout, SAY_BAND, SLOT_PX};
+use crate::text::{LINE, TextRun, Weight, draw_text, text_width};
+use crate::theme::{CHROME_EDGE, DIM, HOVER, INK};
+use crate::view::{View};
+
+pub(crate) fn coin_total(slots: &[barrow_proto::proto::SlotState]) -> u32 {
+    slots
+        .iter()
+        .filter(|slot| slot.kind == ItemKind::Coin)
+        .map(|slot| slot.count)
+        .sum()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UiAction {
+    Buy(ItemKind),
+    Sell(ItemKind),
+    Refuse(ItemKind),
+    Use(u8),
+    Unequip(bool),
+    Close,
+    Block,
+}
+
+pub(crate) struct BagDrag {
+    pub(crate) slot: u8,
+    pub(crate) origin: PhysicalPosition<f64>,
+}
+
+pub(crate) fn filled_bag_slot(
+    layout: &Layout,
+    view: &View,
+    sheet: Option<Sheet>,
+    position: PhysicalPosition<f64>,
+) -> Option<u8> {
+    if sheet != Some(Sheet::Inventory) {
+        return None;
+    }
+    let you = view.you.as_ref()?;
+    if shopping(you)
+        .and_then(|shop| shop_window(layout, shop))
+        .is_some_and(|window| window.frame.contains(position))
+    {
+        return None;
+    }
+    let bag = bag_chrome(layout);
+    let slot = slot_under(bag.grid_x, bag.grid_y, position)?;
+    you.slots
+        .iter()
+        .any(|item| item.index == slot && item.count > 0)
+        .then_some(slot)
+}
+
+fn craft_row(label: &str, recipe: Recipe, tier: u8) -> MenuRow {
+    MenuRow {
+        parts: vec![(label.into(), INK)],
+        act: MenuAct::Make { recipe, tier },
+    }
+}
+
+fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
+    if shopping(you).is_some() {
+        return Vec::new();
+    }
+    let mut rows = Vec::new();
+    match item.kind {
+        ItemKind::Log => {
+            rows.push(craft_row("Light a fire", Recipe::Fire, 0));
+            let level = skill_level_of(you, Skill::Woodworking);
+            for tier in 0..3u8 {
+                if level < tier_need(tier) {
+                    break;
+                }
+                let wood = wood_word(tier);
+                rows.push(craft_row(&format!("Craft a {wood} bow"), Recipe::Bow, tier));
+                rows.push(craft_row(
+                    &format!("Make {wood} arrows"),
+                    Recipe::Arrows,
+                    tier,
+                ));
+            }
+        }
+        ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre | ItemKind::Coal => {
+            let level = skill_level_of(you, Skill::Blacksmithing);
+            for tier in 0..3u8 {
+                if level >= tier_need(tier) && smelt_inputs(tier).contains(&item.kind) {
+                    let bar = item_title(bar_of(tier)).to_lowercase();
+                    rows.push(craft_row(
+                        &format!("Smelt {} {bar}", article(&bar)),
+                        Recipe::Smelt,
+                        tier,
+                    ));
+                }
+            }
+        }
+        ItemKind::Fish => rows.push(craft_row("Cook the fish", Recipe::Cook, 0)),
+        ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => {
+            let level = skill_level_of(you, Skill::Blacksmithing);
+            if let Some(tier) = (0..3u8).find(|&tier| bar_of(tier) == item.kind) {
+                if level >= tier_need(tier) {
+                    let metal = metal_word(tier);
+                    rows.push(craft_row(
+                        &format!("Smith {} {metal} blade", article(metal)),
+                        Recipe::Blade,
+                        tier,
+                    ));
+                    rows.push(craft_row(
+                        &format!("Smith {metal} mail"),
+                        Recipe::Mail,
+                        tier,
+                    ));
+                }
+            }
+        }
+        _ => {}
+    }
+    rows
+}
+
+pub(crate) fn bag_menu(you: &SelfView, slot: u8) -> Vec<MenuRow> {
+    let Some(item) = you
+        .slots
+        .iter()
+        .find(|item| item.index == slot && item.count > 0)
+    else {
+        return Vec::new();
+    };
+    let name = item_title(item.kind);
+    let mut rows = vec![primary_row(you, slot, item)];
+    rows.extend(craft_rows(you, item));
+    rows.push(MenuRow {
+        parts: vec![("Examine ".into(), DIM), (name.into(), 0xe8a95a)],
+        act: MenuAct::Examine(examine_item(item.kind).into()),
+    });
+    if item.count > 1 {
+        rows.push(MenuRow {
+            parts: vec![("Split".into(), INK)],
+            act: MenuAct::Split(slot),
+        });
+    }
+    rows.push(MenuRow {
+        parts: vec![("Cancel".into(), DIM)],
+        act: MenuAct::Cancel,
+    });
+    rows
+}
+
+fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
+    let name = item_title(item.kind);
+    match bag_action(you, slot) {
+        UiAction::Sell(kind) => {
+            let price = shopping(you)
+                .and_then(|shop| sell_price(shop, kind))
+                .unwrap_or(0);
+            MenuRow {
+                parts: vec![
+                    (format!("Sell {name}"), INK),
+                    (format!(" \u{2014} {price} coins"), 0xe2b340),
+                ],
+                act: MenuAct::Sell(kind),
+            }
+        }
+        UiAction::Refuse(kind) => MenuRow {
+            parts: vec![(format!("Use {name}"), INK)],
+            act: MenuAct::Refuse(kind),
+        },
+        _ if item.kind == ItemKind::Meat => MenuRow {
+            parts: vec![(format!("Eat {name}"), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+        _ if item.kind == ItemKind::CookedFish => MenuRow {
+            parts: vec![(format!("Eat {}", piece_label(item)), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+        _ if matches!(item.kind, ItemKind::Blade | ItemKind::Bow) => MenuRow {
+            parts: vec![(format!("Wield {}", piece_label(item)), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+        _ if item.kind == ItemKind::Mail => MenuRow {
+            parts: vec![(format!("Wear {}", piece_label(item)), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+        _ => MenuRow {
+            parts: vec![(format!("Use {name}"), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+    }
+}
+
+pub(crate) fn bag_action(you: &SelfView, slot: u8) -> UiAction {
+    let item = you
+        .slots
+        .iter()
+        .find(|item| item.index == slot && item.count > 0);
+    match (shopping(you), item) {
+        (None, _) => UiAction::Use(slot),
+        (Some(_), None) => UiAction::Block,
+        (Some(shop), Some(item)) if sell_price(shop, item.kind).is_some() => {
+            UiAction::Sell(item.kind)
+        }
+        (Some(_), Some(item)) => UiAction::Refuse(item.kind),
+    }
+}
+
+pub(crate) fn ui_action(
+    layout: &Layout,
+    you: &SelfView,
+    sheet: Option<Sheet>,
+    position: PhysicalPosition<f64>,
+) -> Option<UiAction> {
+    if let Some(window) = shopping(you).and_then(|shop| shop_window(layout, shop)) {
+        if window.close.contains(position) {
+            return Some(UiAction::Close);
+        }
+        if let Some((_, kind, _)) = window.stock_at(position) {
+            return Some(UiAction::Buy(kind));
+        }
+        if window.frame.contains(position) {
+            return Some(UiAction::Block);
+        }
+    }
+    if sheet == Some(Sheet::Equipment) {
+        return equipment_action(layout, you, position);
+    }
+    if sheet != Some(Sheet::Inventory) {
+        return None;
+    }
+    if worn_line_box(layout).contains(position) {
+        if you.weapon.is_some() {
+            return Some(UiAction::Unequip(true));
+        }
+        if you.armor.is_some() {
+            return Some(UiAction::Unequip(false));
+        }
+        return Some(UiAction::Block);
+    }
+    let bag = bag_chrome(layout);
+    slot_under(bag.grid_x, bag.grid_y, position).map(|slot| bag_action(you, slot))
+}
+
+fn equipment_action(
+    layout: &Layout,
+    you: &SelfView,
+    position: PhysicalPosition<f64>,
+) -> Option<UiAction> {
+    let gear = equipment_chrome(layout, Some(you));
+    if gear.weapon.contains(position) {
+        return Some(if you.weapon.is_some() {
+            UiAction::Unequip(true)
+        } else {
+            UiAction::Block
+        });
+    }
+    if gear.armor.contains(position) {
+        return Some(if you.armor.is_some() {
+            UiAction::Unequip(false)
+        } else {
+            UiAction::Block
+        });
+    }
+    if let Some((slot, _, _)) = gear.pack.iter().find(|(_, hit, _)| hit.contains(position)) {
+        return Some(UiAction::Use(*slot));
+    }
+    gear.frame.contains(position).then_some(UiAction::Block)
+}
+
+pub(crate) enum ItemHover {
+    Nothing,
+    Blocked,
+    Label {
+        parts: Vec<(String, u32)>,
+        cell: HitBox,
+    },
+}
+
+pub(crate) fn bag_cell(panel_x: i32, top: i32, slot: u8) -> HitBox {
+    let (col, row) = (slot as i32 % INV_COLS, slot as i32 / INV_COLS);
+    HitBox {
+        x: panel_x + col * SLOT_PX,
+        y: top + row * SLOT_PX,
+        w: SLOT_PX - 2,
+        h: SLOT_PX - 2,
+    }
+}
+
+pub(crate) fn item_hover(
+    layout: &Layout,
+    you: &SelfView,
+    sheet: Option<Sheet>,
+    position: PhysicalPosition<f64>,
+) -> ItemHover {
+    let price = |amount: u32| (format!(" \u{2014} {amount} coins"), 0xe2b340);
+    let shop = shopping(you);
+    if let Some(window) = shop.and_then(|shop| shop_window(layout, shop)) {
+        if let Some((cell, kind, cost)) = window.stock_at(position) {
+            let parts = vec![(format!("Buy {}", item_title(kind)), INK), price(cost)];
+            return ItemHover::Label { parts, cell };
+        }
+        if window.frame.contains(position) {
+            return ItemHover::Blocked;
+        }
+    }
+    if sheet == Some(Sheet::Equipment) {
+        return equipment_hover(layout, you, position);
+    }
+    if sheet != Some(Sheet::Inventory) {
+        return ItemHover::Nothing;
+    }
+    let bag = bag_chrome(layout);
+    let Some(slot) = slot_under(bag.grid_x, bag.grid_y, position) else {
+        return ItemHover::Nothing;
+    };
+    let Some(item) = you
+        .slots
+        .iter()
+        .find(|item| item.index == slot && item.count > 0)
+    else {
+        return ItemHover::Blocked;
+    };
+    let cell = bag_cell(bag.grid_x, bag.grid_y, slot);
+    let name = item_title(item.kind);
+    let parts = match shop.map(|shop| (shop, sell_price(shop, item.kind))) {
+        Some((_, Some(value))) => vec![(format!("Sell {name}"), INK), price(value)],
+        Some((shop, None)) => vec![
+            (name.to_string(), INK),
+            (format!(" \u{2014} {} won't buy this", shop.name), DIM),
+        ],
+        None if item.kind == ItemKind::Meat => vec![(format!("Eat {name}"), INK)],
+        None if item.kind == ItemKind::CookedFish => {
+            vec![(format!("Eat {}", piece_label(item)), INK)]
+        }
+        None if matches!(item.kind, ItemKind::Blade | ItemKind::Bow) => {
+            vec![(format!("Wield {}", piece_label(item)), INK)]
+        }
+        None if item.kind == ItemKind::Mail => vec![(format!("Wear {}", piece_label(item)), INK)],
+        None => vec![(name.to_string(), INK)],
+    };
+    ItemHover::Label { parts, cell }
+}
+
+fn ui_hover_box(cursor: (i32, i32), label_w: i32, win_w: u32, win_h: u32) -> HitBox {
+    let w = label_w + 10;
+    let h = LINE + 4;
+    let x = (cursor.0 + 14).min(win_w as i32 - w - 2).max(2);
+    let y = (cursor.1 + 16).min(win_h as i32 - SAY_BAND - h - 2).max(2);
+    HitBox { x, y, w, h }
+}
+
+pub(crate) fn paint_item_hover(
+    layout: &Layout,
+    width: u32,
+    height: u32,
+    _view: &View,
+    you: &SelfView,
+    position: PhysicalPosition<f64>,
+    sheet: Option<Sheet>,
+) -> bool {
+    let (parts, cell) = match item_hover(layout, you, sheet, position) {
+        ItemHover::Nothing => return false,
+        ItemHover::Blocked => return true,
+        ItemHover::Label { parts, cell } => (parts, cell),
+    };
+    let label_w: i32 = parts.iter().map(|(text, _)| text_width(text)).sum();
+    let frame = ui_hover_box(
+        (position.x as i32, position.y as i32),
+        label_w,
+        width,
+        height,
+    );
+    overlay(Overlay::Edge(cell, HOVER));
+    overlay(Overlay::Shade(frame, 0x0d0c0a, 0.86));
+    overlay(Overlay::Edge(frame, CHROME_EDGE));
+    let mut x = frame.x + 5;
+    for (text, color) in parts {
+        let advance = text_width(&text);
+        overlay(Overlay::Text(TextRun {
+            x,
+            y: frame.y + (frame.h - 8) / 2,
+            text,
+            color,
+            weight: Weight::Regular,
+        }));
+        x += advance;
+    }
+    true
+}
+
+pub(crate) fn slot_under(panel_x: i32, top: i32, position: PhysicalPosition<f64>) -> Option<u8> {
+    let lx = position.x as i32 - panel_x;
+    let ly = position.y as i32 - top;
+    if lx < 0 || ly < 0 {
+        return None;
+    }
+    let col = lx / SLOT_PX;
+    let row = ly / SLOT_PX;
+    if col >= INV_COLS || row >= INV_ROWS || lx % SLOT_PX >= SLOT_PX - 2 {
+        return None;
+    }
+    Some((row * INV_COLS + col) as u8)
+}
+
+pub(crate) fn draw_inventory(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    panel_x: i32,
+    top: i32,
+    slots: &[SlotState],
+) {
+    for slot in 0..(INV_ROWS * INV_COLS) as u8 {
+        let cell = bag_cell(panel_x, top, slot);
+        fill_rect(
+            buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f,
+        );
+        let Some(item) = slots
+            .iter()
+            .find(|item| item.index == slot && item.count > 0)
+        else {
+            continue;
+        };
+        let counted = item.count > 1 || item.kind == ItemKind::Coin;
+        let icon = inset(cell, 2);
+        let picture = Picture::Item(item.kind, item.tier);
+        if counted {
+            paint_icon(
+                picture,
+                HitBox {
+                    y: icon.y + 4,
+                    h: icon.h - 3,
+                    ..icon
+                },
+            );
+            draw_text(
+                cell.x + 2,
+                cell.y + 1,
+                &stack_label(item.count),
+                stack_color(item.count),
+            );
+        } else {
+            paint_icon(picture, icon);
+        }
+    }
+}
+
+fn stack_label(count: u32) -> String {
+    match count {
+        0..=99_999 => count.to_string(),
+        100_000..=9_999_999 => format!("{}K", count / 1000),
+        _ => format!("{}M", count / 1_000_000),
+    }
+}
+
+fn stack_color(count: u32) -> u32 {
+    match count {
+        0..=99_999 => 0xf3d34a,
+        100_000..=9_999_999 => 0xf2f2f2,
+        _ => 0x5ee08a,
+    }
+}

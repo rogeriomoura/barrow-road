@@ -1,0 +1,409 @@
+
+use barrow_proto::ground;
+
+use crate::hud::menus::{is_station};
+use crate::math::{P3};
+use crate::render::raster::{Material, run_parallel};
+use crate::render::terrain::{ground_material};
+use crate::theme::{hash2, lerp_rgb, mix_color, shift_color};
+use crate::view::{View, chebyshev};
+
+pub(crate) const GROUND_TEXELS: usize = 64;
+
+#[derive(Default)]
+pub(crate) struct GroundCache {
+    pub(crate) width: i32,
+    pub(crate) height: i32,
+    pub(crate) tiles: Vec<Option<(Material, Box<[u32]>)>>,
+}
+
+impl GroundCache {
+    pub(crate) fn prepare(&mut self, view: &View, center: (i32, i32), reach: i32) {
+        if self.width != view.width || self.height != view.height {
+            self.width = view.width.max(0);
+            self.height = view.height.max(0);
+            self.tiles = (0..self.width * self.height).map(|_| None).collect();
+        }
+        let keep = reach + 6;
+        let mut missing = Vec::new();
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let index = (y * self.width + x) as usize;
+                if chebyshev(center.0, center.1, x, y) > keep {
+                    self.tiles[index] = None;
+                    continue;
+                }
+                if chebyshev(center.0, center.1, x, y) > reach {
+                    continue;
+                }
+                let Some(material) = cached_ground(view.tile_at(x, y)) else {
+                    self.tiles[index] = None;
+                    continue;
+                };
+                if !matches!(self.tiles[index], Some((held, _)) if held == material) {
+                    missing.push((index, x, y, material));
+                }
+            }
+        }
+        let built = std::sync::Mutex::new(Vec::with_capacity(missing.len()));
+        run_parallel(missing, |(index, x, y, material)| {
+            let block = bake_ground(material, x, y);
+            if let Ok(mut built) = built.lock() {
+                built.push((index, material, block));
+            }
+        });
+        for (index, material, block) in built.into_inner().unwrap_or_default() {
+            self.tiles[index] = Some((material, block));
+        }
+    }
+
+    pub(crate) fn block(&self, material: Material, (x, y): (i32, i32)) -> Option<&[u32]> {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return None;
+        }
+        match self.tiles[(y * self.width + x) as usize].as_ref()? {
+            (held, block) if *held == material => Some(block),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn lookup(&self, material: Material, x: f32, y: f32) -> Option<u32> {
+        let (tx, ty) = (x.floor(), y.floor());
+        let block = self.block(material, (tx as i32, ty as i32))?;
+        Some(block_texel(block, x - tx, y - ty))
+    }
+}
+
+#[inline(always)]
+pub(crate) fn block_texel(block: &[u32], u: f32, v: f32) -> u32 {
+    let last = ((GROUND_TEXELS - 1) << 8) as i32;
+    let fixed = |t: f32| ((t * (GROUND_TEXELS * 256) as f32) as i32 - 128).clamp(0, last) as u32;
+    let (u, v) = (fixed(u), fixed(v));
+    let (u0, v0) = ((u >> 8) as usize, (v >> 8) as usize);
+    let (u1, v1) = (
+        (u0 + 1).min(GROUND_TEXELS - 1),
+        (v0 + 1).min(GROUND_TEXELS - 1),
+    );
+    let (fu, fv) = (u & 255, v & 255);
+    let (row0, row1) = (v0 * GROUND_TEXELS, v1 * GROUND_TEXELS);
+    let top = lerp_rgb(block[row0 + u0], block[row0 + u1], fu);
+    let bottom = lerp_rgb(block[row1 + u0], block[row1 + u1], fu);
+    lerp_rgb(top, bottom, fv)
+}
+
+pub(crate) fn cacheable(material: Material) -> bool {
+    matches!(
+        material,
+        Material::Grass
+            | Material::Meadow
+            | Material::Path
+            | Material::Earth
+            | Material::Cobble
+            | Material::Crypt
+    )
+}
+
+pub(crate) fn tile_of(corners: [P3; 3]) -> Option<(i32, i32)> {
+    let low = |pick: fn(&P3) -> f32| corners.iter().map(pick).fold(f32::MAX, f32::min);
+    let high = |pick: fn(&P3) -> f32| corners.iter().map(pick).fold(f32::MIN, f32::max);
+    let (tx, ty) = ((low(|p| p.0) + 1e-3).floor(), (low(|p| p.1) + 1e-3).floor());
+    let inside = high(|p| p.0) <= tx + 1.0 + 1e-3 && high(|p| p.1) <= ty + 1.0 + 1e-3;
+    inside.then_some((tx as i32, ty as i32))
+}
+
+fn cached_ground(ch: char) -> Option<Material> {
+    match ch {
+        _ if ground::tree_tier(ch).is_some() => Some(Material::Grass),
+        _ if ground::rock_ore(ch).is_some() || is_station(ch) => Some(Material::Earth),
+        _ if ground::blocks(ch) => None,
+        _ => Some(ground_material(ch)),
+    }
+}
+
+fn bake_ground(material: Material, x: i32, y: i32) -> Box<[u32]> {
+    let step = 1.0 / GROUND_TEXELS as f32;
+    let mut block = vec![0u32; GROUND_TEXELS * GROUND_TEXELS].into_boxed_slice();
+    for (v, row) in block.chunks_mut(GROUND_TEXELS).enumerate() {
+        let wy = y as f32 + (v as f32 + 0.5) * step;
+        for (u, texel) in row.iter_mut().enumerate() {
+            *texel = sample(material, x as f32 + (u as f32 + 0.5) * step, wy, 0.0);
+        }
+    }
+    block
+}
+
+pub(crate) fn sample(material: Material, x: f32, y: f32, z: f32) -> u32 {
+    match material {
+        Material::Grass => grass(x, y),
+        Material::Meadow => meadow(x, y),
+        Material::Path => path(x, y),
+        Material::Earth => earth(x, y),
+        Material::Cobble => cobble(x, y),
+        Material::Crypt => flagstone(x, y),
+        Material::TownWall => bricks(x, y, z, 0xb59672, 0x857058),
+        Material::BarrowWall => bricks(x, y, z, 0x5d5853, 0x34302d),
+        Material::Rock => rock(x, y, z),
+        Material::Moss => moss(x, y),
+        Material::Plaster => plaster(x, y, z),
+        Material::Timber => timber(x, y, z),
+        Material::Bark => bark(x, y, z),
+        Material::Roof => roof(x, y, z),
+        Material::Leaves(tier) => leaves(tier, x, y, z),
+        Material::Ore(ore) => ore_rock(ore, x, y, z),
+        Material::Water(ms) => water(x, y, ms),
+        Material::Flat(color) | Material::Glow(color) => color,
+        Material::Cloth(color) => {
+            let n = value_noise((x + y) * 14.0, z * 14.0);
+            shift_color(color, ((n - 0.5) * 16.0) as i32)
+        }
+    }
+}
+
+fn grain(color: u32, x: f32, y: f32, strength: f32) -> u32 {
+    shift_color(color, ((value_noise(x, y) - 0.5) * strength) as i32)
+}
+
+fn grass(x: f32, y: f32) -> u32 {
+    let broad = value_noise(x * 0.33 + 11.0, y * 0.33 + 7.0);
+    let patch = value_noise(x * 2.1, y * 2.1);
+    let base = mix_color(0x3f6229, 0x6b8a3e, patch * 0.55 + broad * 0.45);
+    let dry = mix_color(base, 0x8e9150, (broad - 0.6).max(0.0) * 1.4);
+    grain(dry, x * 11.0, y * 11.0, 22.0)
+}
+
+fn meadow(x: f32, y: f32) -> u32 {
+    let field = mix_color(grass(x, y), 0x93ad5c, 0.2);
+    let (u, v) = (x * 7.0, y * 7.0);
+    let cell = hash2(u.floor() as i32, v.floor() as i32);
+    if cell.is_multiple_of(61) {
+        let (fx, fy) = (u.fract() - 0.5, v.fract() - 0.5);
+        if fx * fx + fy * fy < 0.06 {
+            return if cell & 64 == 0 { 0xf2eedc } else { 0xe8c75a };
+        }
+    }
+    field
+}
+
+pub(crate) fn path(x: f32, y: f32) -> u32 {
+    let n = value_noise(x * 3.0, y * 3.0);
+    let ruts = value_noise(x * 0.7, y * 0.7);
+    let base = mix_color(0x8a6c48, 0xb39470, n * 0.7 + ruts * 0.3);
+    let (u, v) = (x * 9.0, y * 9.0);
+    if hash2(u.floor() as i32, v.floor() as i32).is_multiple_of(19) {
+        let (fx, fy) = (u.fract() - 0.5, v.fract() - 0.5);
+        if fx * fx + fy * fy < 0.09 {
+            return mix_color(base, 0x6a6258, 0.6);
+        }
+    }
+    grain(base, x * 13.0 + 5.0, y * 13.0, 18.0)
+}
+
+fn earth(x: f32, y: f32) -> u32 {
+    let n = value_noise(x * 2.6, y * 2.6);
+    let soil = mix_color(0x5d4a30, 0x7d6a44, n);
+    let tufts = (value_noise(x * 1.3 + 4.0, y * 1.3) - 0.45).max(0.0) * 1.4;
+    grain(
+        mix_color(soil, 0x5f7a36, tufts),
+        x * 12.0,
+        y * 12.0 + 3.0,
+        16.0,
+    )
+}
+
+fn cobble(x: f32, y: f32) -> u32 {
+    let v = y * 2.6;
+    let row = v.floor() as i32;
+    let u = x * 2.6 + if row & 1 == 0 { 0.0 } else { 0.5 };
+    let cell = hash2(u.floor() as i32, row);
+    let (fx, fy) = (u.fract() - 0.5, v.fract() - 0.5);
+    let edge = fx.abs().max(fy.abs()) * 2.0;
+    let stone = mix_color(0x7d7870, 0xa29c92, value_noise(x * 6.0, y * 6.0));
+    let stone = shift_color(stone, (cell & 15) as i32 - 8 + ((fx + fy) * 26.0) as i32);
+    mix_color(stone, 0x4a453f, ((edge - 0.78) / 0.17).clamp(0.0, 1.0))
+}
+
+fn flagstone(x: f32, y: f32) -> u32 {
+    let (u, v) = (x * 1.3, y * 1.3);
+    let cell = hash2(u.floor() as i32 + 40, v.floor() as i32);
+    let (fx, fy) = (u.fract() - 0.5, v.fract() - 0.5);
+    let edge = fx.abs().max(fy.abs()) * 2.0;
+    let stone = mix_color(0x3a3532, 0x58514b, value_noise(x * 4.0, y * 4.0));
+    let stone = shift_color(stone, (cell & 15) as i32 - 8);
+    mix_color(stone, 0x1c1916, ((edge - 0.9) / 0.08).clamp(0.0, 1.0))
+}
+
+fn bricks(x: f32, y: f32, z: f32, stone: u32, mortar: u32) -> u32 {
+    let course = z * 4.2;
+    let row = course.floor() as i32;
+    let u = (x + y) * 2.1 + if row & 1 == 0 { 0.0 } else { 0.5 };
+    let cell = hash2(u.floor() as i32, row);
+    let (fu, fv) = (u.fract(), course.fract());
+    let face = mix_color(
+        shift_color(stone, -14),
+        stone,
+        value_noise((x + y) * 5.0, z * 5.0),
+    );
+    let face = shift_color(face, (cell & 15) as i32 - 8);
+    let joint_u = 1.0 - (fu.min(1.0 - fu) / 0.05).min(1.0);
+    let joint_v = 1.0 - (fv.min(1.0 - fv) / 0.08).min(1.0);
+    mix_color(face, mortar, joint_u.max(joint_v) * 0.85)
+}
+
+pub(crate) fn rock(x: f32, y: f32, z: f32) -> u32 {
+    let strata = value_noise((x + y) * 1.4, z * 2.2);
+    let band = ((z * 5.0 + strata * 2.5).sin() * 9.0) as i32;
+    let base = shift_color(mix_color(0x5e5f57, 0x86826f, strata), band);
+    let vein = value_noise((x - y) * 3.0 + 9.0, z * 3.5);
+    let crack = 1.0 - ((vein - 0.5).abs() / 0.025).min(1.0);
+    grain(
+        mix_color(base, 0x3a3832, crack * 0.45),
+        (x + y) * 15.0,
+        z * 15.0,
+        14.0,
+    )
+}
+
+fn moss(x: f32, y: f32) -> u32 {
+    let n = value_noise(x * 2.4, y * 2.4);
+    grain(mix_color(0x3f5f2c, 0x66843c, n), x * 12.0, y * 12.0, 18.0)
+}
+
+pub(crate) fn plaster(x: f32, y: f32, z: f32) -> u32 {
+    let n = value_noise((x + y) * 3.0, z * 3.0);
+    grain(
+        mix_color(0xcfc4aa, 0xe6dec8, n),
+        (x + y) * 18.0,
+        z * 18.0,
+        10.0,
+    )
+}
+
+fn timber(x: f32, y: f32, z: f32) -> u32 {
+    let n = value_noise((x + y) * 2.0, z * 14.0);
+    grain(
+        mix_color(0x45301e, 0x664730, n),
+        (x + y) * 20.0,
+        z * 3.0,
+        14.0,
+    )
+}
+
+pub(crate) fn leaves(tier: u8, x: f32, y: f32, z: f32) -> u32 {
+    let (dark, light) = match tier {
+        0 => return foliage(x, y, z),
+        1 => (0x1e3a1a, 0x4f7a30),
+        _ => (0x12282a, 0x35605a),
+    };
+    let n = value_noise(x * 6.0 + z * 3.0, y * 6.0 - z * 2.0);
+    let clump = value_noise(x * 2.1 + z, y * 2.1);
+    let leaf = mix_color(dark, light, n * 0.55 + clump * 0.45);
+    if n > 0.78 {
+        shift_color(leaf, 16)
+    } else if n < 0.2 {
+        shift_color(leaf, -14)
+    } else {
+        leaf
+    }
+}
+
+fn ore_rock(ore: u8, x: f32, y: f32, z: f32) -> u32 {
+    let base = rock(x, y, z);
+    let vein_color = match ore {
+        0 => 0xe0883e,
+        1 => 0xdcdad2,
+        2 => 0x6e2418,
+        _ => 0x18171a,
+    };
+    let base = match ore {
+        2 => mix_color(base, 0x6a3a2e, 0.5),
+        3 => mix_color(base, 0x2a2826, 0.55),
+        _ => base,
+    };
+    let seam = value_noise((x + z) * 4.2 + ore as f32 * 7.0, (y - z) * 4.2);
+    let fleck = value_noise(x * 17.0 + z * 9.0, y * 17.0 - z * 5.0);
+    let band = 1.0 - ((seam - 0.5).abs() / 0.07).min(1.0);
+    let spot = if fleck > 0.82 { 0.8 } else { 0.0 };
+    mix_color(base, vein_color, (band * 0.85).max(spot))
+}
+
+pub(crate) fn bark(x: f32, y: f32, z: f32) -> u32 {
+    let streak = value_noise((x - y) * 11.0, z * 2.5);
+    mix_color(0x3e2c1e, 0x6b513a, streak)
+}
+
+pub(crate) fn roof(x: f32, y: f32, z: f32) -> u32 {
+    let course = z * 9.0;
+    let row = course.floor() as i32;
+    let u = x * 4.0 + if row & 1 == 0 { 0.0 } else { 0.5 };
+    let cell = hash2(u.floor() as i32, row);
+    let tile = mix_color(0x7a3e2a, 0xa35a3a, (cell & 255) as f32 / 255.0);
+    let weathered = mix_color(
+        tile,
+        0x5c6a3a,
+        (value_noise(x * 1.5, y * 1.5 + z) - 0.6).max(0.0) * 1.2,
+    );
+    let fv = course.fract();
+    let fu = u.fract();
+    let shade = if fv < 0.16 {
+        -34
+    } else if fu < 0.05 {
+        -20
+    } else {
+        0
+    };
+    shift_color(weathered, shade)
+}
+
+fn foliage(x: f32, y: f32, z: f32) -> u32 {
+    let n = value_noise(x * 5.0 + z * 3.0, y * 5.0 - z * 2.0);
+    let clump = value_noise(x * 1.7 + z, y * 1.7);
+    let leaf = mix_color(0x2a4f22, 0x5a8c3a, n * 0.6 + clump * 0.4);
+    if n > 0.8 {
+        shift_color(leaf, 18)
+    } else if n < 0.18 {
+        shift_color(leaf, -18)
+    } else {
+        leaf
+    }
+}
+
+pub(crate) fn water(x: f32, y: f32, ms: u32) -> u32 {
+    let t = ms as f32 / 1000.0;
+    let ripple =
+        ((x * 2.3 + t * 0.9).sin() + (y * 2.9 - t * 0.7).sin() + ((x + y) * 1.7 + t * 1.3).sin())
+            / 3.0;
+    let base = mix_color(0x1f4d6b, 0x34728f, 0.5 + 0.5 * ripple);
+    let glint = ((x * 4.1 - y * 1.3 + t * 1.6).sin() * (y * 3.7 + t).sin())
+        .max(0.0)
+        .powi(6);
+    mix_color(base, 0xdff2ff, glint * 0.6)
+}
+
+static NOISE_LATTICE: [u8; 65536] = noise_lattice();
+
+const fn noise_lattice() -> [u8; 65536] {
+    let mut table = [0u8; 65536];
+    let mut i = 0;
+    while i < 65536 {
+        table[i] = (hash2(i as i32 & 255, i as i32 >> 8) & 255) as u8;
+        i += 1;
+    }
+    table
+}
+
+#[inline]
+fn value_noise(x: f32, y: f32) -> f32 {
+    let lattice = &NOISE_LATTICE;
+    let (xf, yf) = (x.floor(), y.floor());
+    let (fx, fy) = (x - xf, y - yf);
+    let x0 = (xf as i32 & 255) as usize;
+    let y0 = (yf as i32 & 255) as usize;
+    let x1 = (x0 + 1) & 255;
+    let y1 = (y0 + 1) & 255;
+    let n = |ix: usize, iy: usize| lattice[(iy << 8) | ix] as f32 * (1.0 / 255.0);
+    let sx = fx * fx * (3.0 - 2.0 * fx);
+    let sy = fy * fy * (3.0 - 2.0 * fy);
+    let top = n(x0, y0) + (n(x1, y0) - n(x0, y0)) * sx;
+    let bottom = n(x0, y1) + (n(x1, y1) - n(x0, y1)) * sx;
+    top + (bottom - top) * sy
+}

@@ -1,0 +1,300 @@
+use std::time::Instant;
+
+use barrow_proto::ground;
+use barrow_proto::proto::{
+    ItemKind, QuestId, QuestProgress, QuestStage, SideStage, SlotState,
+};
+
+use crate::camera::{Camera};
+use crate::hud::quest_marks::{QuestMark, paint_quest_marks, quest_mark_box};
+use crate::hud::sheets::{quests_popup};
+use crate::hud::tracker::{quest_tracker, tracker_lines_that_fit};
+use crate::layout::{INV_ROWS, SLOT_PX, layout, scene_to_window, scene_viewport};
+use crate::tests::{actor, offers_quest, queued_marks, shopper, side, stack, traveler};
+use crate::text::{LINE, clear_text, hide_text_under};
+use crate::theme::{DIM};
+use crate::view::{Sprite, View};
+
+#[test]
+fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
+    let fresh = traveler(QuestStage::NotStarted, vec![], vec![]);
+    for kind in [
+        "marshal",
+        "miller",
+        "scout",
+        "apothecary",
+        "hermit",
+        "priest",
+        "woodcutter",
+        "mason",
+        "fisher",
+    ] {
+        assert!(offers_quest(&fresh, kind), "{kind}");
+    }
+    for kind in [
+        "shop",
+        "townsfolk",
+        "wolf",
+        "bandit",
+        "captain",
+        "boar",
+        "rat",
+        "skeleton",
+        "grovehand",
+        "quarryhand",
+        "pondhand",
+    ] {
+        assert!(!offers_quest(&fresh, kind), "{kind}");
+    }
+
+    for stage in [
+        QuestStage::SealFound,
+        QuestStage::TurnedIn,
+        QuestStage::CaptainDown,
+    ] {
+        assert!(offers_quest(&traveler(stage, vec![], vec![]), "marshal"));
+    }
+    for stage in [
+        QuestStage::Accepted,
+        QuestStage::KeepAccepted,
+        QuestStage::Done,
+    ] {
+        assert!(!offers_quest(&traveler(stage, vec![], vec![]), "marshal"));
+    }
+
+    let with = |id, stage, kind, count| {
+        traveler(
+            QuestStage::Accepted,
+            vec![side(id, stage)],
+            vec![stack(kind, count)],
+        )
+    };
+    assert!(!offers_quest(
+        &with(QuestId::Hides, SideStage::Accepted, ItemKind::Hide, 2),
+        "miller",
+    ));
+    let hides = with(QuestId::Hides, SideStage::Accepted, ItemKind::Hide, 3);
+    assert!(offers_quest(&hides, "miller"));
+    assert!(!offers_quest(&hides, "marshal"));
+    assert!(!offers_quest(
+        &with(QuestId::Hides, SideStage::Done, ItemKind::Hide, 3),
+        "miller",
+    ));
+    let split = traveler(
+        QuestStage::Accepted,
+        vec![side(QuestId::Hides, SideStage::Accepted)],
+        vec![
+            SlotState {
+                index: 0,
+                kind: ItemKind::Hide,
+                count: 2,
+
+                tier: 0,
+                grade: 0,
+            },
+            SlotState {
+                index: 1,
+                kind: ItemKind::Hide,
+                count: 1,
+
+                tier: 0,
+                grade: 0,
+            },
+        ],
+    );
+    assert!(offers_quest(&split, "miller"));
+
+    assert!(!offers_quest(
+        &with(QuestId::Lantern, SideStage::Accepted, ItemKind::Lantern, 0),
+        "scout",
+    ));
+    assert!(offers_quest(
+        &with(QuestId::Lantern, SideStage::Accepted, ItemKind::Lantern, 1),
+        "scout",
+    ));
+    assert!(!offers_quest(
+        &with(QuestId::Lantern, SideStage::Done, ItemKind::Lantern, 1),
+        "scout",
+    ));
+
+    assert!(!offers_quest(
+        &with(QuestId::Herbs, SideStage::Accepted, ItemKind::Herb, 1),
+        "apothecary",
+    ));
+    assert!(offers_quest(
+        &with(QuestId::Herbs, SideStage::Accepted, ItemKind::Herb, 2),
+        "apothecary",
+    ));
+    assert!(!offers_quest(
+        &with(QuestId::Herbs, SideStage::Done, ItemKind::Herb, 2),
+        "apothecary",
+    ));
+
+    assert!(!offers_quest(
+        &with(QuestId::Locket, SideStage::Accepted, ItemKind::Locket, 0),
+        "hermit",
+    ));
+    assert!(offers_quest(
+        &with(QuestId::Locket, SideStage::Accepted, ItemKind::Locket, 1),
+        "hermit",
+    ));
+    assert!(!offers_quest(
+        &with(QuestId::Locket, SideStage::Done, ItemKind::Locket, 1),
+        "hermit",
+    ));
+
+    assert!(!offers_quest(
+        &traveler(
+            QuestStage::NotStarted,
+            vec![side(QuestId::Waystone, SideStage::Accepted)],
+            vec![],
+        ),
+        "priest",
+    ));
+    assert!(!offers_quest(
+        &traveler(
+            QuestStage::NotStarted,
+            vec![side(QuestId::Waystone, SideStage::Done)],
+            vec![],
+        ),
+        "priest",
+    ));
+}
+
+#[test]
+fn quest_npcs_get_a_big_bobbing_mark_over_their_heads() {
+    let now = Instant::now();
+    let mut view = View::new("Ada", "test");
+    view.you = Some(traveler(QuestStage::NotStarted, vec![], vec![]));
+    let marshal = Sprite::from_actor(&actor(1, "marshal", 8, 8), now);
+    let wolf = Sprite::from_actor(&actor(2, "wolf", 10, 8), now);
+    let shop = Sprite::from_actor(&actor(3, "shop", 8, 10), now);
+    view.npcs.insert(marshal.id, marshal);
+    view.npcs.insert(wolf.id, wolf);
+    view.npcs.insert(shop.id, shop);
+    let layout = layout(1100, 760);
+    let viewport = scene_viewport(&layout);
+    let camera = Camera::new();
+    let focus = (8.5, 8.5, ground::foot_z(8.0, 8.0) + 0.45);
+    clear_text();
+    paint_quest_marks(&layout, &view, &camera, focus, viewport, now, 0.0);
+    let marks = queued_marks();
+    assert_eq!(marks.len(), 1);
+    let (mark, rect) = marks[0];
+    assert_eq!(mark, QuestMark::Available);
+    assert!(rect.h >= 18, "a mark this close is at least 18px, got {}", rect.h);
+    let head = camera
+        .project((8.5, 8.5, ground::foot_z(8.0, 8.0) + 1.0), focus, viewport)
+        .unwrap();
+    let (hx, hy) = scene_to_window(&layout, head.x, head.y);
+    assert!((rect.x + rect.w / 2 - hx).abs() <= 2);
+    assert!(rect.y + rect.h <= hy, "the mark sits above the head");
+
+    view.you = Some(traveler(QuestStage::SealFound, vec![], vec![]));
+    clear_text();
+    paint_quest_marks(&layout, &view, &camera, focus, viewport, now, 0.6);
+    let turned = queued_marks();
+    assert_eq!(turned.len(), 1);
+    assert_eq!(turned[0].0, QuestMark::TurnIn);
+    assert_ne!(turned[0].1.y, rect.y, "the mark bobs over time");
+
+    let mut far = camera;
+    far.distance *= 2.5;
+    clear_text();
+    paint_quest_marks(&layout, &view, &far, focus, viewport, now, 0.0);
+    let small = queued_marks();
+    assert!(small[0].1.h <= turned[0].1.h);
+    assert!(small[0].1.h >= 18);
+
+    clear_text();
+    assert!(quest_mark_box(&layout, &camera, focus, viewport, camera.eye(focus), 0.0).is_none());
+    hide_text_under(rect);
+    assert!(queued_marks().is_empty());
+}
+
+#[test]
+fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
+    let mut you = shopper(None);
+    you.quest = QuestStage::Accepted;
+    you.journal = vec![
+        QuestProgress {
+            id: QuestId::Hides,
+            stage: SideStage::Accepted,
+        },
+        QuestProgress {
+            id: QuestId::Lantern,
+            stage: SideStage::Done,
+        },
+        QuestProgress {
+            id: QuestId::Herbs,
+            stage: SideStage::NotStarted,
+        },
+    ];
+    let layout = layout(1100, 760);
+    let lines = quest_tracker(&you, (quests_popup(&layout).w - 16).max(40));
+    let joined = lines
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(joined.contains("three boar hides for the miller"));
+    assert!(lines
+        .iter()
+        .any(|line| line.text.contains("boar hides") && line.color == 0xe4d2a1));
+    assert!(lines
+        .iter()
+        .any(|line| line.text == "lantern done" && line.color == DIM));
+    assert!(!joined.contains("from Ned"));
+    assert!(!joined.contains("herb"));
+    assert!(!joined.contains("locket"));
+    assert!(!joined.contains("waystone"));
+    let hides_at = lines
+        .iter()
+        .position(|line| line.text.contains("boar hides"))
+        .unwrap();
+    let done_at = lines
+        .iter()
+        .position(|line| line.text == "lantern done")
+        .unwrap();
+    assert!(hides_at < done_at);
+    assert_eq!(lines[0].text, "Barrow Road");
+    assert_eq!(lines[0].color, 0xe4d2a1);
+    assert!(lines[0].bold);
+    assert!(lines
+        .iter()
+        .any(|line| line.color == 0xe4d2a1 && line.text.contains("marshal")));
+    let all = quest_tracker(&you, 8);
+    let page = tracker_lines_that_fit(&you, 8);
+    let limit = (INV_ROWS * SLOT_PX / LINE) as usize;
+    assert!(all.len() > limit);
+    assert_eq!(page.len(), limit);
+    assert!(page
+        .iter()
+        .zip(&all)
+        .all(|(shown, full)| shown.text == full.text && shown.color == full.color));
+    assert_eq!(page[0].text, "Barrow Road");
+    you.quest = QuestStage::Done;
+    you.journal.clear();
+    let done = quest_tracker(&you, 240);
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0].text, "Barrow Road");
+    assert_eq!(done[0].color, DIM);
+    assert!(!done[0].bold);
+    let mut unspoken = shopper(None);
+    unspoken.quest = QuestStage::NotStarted;
+    unspoken.journal = vec![QuestProgress {
+        id: QuestId::Hides,
+        stage: SideStage::Accepted,
+    }];
+    let quiet = quest_tracker(&unspoken, 240);
+    let quiet_text = quiet
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(!quiet_text.contains("Barrow"));
+    assert!(!quiet_text.contains("marshal"));
+    assert!(quiet_text.contains("three boar hides for the miller"));
+    unspoken.journal.clear();
+    assert!(quest_tracker(&unspoken, 240).is_empty());
+}

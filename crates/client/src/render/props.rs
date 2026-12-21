@@ -1,0 +1,343 @@
+
+use barrow_proto::proto::{
+    QuestId, QuestStage,
+    SelfView, SideStage,
+};
+
+use crate::hud::tracker::{side_stage};
+use crate::math::{P3, round};
+use crate::render::painter::{Painter, draw_box, draw_prism};
+use crate::render::raster::{Material, Paint, UP};
+use crate::render::terrain::{surface_at};
+use crate::view::{chebyshev};
+
+pub(crate) const LAMP_AT: (f32, f32) = (30.86, 6.82);
+pub(crate) const MILL_WHEEL_AT: (f32, f32) = (16.48, 42.55);
+pub(crate) const DRAUGHT_AT: (f32, f32) = (5.74, 9.72);
+pub(crate) const LOCKET_AT: (f32, f32) = (59.4, 22.62);
+pub(crate) const WAYSTONE_AT: (f32, f32) = (58.5, 24.22);
+const BANNER_AT: (f32, f32) = (5.62, 4.32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorldChange {
+    Lamp,
+    Mill,
+    Draught,
+    Locket,
+    Waymark,
+    Banner,
+}
+
+pub(crate) fn world_changes(you: &SelfView) -> Vec<WorldChange> {
+    let mut changes = Vec::new();
+    let done = |id| side_stage(&you.journal, id) == SideStage::Done;
+    if done(QuestId::Lantern) {
+        changes.push(WorldChange::Lamp);
+    }
+    if done(QuestId::Hides) {
+        changes.push(WorldChange::Mill);
+    }
+    if done(QuestId::Herbs) {
+        changes.push(WorldChange::Draught);
+    }
+    if done(QuestId::Locket) {
+        changes.push(WorldChange::Locket);
+    }
+    if done(QuestId::Waystone) {
+        changes.push(WorldChange::Waymark);
+    }
+    if you.quest == QuestStage::Done {
+        changes.push(WorldChange::Banner);
+    }
+    changes
+}
+
+pub(crate) fn within_reach(px: i32, py: i32, at: (f32, f32), reach: i32) -> bool {
+    chebyshev(px, py, at.0.floor() as i32, at.1.floor() as i32) <= reach
+}
+
+pub(crate) fn draw_quest_changes(
+    p: &mut Painter,
+    you: &SelfView,
+    time_secs: f32,
+    player: (i32, i32),
+    reach: i32,
+) {
+    for change in world_changes(you) {
+        let at = change_tile_f(change);
+        if !within_reach(player.0, player.1, at, reach) {
+            continue;
+        }
+        match change {
+            WorldChange::Lamp => draw_lamp_post(p, at.0, at.1),
+            WorldChange::Mill => draw_mill_wheel(p, at.0, at.1, time_secs),
+            WorldChange::Draught => draw_draught(p, at.0, at.1),
+            WorldChange::Locket => draw_locket_home(p, at.0, at.1),
+            WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
+            WorldChange::Banner => draw_town_banner(p, at.0, at.1),
+        }
+    }
+}
+
+pub(crate) fn change_tile_f(change: WorldChange) -> (f32, f32) {
+    match change {
+        WorldChange::Lamp => LAMP_AT,
+        WorldChange::Mill => MILL_WHEEL_AT,
+        WorldChange::Draught => DRAUGHT_AT,
+        WorldChange::Locket => LOCKET_AT,
+        WorldChange::Waymark => WAYSTONE_AT,
+        WorldChange::Banner => BANNER_AT,
+    }
+}
+
+fn draw_span(p: &mut Painter, a: P3, b: P3, paint: Paint) {
+    draw_box(
+        p,
+        (a.0.min(b.0), a.1.min(b.1), a.2.min(b.2)),
+        (a.0.max(b.0), a.1.max(b.1), a.2.max(b.2)),
+        paint,
+    );
+}
+
+pub(crate) fn draw_lamp_post(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    let wood = Paint::of(Material::Timber);
+    let iron = Paint::of(Material::Flat(0x2a2622));
+    draw_span(
+        p,
+        (x - 0.045, y - 0.045, z),
+        (x + 0.045, y + 0.045, z + 1.55),
+        wood,
+    );
+    draw_span(
+        p,
+        (x - 0.42, y - 0.025, z + 1.42),
+        (x + 0.045, y + 0.025, z + 1.52),
+        wood,
+    );
+    let hang = x - 0.34;
+    draw_prism(
+        p,
+        (hang, y, z + 1.42),
+        (hang, y, z + 1.24),
+        round(0.012),
+        round(0.012),
+        (1.0, 0.0, 0.0),
+        5,
+        iron,
+        false,
+    );
+    draw_hanging_lantern(p, (hang, y, z + 1.02));
+}
+
+fn draw_hanging_lantern(p: &mut Painter, at: P3) {
+    let (x, y, z) = at;
+    let frame = Paint::of(Material::Flat(0x2e2a26));
+    let glow = Paint::of(Material::Flat(0xffd36a));
+    draw_span(
+        p,
+        (x - 0.07, y - 0.07, z),
+        (x + 0.07, y + 0.07, z + 0.025),
+        frame,
+    );
+    draw_span(
+        p,
+        (x - 0.05, y - 0.05, z + 0.025),
+        (x + 0.05, y + 0.05, z + 0.16),
+        glow,
+    );
+    for (sx, sy) in [(-1.0_f32, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        draw_span(
+            p,
+            (x + sx * 0.045, y + sy * 0.045, z + 0.02),
+            (x + sx * 0.058, y + sy * 0.058, z + 0.17),
+            frame,
+        );
+    }
+    draw_span(
+        p,
+        (x - 0.075, y - 0.075, z + 0.16),
+        (x + 0.075, y + 0.075, z + 0.185),
+        frame,
+    );
+    draw_prism(
+        p,
+        (x, y - 0.035, z + 0.2),
+        (x, y + 0.035, z + 0.2),
+        round(0.008),
+        round(0.008),
+        UP,
+        4,
+        frame,
+        false,
+    );
+}
+
+fn draw_mill_wheel(p: &mut Painter, x: f32, y: f32, time_secs: f32) {
+    let z = surface_at(x, y) + 0.95;
+    let wood = Paint::of(Material::Timber);
+    let iron = Paint::of(Material::Flat(0x3a342c));
+    draw_prism(
+        p,
+        (x - 0.05, y, z),
+        (x + 0.07, y, z),
+        round(0.46),
+        round(0.46),
+        UP,
+        14,
+        wood,
+        true,
+    );
+    draw_prism(
+        p,
+        (x - 0.07, y, z),
+        (x + 0.09, y, z),
+        round(0.08),
+        round(0.08),
+        UP,
+        8,
+        iron,
+        true,
+    );
+    let spin = time_secs * 0.9;
+    for step in 0..4 {
+        let angle = spin + step as f32 * std::f32::consts::FRAC_PI_2;
+        let (dy, dz) = (angle.sin() * 0.4, angle.cos() * 0.4);
+        draw_prism(
+            p,
+            (x + 0.08, y - dy, z - dz),
+            (x + 0.08, y + dy, z + dz),
+            round(0.02),
+            round(0.02),
+            (1.0, 0.0, 0.0),
+            4,
+            iron,
+            false,
+        );
+    }
+}
+
+fn draw_draught(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    let wood = Paint::of(Material::Timber);
+    let glass = Paint::of(Material::Flat(0x3d8f4a));
+    draw_span(
+        p,
+        (x - 0.12, y - 0.1, z),
+        (x + 0.12, y + 0.1, z + 0.08),
+        wood,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.08),
+        (x, y, z + 0.28),
+        round(0.055),
+        round(0.05),
+        (1.0, 0.0, 0.0),
+        8,
+        glass,
+        true,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.28),
+        (x, y, z + 0.38),
+        round(0.02),
+        round(0.018),
+        (1.0, 0.0, 0.0),
+        6,
+        Paint::of(Material::Flat(0x2f6d38)),
+        true,
+    );
+}
+
+fn draw_locket_home(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    let stone = Paint::of(Material::Rock);
+    let gold = Paint::of(Material::Flat(0xd8a93a));
+    draw_span(
+        p,
+        (x - 0.16, y - 0.12, z),
+        (x + 0.16, y + 0.12, z + 0.2),
+        stone,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.2),
+        (x, y, z + 0.46),
+        round(0.01),
+        round(0.01),
+        (1.0, 0.0, 0.0),
+        4,
+        gold,
+        false,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.46),
+        (x, y, z + 0.6),
+        round(0.04),
+        round(0.032),
+        (1.0, 0.0, 0.0),
+        8,
+        gold,
+        true,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.5),
+        (x, y, z + 0.56),
+        round(0.016),
+        round(0.016),
+        (1.0, 0.0, 0.0),
+        6,
+        Paint::of(Material::Flat(0xb3263a)),
+        true,
+    );
+}
+
+pub(crate) fn draw_waystone(p: &mut Painter, x: f32, y: f32, lit: bool) {
+    let z = surface_at(x, y);
+    let stone = Paint::of(Material::Rock);
+    draw_span(
+        p,
+        (x - 0.18, y - 0.12, z),
+        (x + 0.18, y + 0.12, z + 0.14),
+        stone,
+    );
+    draw_span(
+        p,
+        (x - 0.1, y - 0.07, z + 0.14),
+        (x + 0.1, y + 0.07, z + 1.15),
+        stone,
+    );
+    if lit {
+        draw_span(
+            p,
+            (x - 0.13, y - 0.028, z + 0.52),
+            (x - 0.108, y + 0.028, z + 0.86),
+            Paint::of(Material::Flat(0xe4d2a1)),
+        );
+    }
+}
+
+fn draw_town_banner(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    draw_prism(
+        p,
+        (x, y, z),
+        (x, y, z + 1.7),
+        round(0.03),
+        round(0.022),
+        (1.0, 0.0, 0.0),
+        6,
+        Paint::of(Material::Timber),
+        false,
+    );
+    draw_span(
+        p,
+        (x, y - 0.015, z + 1.18),
+        (x + 0.42, y + 0.015, z + 1.62),
+        Paint::of(Material::Cloth(0x8a2a2e)),
+    );
+}

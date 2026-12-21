@@ -1,0 +1,192 @@
+use std::time::Instant;
+
+use barrow_proto::ground;
+use barrow_proto::proto::{
+    ItemKind, QuestId, QuestStage,
+    SelfView, SideStage,
+};
+
+use crate::camera::{Camera};
+use crate::icons::{Picture, paint_icon};
+use crate::layout::{HitBox, Layout, Viewport, scene_to_window};
+use crate::view::{View};
+
+pub(crate) fn paint_quest_marks(
+    layout: &Layout,
+    view: &View,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    now: Instant,
+    time_secs: f32,
+) {
+    let Some(you) = view.you.as_ref() else {
+        return;
+    };
+    let tick = view.tick();
+    let mut marks: Vec<_> = view
+        .npcs
+        .values()
+        .filter_map(|sprite| {
+            let mark = quest_mark(you, &sprite.kind)?;
+            let (x, y) = sprite.motion.at(now, tick);
+            let phase = sprite.id as f32 * 1.7;
+            quest_mark_box(
+                layout,
+                camera,
+                focus,
+                viewport,
+                (x + 0.5, y + 0.5, ground::foot_z(x, y)),
+                time_secs + phase,
+            )
+            .map(|rect| (rect, mark))
+        })
+        .collect();
+    marks.sort_by_key(|(rect, _)| rect.w);
+    for (rect, mark) in marks {
+        paint_icon(Picture::Mark(mark), rect);
+    }
+}
+
+pub(crate) fn quest_mark_box(
+    layout: &Layout,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    (x, y, foot): (f32, f32, f32),
+    time_secs: f32,
+) -> Option<HitBox> {
+    let low = camera.project((x, y, foot + 1.22), focus, viewport)?;
+    let high = camera.project((x, y, foot + 1.82), focus, viewport)?;
+    if low.x < viewport.x
+        || low.y < viewport.y
+        || low.x >= viewport.x + viewport.w
+        || low.y >= viewport.y + viewport.h
+    {
+        return None;
+    }
+    let (wx, wy) = scene_to_window(layout, low.x, low.y);
+    let (_, top) = scene_to_window(layout, high.x, high.y);
+    let side = (((wy - top) as f32 * 1.25).clamp(18.0, 46.0) as i32) & !1;
+    let bob = (time_secs * 2.6).sin() * side as f32 * 0.07;
+    Some(HitBox {
+        x: wx - side / 2,
+        y: wy - side + bob.round() as i32,
+        w: side,
+        h: side,
+    })
+}
+
+pub(crate) fn quest_objective(stage: QuestStage) -> &'static str {
+    match stage {
+        QuestStage::NotStarted | QuestStage::Accepted => {
+            "talk to the marshal / kill the bandit in the barrow"
+        }
+        QuestStage::SealFound => "return to the marshal",
+        QuestStage::TurnedIn | QuestStage::KeepAccepted => "kill the captain northeast",
+        QuestStage::CaptainDown => "tell the marshal",
+        QuestStage::Done => "rest",
+    }
+}
+
+pub(crate) fn quest_marks(stage: QuestStage) -> &'static [&'static str] {
+    match stage {
+        QuestStage::NotStarted | QuestStage::Accepted => &["marshal", "bandit"],
+        QuestStage::SealFound | QuestStage::CaptainDown => &["marshal"],
+        QuestStage::TurnedIn | QuestStage::KeepAccepted => &["captain"],
+        QuestStage::Done => &[],
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum QuestMark {
+    Available,
+    TurnIn,
+}
+
+pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
+    let after = |id: QuestId| journal_stage(you, id) == SideStage::Done;
+    match kind {
+        "marshal" => match you.quest {
+            QuestStage::NotStarted | QuestStage::TurnedIn => Some(QuestMark::Available),
+            QuestStage::SealFound | QuestStage::CaptainDown => Some(QuestMark::TurnIn),
+            _ => None,
+        },
+        "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
+        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
+        "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2),
+        "hermit" => count_offer(you, QuestId::Locket, ItemKind::Locket, 1),
+        "priest" => (journal_stage(you, QuestId::Waystone) == SideStage::NotStarted)
+            .then_some(QuestMark::Available),
+        "woodcutter" => count_offer(you, QuestId::Timber, ItemKind::Log, 6).or_else(|| {
+            after(QuestId::Timber)
+                .then(|| gear_offer(you, QuestId::Watch, ItemKind::Bow, 0))
+                .flatten()
+        }),
+        "mason" => count_offer(you, QuestId::Quarry, ItemKind::Ore, 4)
+            .or_else(|| {
+                after(QuestId::Quarry)
+                    .then(|| gear_offer(you, QuestId::Edge, ItemKind::Blade, 0))
+                    .flatten()
+            })
+            .or_else(|| {
+                after(QuestId::Edge)
+                    .then(|| gear_offer(you, QuestId::Redblade, ItemKind::Blade, 1))
+                    .flatten()
+            }),
+        "fisher" => count_offer(you, QuestId::Catch, ItemKind::Fish, 3).or_else(|| {
+            after(QuestId::Catch)
+                .then(|| count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
+                .flatten()
+        }),
+        _ => None,
+    }
+}
+
+fn gear_offer(you: &SelfView, id: QuestId, kind: ItemKind, min_tier: u8) -> Option<QuestMark> {
+    match journal_stage(you, id) {
+        SideStage::NotStarted => Some(QuestMark::Available),
+        SideStage::Accepted => you
+            .slots
+            .iter()
+            .any(|slot| slot.kind == kind && slot.count > 0 && slot.tier >= min_tier)
+            .then_some(QuestMark::TurnIn),
+        SideStage::Done => None,
+    }
+}
+
+fn count_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> Option<QuestMark> {
+    match journal_stage(you, id) {
+        SideStage::NotStarted => Some(QuestMark::Available),
+        SideStage::Accepted => (carried(you, kind) >= need).then_some(QuestMark::TurnIn),
+        SideStage::Done => None,
+    }
+}
+
+fn journal_stage(you: &SelfView, id: QuestId) -> SideStage {
+    you.journal
+        .iter()
+        .find(|progress| progress.id == id)
+        .map(|progress| progress.stage)
+        .unwrap_or(SideStage::NotStarted)
+}
+
+pub(crate) fn carried(you: &SelfView, kind: ItemKind) -> u32 {
+    you.slots
+        .iter()
+        .filter(|slot| slot.kind == kind)
+        .map(|slot| slot.count)
+        .sum()
+}
+
+pub(crate) fn quest_label(stage: QuestStage) -> &'static str {
+    match stage {
+        QuestStage::NotStarted => "not started",
+        QuestStage::Accepted => "bring the seal",
+        QuestStage::SealFound => "return the seal",
+        QuestStage::TurnedIn => "the keep is next",
+        QuestStage::KeepAccepted => "kill the captain",
+        QuestStage::CaptainDown => "tell the marshal",
+        QuestStage::Done => "the valley is quiet",
+    }
+}

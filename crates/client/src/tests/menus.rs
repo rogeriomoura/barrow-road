@@ -1,0 +1,219 @@
+use std::time::Instant;
+
+use barrow_proto::proto::{
+    ItemKind, Recipe, Skill, SkillState, SlotState,
+};
+use winit::dpi::PhysicalPosition;
+
+use crate::hud::inventory::{bag_menu};
+use crate::hud::menus::{MenuAct, MenuRow, open_menu, tile_menu};
+use crate::layout::{SAY_BAND};
+use crate::tests::{field_with_a_wall, ned_dialogue, pile, shopper, shopping_hides_craft, standing};
+use crate::theme::{DIM, INK};
+
+#[test]
+fn a_tile_menu_lists_everyone_standing_there() {
+    let now = Instant::now();
+    let mut view = field_with_a_wall();
+    view.npcs.insert(4, standing(4, "Wolf", "wolf", 1, 1));
+    view.npcs.insert(2, standing(2, "Hob", "miller", 1, 1));
+    view.others.insert(8, standing(8, "Bob", "player", 1, 1));
+    view.ground.push(pile(9, ItemKind::Coin, 5, 1, 1));
+    view.ground.push(pile(3, ItemKind::Bone, 1, 1, 1));
+    view.ground.push(pile(7, ItemKind::Hide, 1, 2, 2));
+    let rows = tile_menu(&view, 1, 1, now);
+    let labels: Vec<String> = rows.iter().map(MenuRow::plain).collect();
+    assert_eq!(
+        labels,
+        vec![
+            "Talk-to Hob",
+            "Examine Hob",
+            "Attack Wolf",
+            "Examine Wolf",
+            "Examine Bob",
+            "Take Bone",
+            "Examine Bone",
+            "Take 5 Coins",
+            "Examine 5 Coins",
+            "Move here",
+            "Cancel",
+        ]
+    );
+    assert!(matches!(rows[0].act, MenuAct::Talk(2)));
+    assert!(matches!(rows[2].act, MenuAct::Attack(4)));
+    assert!(matches!(
+        rows[1].act,
+        MenuAct::Examine(ref text) if text.contains("mill")
+    ));
+    assert!(matches!(
+        rows[5].act,
+        MenuAct::Take {
+            item: 3,
+            tile: (1, 1)
+        }
+    ));
+    assert!(matches!(
+        rows[7].act,
+        MenuAct::Take {
+            item: 9,
+            tile: (1, 1)
+        }
+    ));
+    assert!(matches!(rows[9].act, MenuAct::Walk(1, 1)));
+    assert!(matches!(rows[10].act, MenuAct::Cancel));
+    let elsewhere = tile_menu(&view, 2, 2, now);
+    let labels: Vec<String> = elsewhere.iter().map(MenuRow::plain).collect();
+    assert_eq!(
+        labels,
+        vec!["Take Hide", "Examine Hide", "Move here", "Cancel"]
+    );
+    assert!(!labels
+        .iter()
+        .any(|line| line.contains("Wolf") || line.contains("Coin")));
+    let empty = tile_menu(&view, 3, 3, now);
+    assert_eq!(
+        empty.iter().map(MenuRow::plain).collect::<Vec<_>>(),
+        vec!["Move here".to_string(), "Cancel".to_string()]
+    );
+    assert!(tile_menu(&view, 0, 0, now).is_empty());
+}
+
+#[test]
+fn a_bag_menu_lists_split_only_when_the_stack_has_more_than_one() {
+    let you = shopper(None);
+    let coins = bag_menu(&you, 0);
+    assert_eq!(
+        coins.iter().map(MenuRow::plain).collect::<Vec<_>>(),
+        vec![
+            "Use Coins".to_string(),
+            "Examine Coins".to_string(),
+            "Split".to_string(),
+            "Cancel".to_string(),
+        ]
+    );
+    assert!(matches!(coins[2].act, MenuAct::Split(0)));
+    assert!(matches!(
+        coins[1].act,
+        MenuAct::Examine(ref text) if text.contains("pocket")
+    ));
+    let seal = bag_menu(&you, 2);
+    assert_eq!(
+        seal.iter().map(MenuRow::plain).collect::<Vec<_>>(),
+        vec![
+            "Use Seal".to_string(),
+            "Examine Seal".to_string(),
+            "Cancel".to_string(),
+        ]
+    );
+    let mut eating = you.clone();
+    eating.slots.push(SlotState {
+        index: 4,
+        kind: ItemKind::Meat,
+        count: 1,
+
+        tier: 0,
+        grade: 0,
+    });
+    let meat = bag_menu(&eating, 4);
+    assert_eq!(meat[0].parts[0].0, "Eat Meat");
+    assert!(matches!(meat[0].act, MenuAct::UseSlot(4)));
+    assert!(!meat.iter().any(|row| matches!(row.act, MenuAct::Split(_))));
+    let shopping = shopper(Some(ned_dialogue()));
+    let hide = bag_menu(&shopping, 1);
+    assert!(hide[0].parts[0].0.starts_with("Sell Hide"));
+    assert!(matches!(hide[0].act, MenuAct::Sell(ItemKind::Hide)));
+    assert!(matches!(hide[2].act, MenuAct::Split(1)));
+}
+
+#[test]
+fn woodworking_twenty_offers_pale_and_thorn_bows() {
+    let mut you = shopper(None);
+    you.skills.push(SkillState {
+        skill: Skill::Woodworking,
+        level: 20,
+        xp: 0,
+    });
+    you.slots.push(SlotState {
+        index: 4,
+        kind: ItemKind::Log,
+        count: 3,
+        tier: 0,
+        grade: 0,
+    });
+    let rows = bag_menu(&you, 4);
+    let labels: Vec<String> = rows.iter().map(MenuRow::plain).collect();
+    assert!(labels.iter().any(|line| line == "Craft a pale bow"));
+    assert!(labels.iter().any(|line| line == "Craft a thorn bow"));
+    assert!(!labels.iter().any(|line| line.contains("ironwood")));
+    assert!(rows.iter().any(|row| matches!(
+        row.act,
+        MenuAct::Make {
+            recipe: Recipe::Bow,
+            tier: 0
+        }
+    )));
+    assert!(rows.iter().any(|row| matches!(
+        row.act,
+        MenuAct::Make {
+            recipe: Recipe::Bow,
+            tier: 1
+        }
+    )));
+    assert!(!rows.iter().any(|row| matches!(
+        row.act,
+        MenuAct::Make {
+            recipe: Recipe::Bow,
+            tier: 2
+        }
+    )));
+    let shopping = shopper(Some(ned_dialogue()));
+    shopping_hides_craft(&shopping);
+}
+
+#[test]
+fn a_menu_click_hits_one_row_and_stays_on_screen() {
+    let rows = vec![
+        MenuRow {
+            parts: vec![("Attack Wolf".into(), INK)],
+            act: MenuAct::Attack(4),
+        },
+        MenuRow {
+            parts: vec![("Move here".into(), INK)],
+            act: MenuAct::Walk(1, 1),
+        },
+        MenuRow {
+            parts: vec![("Cancel".into(), DIM)],
+            act: MenuAct::Cancel,
+        },
+    ];
+    let menu = open_menu(rows, (10, 20), 400, 300);
+    assert_eq!((menu.frame.x, menu.frame.y), (10, 20));
+    let first = PhysicalPosition {
+        x: (menu.frame.x + 4) as f64,
+        y: (menu.frame.y + 2 + menu.row_h / 2) as f64,
+    };
+    assert!(matches!(
+        menu.rows[menu.row_at(first).unwrap()].act,
+        MenuAct::Attack(4)
+    ));
+    let outside = PhysicalPosition { x: 2.0, y: 2.0 };
+    assert!(menu.row_at(outside).is_none());
+    let low = open_menu(
+        vec![
+            MenuRow {
+                parts: vec![("Move here".into(), INK)],
+                act: MenuAct::Walk(0, 0),
+            },
+            MenuRow {
+                parts: vec![("Cancel".into(), DIM)],
+                act: MenuAct::Cancel,
+            },
+        ],
+        (10, 280),
+        400,
+        300,
+    );
+    assert!(low.frame.y + low.frame.h <= 300 - SAY_BAND);
+    assert!(low.frame.y < 280);
+    assert!(low.frame.x >= 2 && low.frame.y >= 2);
+}

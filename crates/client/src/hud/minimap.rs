@@ -1,0 +1,511 @@
+use std::time::Instant;
+
+use winit::dpi::PhysicalPosition;
+
+use crate::camera::{Camera};
+use crate::hud::quest_marks::{quest_marks};
+use crate::layout::{HitBox, Layout, MARGIN};
+use crate::net::{Cmd};
+use crate::text::{hide_text_under};
+use crate::theme::{CHROME_EDGE, DIM, HOVER, OTHER, SUN, YOU, kind_color};
+use crate::view::{View, occupied, walk_path};
+
+const COMPASS_R: i32 = 18;
+const MAP_R: i32 = 54;
+const MAP_GAP: i32 = 6;
+const MAP_REACH: f32 = 21.0;
+const DISC: u32 = 0x1a1714;
+pub(crate) const BRASS: u32 = 0xc4a15a;
+pub(crate) const NEEDLE: u32 = 0xd24b4b;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MapChrome {
+    pub(crate) compass: (i32, i32),
+    pub(crate) compass_r: i32,
+    pub(crate) map: (i32, i32),
+    pub(crate) map_r: i32,
+}
+
+impl MapChrome {
+    pub(crate) fn covers(self, position: PhysicalPosition<f64>) -> bool {
+        in_disc(self.compass, self.compass_r, position) || in_disc(self.map, self.map_r, position)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MapPick {
+    North,
+    Tile(i32, i32),
+}
+
+pub(crate) fn map_chrome(view_w: i32) -> MapChrome {
+    let right = view_w - MARGIN;
+    let compass = (right - COMPASS_R, MARGIN + COMPASS_R);
+    let map = (right - MAP_R, compass.1 + COMPASS_R + MAP_GAP + MAP_R);
+    MapChrome {
+        compass,
+        compass_r: COMPASS_R,
+        map,
+        map_r: MAP_R,
+    }
+}
+
+fn map_scale(radius: i32) -> f32 {
+    (radius - 3) as f32 / MAP_REACH
+}
+
+pub(crate) fn screen_basis(camera: Camera) -> ((f32, f32), (f32, f32)) {
+    let (_, right, _, forward) = camera.axes((0.0, 0.0, 0.0));
+    (unit2(right.0, right.1), unit2(forward.0, forward.1))
+}
+
+fn unit2(x: f32, y: f32) -> (f32, f32) {
+    let len = (x * x + y * y).sqrt();
+    if len < 1e-5 {
+        (0.0, -1.0)
+    } else {
+        (x / len, y / len)
+    }
+}
+
+pub(crate) fn screen_offset(basis: ((f32, f32), (f32, f32)), east: f32, south: f32) -> (f32, f32) {
+    let (right, ahead) = basis;
+    (
+        east * right.0 + south * right.1,
+        -(east * ahead.0 + south * ahead.1),
+    )
+}
+
+pub(crate) fn world_offset(basis: ((f32, f32), (f32, f32)), sx: f32, sy: f32) -> (f32, f32) {
+    let (right, ahead) = basis;
+    (sx * right.0 - sy * ahead.0, sx * right.1 - sy * ahead.1)
+}
+
+fn in_disc(center: (i32, i32), radius: i32, position: PhysicalPosition<f64>) -> bool {
+    let dx = position.x - center.0 as f64;
+    let dy = position.y - center.1 as f64;
+    let reach = radius as f64 + 1.0;
+    dx * dx + dy * dy <= reach * reach
+}
+
+fn in_disc_i(center: (i32, i32), radius: i32, x: i32, y: i32) -> bool {
+    let dx = x - center.0;
+    let dy = y - center.1;
+    dx * dx + dy * dy <= radius * radius
+}
+
+pub(crate) fn map_pick(
+    chrome: &MapChrome,
+    camera: Camera,
+    origin: (f32, f32),
+    position: PhysicalPosition<f64>,
+) -> Option<MapPick> {
+    if in_disc(chrome.compass, chrome.compass_r, position) {
+        return Some(MapPick::North);
+    }
+    if !in_disc(chrome.map, chrome.map_r, position) {
+        return None;
+    }
+    let scale = map_scale(chrome.map_r);
+    let dx = (position.x as f32 - chrome.map.0 as f32) / scale;
+    let dy = (position.y as f32 - chrome.map.1 as f32) / scale;
+    let (east, south) = world_offset(screen_basis(camera), dx, dy);
+    Some(MapPick::Tile(
+        (origin.0 + east).floor() as i32,
+        (origin.1 + south).floor() as i32,
+    ))
+}
+
+pub(crate) fn follow_map(view: &mut View, x: i32, y: i32) -> Option<Cmd> {
+    if view.wall_at(x, y) {
+        return None;
+    }
+    view.you_focus = None;
+    view.destination = Some((x, y));
+    Some(Cmd::Walk { x, y })
+}
+
+pub(crate) fn player_origin(view: &View, now: Instant) -> (f32, f32) {
+    let Some(motion) = view.you_motion else {
+        return (0.5, 0.5);
+    };
+    let (x, y) = motion.at(now, view.tick());
+    (x + 0.5, y + 0.5)
+}
+
+pub(crate) fn paint_map(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    view: &View,
+    camera: &Camera,
+    layout: &Layout,
+    now: Instant,
+) {
+    let chrome = map_chrome(layout.view_w);
+    let left = chrome.map.0 - chrome.map_r - 2;
+    let top = chrome.compass.1 - chrome.compass_r - 2;
+    let right = chrome.map.0 + chrome.map_r + 2;
+    let bottom = chrome.map.1 + chrome.map_r + 2;
+    hide_text_under(HitBox {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+    });
+    let basis = screen_basis(*camera);
+    paint_compass(buffer, width, height, chrome, basis);
+    paint_minimap(buffer, width, height, view, chrome, basis, now);
+}
+
+fn paint_compass(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    chrome: MapChrome,
+    basis: ((f32, f32), (f32, f32)),
+) {
+    let (cx, cy) = chrome.compass;
+    let r = chrome.compass_r;
+    fill_disc(buffer, width, height, cx, cy, r - 1, DISC);
+    let len = (r - 5) as f32;
+    let north = screen_offset(basis, 0.0, -1.0);
+    let east = screen_offset(basis, 1.0, 0.0);
+    paint_spoke(
+        buffer,
+        width,
+        height,
+        (cx, cy),
+        north,
+        -0.62 * len,
+        -0.16 * len,
+        DIM,
+    );
+    paint_spoke(
+        buffer,
+        width,
+        height,
+        (cx, cy),
+        east,
+        0.42 * len,
+        0.74 * len,
+        DIM,
+    );
+    paint_spoke(
+        buffer,
+        width,
+        height,
+        (cx, cy),
+        east,
+        -0.74 * len,
+        -0.42 * len,
+        DIM,
+    );
+    paint_needle(
+        buffer,
+        width,
+        height,
+        (cx, cy),
+        north,
+        0.1 * len,
+        len,
+        NEEDLE,
+    );
+    fill_disc(buffer, width, height, cx, cy, 2, DISC);
+    put_px(buffer, width, height, cx, cy, BRASS);
+    stroke_ring(buffer, width, height, cx, cy, r, BRASS);
+    stroke_ring(buffer, width, height, cx, cy, r + 1, CHROME_EDGE);
+}
+
+fn paint_minimap(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    view: &View,
+    chrome: MapChrome,
+    basis: ((f32, f32), (f32, f32)),
+    now: Instant,
+) {
+    let (cx, cy) = chrome.map;
+    let r = chrome.map_r;
+    fill_disc(buffer, width, height, cx, cy, r - 1, DISC);
+    let origin = player_origin(view, now);
+    let scale = map_scale(r);
+    let inner = r - 2;
+    for dy in -inner..=inner {
+        for dx in -inner..=inner {
+            if dx * dx + dy * dy > inner * inner {
+                continue;
+            }
+            let (east, south) = world_offset(basis, dx as f32 / scale, dy as f32 / scale);
+            let tx = (origin.0 + east).floor() as i32;
+            let ty = (origin.1 + south).floor() as i32;
+            put_px(
+                buffer,
+                width,
+                height,
+                cx + dx,
+                cy + dy,
+                map_ink(view, tx, ty),
+            );
+        }
+    }
+    if let (Some(goal), Some(motion)) = (view.destination, view.you_motion) {
+        let start = occupied(&motion, now, view.tick());
+        for (tx, ty) in walk_path(view, start, goal) {
+            if (tx, ty) == goal {
+                continue;
+            }
+            stamp(
+                buffer,
+                width,
+                height,
+                chrome,
+                basis,
+                origin,
+                (tx as f32 + 0.5, ty as f32 + 0.5),
+                0xf3e6c0,
+                0,
+            );
+        }
+        stamp(
+            buffer,
+            width,
+            height,
+            chrome,
+            basis,
+            origin,
+            (goal.0 as f32 + 0.5, goal.1 as f32 + 0.5),
+            HOVER,
+            1,
+        );
+    }
+    for item in &view.ground {
+        stamp(
+            buffer,
+            width,
+            height,
+            chrome,
+            basis,
+            origin,
+            (item.x as f32 + 0.5, item.y as f32 + 0.5),
+            0xe2b340,
+            0,
+        );
+    }
+    let stage = view.you.as_ref().map(|you| you.quest);
+    let tick = view.tick();
+    for sprite in view.npcs.values() {
+        let (x, y) = sprite.motion.at(now, tick);
+        let marked =
+            stage.is_some_and(|stage| quest_marks(stage).iter().any(|kind| sprite.kind == *kind));
+        if marked {
+            stamp(
+                buffer,
+                width,
+                height,
+                chrome,
+                basis,
+                origin,
+                (x + 0.5, y + 0.5),
+                HOVER,
+                2,
+            );
+        }
+        stamp(
+            buffer,
+            width,
+            height,
+            chrome,
+            basis,
+            origin,
+            (x + 0.5, y + 0.5),
+            kind_color(&sprite.kind),
+            0,
+        );
+    }
+    for sprite in view.others.values() {
+        let (x, y) = sprite.motion.at(now, tick);
+        stamp(
+            buffer,
+            width,
+            height,
+            chrome,
+            basis,
+            origin,
+            (x + 0.5, y + 0.5),
+            OTHER,
+            1,
+        );
+    }
+    stroke_ring(buffer, width, height, cx, cy, r, BRASS);
+    stroke_ring(buffer, width, height, cx, cy, r + 1, CHROME_EDGE);
+    let notch = cy - (r - 3);
+    put_px(buffer, width, height, cx, notch, SUN);
+    put_px(buffer, width, height, cx - 1, notch + 1, SUN);
+    put_px(buffer, width, height, cx + 1, notch + 1, SUN);
+    fill_disc(buffer, width, height, cx, cy, 3, 0x100e0c);
+    fill_disc(buffer, width, height, cx, cy, 2, YOU);
+}
+
+pub(crate) fn map_ink(view: &View, x: i32, y: i32) -> u32 {
+    if x < 0 || y < 0 || x >= view.width || y >= view.height {
+        return DISC;
+    }
+    match view.tile_at(x, y) {
+        '#' => 0x2c302c,
+        'W' => 0xd2c3a4,
+        'B' => 0x6a655e,
+        'H' => 0x7c4034,
+        '^' => 0x1d4018,
+        'T' => 0x173416,
+        'Y' => 0x12302c,
+        'u' => 0xb8683a,
+        'n' => 0xb4b2aa,
+        'e' => 0x7a3e2a,
+        'k' => 0x24221f,
+        'F' | 'A' => 0xd06a2a,
+        '~' => 0x3a7090,
+        '=' => 0xc4a36a,
+        '+' => 0xa39c92,
+        'c' => 0x514c46,
+        ',' => 0x6a5538,
+        'g' => 0x7ea04c,
+        _ => 0x4e7434,
+    }
+}
+
+fn stamp(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    chrome: MapChrome,
+    basis: ((f32, f32), (f32, f32)),
+    origin: (f32, f32),
+    world: (f32, f32),
+    color: u32,
+    radius: i32,
+) {
+    let scale = map_scale(chrome.map_r);
+    let (sx, sy) = screen_offset(basis, world.0 - origin.0, world.1 - origin.1);
+    let x = chrome.map.0 + (sx * scale).round() as i32;
+    let y = chrome.map.1 + (sy * scale).round() as i32;
+    let keep = chrome.map_r - 3;
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            if dx * dx + dy * dy > radius * radius {
+                continue;
+            }
+            let px = x + dx;
+            let py = y + dy;
+            if in_disc_i(chrome.map, keep, px, py) {
+                put_px(buffer, width, height, px, py, color);
+            }
+        }
+    }
+}
+
+fn paint_spoke(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    center: (i32, i32),
+    dir: (f32, f32),
+    from: f32,
+    to: f32,
+    color: u32,
+) {
+    let steps = ((to - from).abs() * 2.0).ceil().max(1.0) as i32;
+    for i in 0..=steps {
+        let t = from + (to - from) * (i as f32 / steps as f32);
+        put_px(
+            buffer,
+            width,
+            height,
+            (center.0 as f32 + dir.0 * t).round() as i32,
+            (center.1 as f32 + dir.1 * t).round() as i32,
+            color,
+        );
+    }
+}
+
+fn paint_needle(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    center: (i32, i32),
+    dir: (f32, f32),
+    from: f32,
+    to: f32,
+    color: u32,
+) {
+    let steps = ((to - from).abs() * 2.0).ceil().max(1.0) as i32;
+    for i in 0..=steps {
+        let t = from + (to - from) * (i as f32 / steps as f32);
+        let x = center.0 as f32 + dir.0 * t;
+        let y = center.1 as f32 + dir.1 * t;
+        put_px(
+            buffer,
+            width,
+            height,
+            x.round() as i32,
+            y.round() as i32,
+            color,
+        );
+        put_px(
+            buffer,
+            width,
+            height,
+            (x + dir.1).round() as i32,
+            (y - dir.0).round() as i32,
+            color,
+        );
+    }
+}
+
+fn fill_disc(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    color: u32,
+) {
+    let r2 = radius * radius;
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            if dx * dx + dy * dy <= r2 {
+                put_px(buffer, width, height, cx + dx, cy + dy, color);
+            }
+        }
+    }
+}
+
+fn stroke_ring(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    color: u32,
+) {
+    let r = radius as f32;
+    let limit = radius + 1;
+    for dy in -limit..=limit {
+        for dx in -limit..=limit {
+            let dist = ((dx * dx + dy * dy) as f32).sqrt();
+            if (dist - r).abs() < 0.65 {
+                put_px(buffer, width, height, cx + dx, cy + dy, color);
+            }
+        }
+    }
+}
+
+fn put_px(buffer: &mut [u32], width: u32, height: u32, x: i32, y: i32, color: u32) {
+    if x < 0 || y < 0 || x as u32 >= width || y as u32 >= height {
+        return;
+    }
+    buffer[(y as u32 * width + x as u32) as usize] = color;
+}
