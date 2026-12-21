@@ -1,0 +1,531 @@
+# Storyline plan
+
+This plan covers quests for the Barrow Road valley. It starts from the quests that already
+ship (`src/world.rs`, `src/proto.rs`), ties them into one lore, and then adds four arcs
+and a few standalone quests. Every quest is described in terms of what the tick server
+can do today, and each step carries a tag that says how much engine work it needs.
+
+| Tag | Meaning |
+| --- | --- |
+| **[works today]** | Reuses an existing helper with no new mechanics (`items`, `take_kind`, `finish_side`, `finish_piece`, `lend`, `grant_quiet`, `best_gear`, `craft_tier`, `say_menu`). |
+| **[small]** | A new enum variant or a few-line helper, in the same shape as something that already exists. |
+| **[new system]** | Needs one of the engine features in [Engine features the plan needs](#6-engine-features-the-plan-needs). |
+
+## 1. What exists today
+
+### Main line (`QuestStage` on `Player.quest`)
+
+| Stage | Giver | What happens |
+| --- | --- | --- |
+| `NotStarted` → `Accepted` | Marshal (4,4) | "The carts stopped on the barrow road." The Marshal hands over 2 meat and sends you for the bandit's seal. |
+| `Accepted` → `SealFound` | Bandit kill | `on_kill` drops `Seal` only while the stage is `Accepted`. |
+| `SealFound` → `TurnedIn` | Marshal | "Here is the seal." **Note: `choose_marshal` never takes the seal**, so the item stays in the pack. Arc C below uses that. |
+| `TurnedIn` → `KeepAccepted` | Marshal | "A captain camps northeast of the barrow." 3 meat. `captain_shown` hides the Captain unless you are at this stage. |
+| `KeepAccepted` → `CaptainDown` → `Done` | Captain kill, then Marshal | "The captain is dead. The valley can rest." |
+
+### Side quests (`QuestId`, three stages only: `SideStage::{NotStarted, Accepted, Done}`)
+
+| Id | Giver (tile) | Objective | Reward | Chain |
+| --- | --- | --- | --- | --- |
+| `hides` | Hob, miller (18,44) | 3 `Hide` from boars | none | — |
+| `lantern` | Bram, scout (30,6) | buy a `Lantern` from Ned (8,8) | none | — |
+| `herbs` | Willa, apothecary (5,9) | 2 `Herb` from mill rats | none | — |
+| `locket` | Oss, hermit (60,22) | `Locket`, a quest-gated skeleton drop | none | — |
+| `waystone` | Pellin, priest (4,9) | stand on `WAYSTONE` (58,24) | none | — |
+| `timber` | Holt, woodcutter (76,16) | 6 `Log` (lends an axe) | 24 coins | → `watch` |
+| `watch` | Holt | make any `Bow` | 20 + 15·tier + 5·grade | after `timber` |
+| `quarry` | Sela, mason (90,32) | 4 `Ore` (lends a pickaxe) | 28 coins | → `edge` |
+| `edge` | Sela | smith any `Blade` | 20 + 15·tier + 5·grade | after `quarry` |
+| `redblade` | Sela | a tier-1 (redmetal) `Blade` | 40 + 8·grade | after `edge` |
+| `catch` | Nim, fisher (34,62) | 3 `Fish` (lends a rod) | 18 coins | → `supper` |
+| `supper` | Nim | 3 `CookedFish` | 30 coins | after `catch` |
+
+No quest grants xp today. The client draws quest results as scenery through
+`world_changes` (`Lamp`, `Mill`, `Draught`, `Locket`, `Waymark`, `Banner`).
+
+### Metal and wood tiers
+
+Quest text in this plan names tiers by number and uses the current names from `metal_name`
+and `wood_name`:
+
+| Tier | Metal now | Wood now | Level (`tier_level`) | If the furnace branch renames metals |
+| --- | --- | --- | --- | --- |
+| T0 | culm | pale | 1 | bronze |
+| T1 | redmetal | thorn | 15 | iron |
+| T2 | nightmetal | ironwood | 30 | steel |
+| T3+ | — | — | `u32::MAX` (unreachable) | engine work |
+
+Concurrent work is adding furnaces, anvils, and new ores, and it may rename the metals to
+bronze, iron, and steel. The arcs only depend on tier numbers. Whoever implements a quest
+should use whatever names are in `metal_name` at that time. If T1 is renamed, `redblade`
+dialogue ("Culm will snap") and its client tracker text must change in the same commit.
+
+## 2. The lore that ties it together
+
+The valley was settled around one road: town in the west, the barrow on the high ground,
+the shrine east of the river, and the hamlets past it (grove, quarry, pond). Everything
+that already ships fits these four threads.
+
+1. **The waystones.** The people who raised the barrow set standing stones along the road.
+   The stones mark it, and they keep the barrow's dead asleep. One stone survives, at the
+   shrine (58,24). Pellin says it "has gone quiet" (`waystone`). Sela says "The
+   waystone's footing is splitting" (`quarry`), and her redmetal gate work is for the
+   same quarry. Both are true: the footing cracked, the stone rocked, and the ward
+   weakened. That is why skeletons walk the bone yard beside the shrine and took Oss's
+   locket (`locket`). Seating the stone (`quarry`) and marking the road (`waystone`)
+   are the first half of the repair. Arc B finishes it.
+2. **The barrow and the bandits.** The bandits hid in the mound because townsfolk will not
+   go near it. Their captain camped on the plateau to the north (`QuestStage::KeepAccepted`).
+   The Marshal believes it ended when the captain fell. It did not. The bandits had been
+   digging grave goods out of the mound for a buyer, and someone in town told them which
+   days the carts ran. The bandit's seal (`QuestStage::SealFound`) is the clue. Arc C
+   follows it, and its ending shows that the looting woke the mound (Arc B, finale).
+3. **The forge.** Sela's quarry needs better metal at each step: ore for the footing
+   (`quarry`), a blade for the gate (`edge`), then redmetal because "Culm will snap"
+   (`redblade`). Arc A carries the same need up to T2 and to the Marshal's watch.
+4. **The wheel.** Hob's mill wheel was sticking (`hides`) and Nim renders fish into
+   grease for a squealing wheel (`catch`, `supper`). Nim and Holt are siblings
+   (Nim calls Holt "my brother"). Arc D turns the mill into the valley's larder.
+
+New relationships this plan adds (none contradict existing lines):
+
+- Tam (quarryhand) is Bram's sister. This gives the scout a reason to send letters east.
+- Ansel the carter is a new townsfolk NPC who runs the cart yard. He is the informant in Arc C.
+- The sleeper under the mound is the Hollow Thane, a new skeleton boss. It is the finale of Arc B.
+
+## 3. Arcs
+
+Each arc starts from quests that already ship, shown as **prologue**. Quest ids follow the
+`QuestId` convention: one lowercase word where possible, otherwise snake_case
+(`deep_cut` maps to `QuestId::DeepCut` through `#[serde(rename_all = "snake_case")]`).
+
+### Arc A: Sela's Forge (smithing, ends with a T2 blade)
+
+Prologue: `quarry` → `edge` → `redblade`.
+
+**Depends on:** the furnace/anvil branch for coal and T2 smelting. Everything else uses
+`best_gear` and `finish_piece`.
+
+#### A1 `bellows`
+- **Giver:** Sela (90,32).
+- **Prereqs:** `redblade` done.
+- **Steps:**
+  1. Talk to Sela and accept. **[works today]**
+  2. Bring 3 `Hide` and 4 `Log`. **[works today]** (Use `items` checks, then take with
+     `take_kind`, as `finish_side` does for a single kind.)
+- **Rewards:** 40 coins. 150 Blacksmithing xp. **[small: quest xp]** The quarry furnace
+  "runs hot", which lets you smelt T2 there. **[new system: F7 per-player unlock flag]**
+  If the furnace branch does not gate T2 by station, drop the unlock and keep the xp.
+- **Dialogue:**
+  - Sela: "The furnace sulks. It wants a bellows."
+  - Sela: "Three hides for the bag, four logs for the frame."
+  - Sela (done): "Hear it draw? Now it can melt anything you bring."
+
+#### A2 `deep_cut`
+- **Giver:** Tam, quarryhand (88,33).
+- **Prereqs:** `bellows` done, Mining 20.
+- **Steps:**
+  1. Talk to Tam. **[works today]** Tam already uses the `talk_neighbor` title dispatch.
+     Give her a quest branch there.
+  2. Mine 6 coal from a black seam at (100,33) and (100,35). **[new system: coal item
+     and coal rock node, expected from the furnace branch]**
+  3. Bring the coal to Tam. **[works today]**
+- **Rewards:** 30 coins. 200 Mining xp. **[small]**
+- **Dialogue:**
+  - Tam: "Sela wants coal. There's a black seam at the back of the cut."
+  - Tam: "Six lumps. Mind the loose rock."
+  - Tam (done): "That'll feed the furnace a week."
+
+#### A3 `watch_mail`
+- **Giver:** Marshal (4,4).
+- **Prereqs:** `deep_cut` done, `QuestStage::Done`.
+- **Steps:**
+  1. Talk to the Marshal. **[small]** He needs a branch after `QuestStage::Done`, where
+     today he only says "Rest while you can."
+  2. Smith T1 `Mail` (3 bars) and hand it over. **[works today]** Use `best_gear(id,
+     ItemKind::Mail, 1)` and `finish_piece`.
+- **Rewards:** 60 + 8·grade coins. 200 Defence xp. **[small]**
+- **Dialogue:**
+  - Marshal: "The watch wears culm. Culm splits."
+  - Marshal: "Bring me redmetal mail. One coat, and I'll have the rest made to match."
+  - Marshal (done): "That will turn a bandit's knife."
+
+#### A4 `warden_blade`
+- **Giver:** Sela, then the Marshal.
+- **Prereqs:** `watch_mail` done, Blacksmithing 30.
+- **Steps:**
+  1. Smith a T2 blade of grade 3 (keen) or better. **[small: `best_gear` with a
+     minimum grade]**
+  2. Show it to Sela, who marks it. **[new system: F2 quest step state]**
+  3. Present it to the Marshal. He hands it back. **[small: deliver without consuming]**
+- **Rewards:** You keep the blade. 300 Attack xp. 300 Blacksmithing xp. Players with the
+  "warden" flag get one extra Marshal dialogue branch in Arc C. **[new system: F7]**
+- **Dialogue:**
+  - Sela: "Nightmetal, keen or better. Nothing less carries my mark."
+  - Sela (marked): "Take it to the Marshal. He'll know the mark."
+  - Marshal: "A warden's blade. Keep it. The road is yours to watch now."
+
+### Arc B: The Quiet Stone (barrow and undead)
+
+Prologue: `locket`, `waystone`, `quarry`. These are independent today. This arc is what
+links them.
+
+**Depends on:** nothing from the concurrent branches. Needs the visit-tile objective (F4)
+and a per-player boss (F6).
+
+#### B1 `bones`
+- **Giver:** Oss, hermit (60,22).
+- **Prereqs:** `locket` done.
+- **Steps:**
+  1. Bring 5 `Bone`. **[works today]** Skeletons always drop `Bone` in `on_kill`.
+- **Rewards:** 35 coins. 100 Hitpoints xp. **[small]**
+- **Dialogue:**
+  - Oss: "The dead walk because the stone sleeps. Bring me their bones."
+  - Oss: "Five. I'll lay them where they belong."
+  - Oss (done): "Quieter. Not quiet."
+
+#### B2 `ward`
+- **Giver:** Willa, apothecary (5,9).
+- **Prereqs:** `bones` done, `herbs` done.
+- **Steps:**
+  1. Bring 3 `Herb` and 2 `Bone`. **[works today]**
+  2. Willa gives a `WardPaste`. **[small: new `ItemKind`, plus a client icon and name]**
+- **Rewards:** 25 coins, and the `WardPaste`.
+- **Dialogue:**
+  - Willa: "Oss sent word. Ground bone and herb will hold a ward."
+  - Willa: "Three herbs, two bones."
+  - Willa (done): "Rub it on the stone. Don't eat it."
+
+#### B3 `wake`
+- **Giver:** Pellin, priest (4,9).
+- **Prereqs:** `ward` done, `waystone` done, `quarry` done.
+- **Steps:**
+  1. Stand on the waystone (58,24) with the `WardPaste`, which is used up. **[new system:
+     F4 visit-tile objective]** Today's `note_waystones` handles only one hardcoded tile.
+  2. Return to Pellin. **[works today]**
+- **Rewards:**
+  - 50 coins.
+  - Pellin offers a one-way trip from town to the waystone ("Take me to the stone."),
+    which sets `x,y`. **[small]**
+  - The waystone glows: a new `WorldChange::Ward` in `world_changes`. **[small]**
+- **Dialogue:**
+  - Pellin: "The stone sits steady now, but it sleeps."
+  - Pellin: "Willa's paste, on the stone. Stand there until it warms."
+  - Pellin (done): "It's awake. Say the word and I'll send you to it."
+
+#### B4 `thane`
+- **Giver:** Oss.
+- **Prereqs:** `wake` done, combat level 12 (`combat_level`).
+- **Steps:**
+  1. Enter the barrow crypt.
+  2. Kill the Hollow Thane at (32,22). **[new system: F6]** The Thane is a new
+     `NpcKind`, shown only to players at this stage. This is the same idea as
+     `captain_shown`, but per quest. Suggested stats: level 20, 28 hp, damage 3,
+     defence 5, accuracy 6.
+  3. It drops the `ThaneRing`, a quest-gated drop. **[works today: same pattern as
+     `Locket`]**
+  4. Choose who gets the ring. **[works today: dialogue options]** Each choice sets a
+     different flag. **[new system: F7]**
+     - "Lay it back." Oss rewards you.
+     - "Keep it." Sell it to Ned for 150 coins.
+- **Rewards:**
+  - 250 xp each in Attack, Strength, and Defence.
+  - The "rites" flag, which the roadmap's prayer-like system needs.
+  - The Thane's last line names the looters, which opens C5's reveal.
+- **Dialogue:**
+  - Oss: "The stone shows a sleeper under the mound who won't lie down."
+  - Oss: "Someone dug him up. Put him back."
+  - Oss (done, laid back): "The ring stays with him. The mound is shut."
+
+### Arc C: The Bandit's Seal (conspiracy, after the Captain)
+
+Prologue: the main line through `QuestStage::Done`, plus `lantern` (Bram's camp).
+
+**Depends on:** multi-NPC talk steps (F5), per-player ground items (F8), and spawns
+triggered by a quest (F6). This arc needs the most new engine work, so it goes last.
+
+#### C1 `seal`
+- **Giver:** Marshal (4,4).
+- **Prereqs:** `QuestStage::Done`.
+- **Steps:**
+  1. Show the seal to Ned (8,8), who reads the mark. **[new system: F5 talk to another
+     NPC]** If the player sold or dropped the seal, the Marshal gives a `Rubbing` instead.
+     **[small]**
+  2. Report back to the Marshal. **[works today]**
+- **Rewards:** 20 coins.
+- **Dialogue:**
+  - Marshal: "That seal. The mark isn't the captain's."
+  - Ned: "That's a tally mark. Cart yard uses them. Ansel's yard."
+  - Marshal (done): "The cart yard. Then they knew when we'd roll."
+
+#### C2 `ledger`
+- **Giver:** Bram, scout (30,6).
+- **Prereqs:** `seal` done, `lantern` done.
+- **Steps:**
+  1. Search the abandoned tents at (33,7). A `Ledger` lies there, visible only to you.
+     **[new system: F8]** Today's loot ownership is close: `owner` and `private_ticks`.
+  2. Bring it to Bram. **[works today]**
+- **Rewards:** 40 coins. 100 Defence xp.
+- **Dialogue:**
+  - Bram: "The captain's dead, but a cart still comes up here at dusk."
+  - Bram: "His tent's still standing. He kept a book."
+  - Bram (done): "Cart days. Every one. Somebody sold them."
+
+#### C3 `tally`
+- **Giver:** Marshal.
+- **Prereqs:** `ledger` done.
+- **Steps:**
+  1. Ask Rowan (6,5), Nell (3,8), and Ansel (7,5, new) about the cart days, in any order.
+     **[new system: F5]** Ansel is a new `Townsfolk` title. Route him through
+     `talk_townsfolk`, like Rowan and Nell, so no new `NpcKind` is needed.
+  2. Nell saw Ansel take the south road at night. This echoes Rowan's existing line,
+     "Don't take the south road alone."
+  3. Report back to the Marshal.
+- **Rewards:** 30 coins.
+- **Dialogue:**
+  - Ansel: "Cart days? Everyone knows cart days."
+  - Nell: "Ansel went down the south road after dark. Twice."
+  - Marshal (done): "Then we wait on the south road."
+
+#### C4 `ambush`
+- **Giver:** Marshal.
+- **Prereqs:** `tally` done, combat level 10.
+- **Steps:**
+  1. Wait on the south track at (18,58). **[new system: F4]**
+  2. This spawns Vask (a bandit lieutenant: level 12, 18 hp) and 2 bandits, visible only
+     to you. **[new system: F6]**
+  3. Kill Vask. **[works today: quest-gated drop pattern]** He drops `Orders`.
+- **Rewards:** 50 coins. 200 Strength xp. Vask's drop table.
+- **Dialogue:**
+  - Marshal: "South track, past the mill. Stand where the road bends and wait."
+  - Vask: "Ansel said you'd be in town." (system line on spawn)
+  - Marshal (done): "Orders. In his hand. Bring Ansel to me, or don't. Your call."
+
+#### C5 `carter`
+- **Giver:** Marshal, then Ansel.
+- **Prereqs:** `ambush` done.
+- **Steps:**
+  1. Confront Ansel. Pick one branch. **[works today: dialogue options]** The engine
+     records which. **[new system: F7]**
+     - "Turn him in." Ansel leaves town. He is hidden through per-player visibility (F6).
+     - "Pay it back." Ansel stays and runs a cart-yard stall that sells to you at a discount.
+  2. Ansel's confession names the buyer of the grave goods. This links to `thane` (Arc B).
+- **Rewards:**
+  - "Turn him in": 120 coins from the Marshal.
+  - "Pay it back": 80 coins and a shop discount.
+  - With the A4 "warden" flag: the Marshal adds a T2 mail of grade 2.
+- **Dialogue:**
+  - Ansel: "They paid. The carts were going to roll anyway."
+  - Ansel: "They wanted what's under the mound. I never went in."
+  - Marshal (done): "The road's clear. Properly, this time."
+
+### Arc D: Wheel and Water (fishing, cooking, the mill)
+
+Prologue: `hides` (Hob), `catch` → `supper` (Nim).
+
+**Depends on:** visit tile (F4), kill counter (F3), a new fishing node and item, and one
+new cooking recipe. It needs nothing from the concurrent branches.
+
+#### D1 `millrace`
+- **Giver:** Hob (18,44).
+- **Prereqs:** `hides` done, `catch` done.
+- **Steps:**
+  1. Kill 3 rats nesting in the sluice. **[new system: F3 kill counter]**
+  2. Carry 4 `Log` to the sluice at (17,34), on the mill pond's south bank, where they are
+     taken. **[new system: F4]**
+  3. Report to Hob.
+- **Rewards:** 40 coins. 100 Woodworking xp.
+- **Dialogue:**
+  - Hob: "The wheel turns, but the race runs thin. Rats in the sluice."
+  - Hob: "Clear them out, then four logs to shore up the gate."
+  - Hob (done): "Hear that? Full race."
+
+#### D2 `eels`
+- **Giver:** Nim (34,62).
+- **Prereqs:** `supper` done, `millrace` done, Fishing 15.
+- **Steps:**
+  1. Catch 4 `Eel` at two new fishing nodes in the unused east pond: (66,31) and (65,32).
+     **[new system: new `ItemKind` plus a level-gated node.]** Today's nodes have no
+     level gate.
+  2. Bring them to Nim. Uses `lend` for the rod. **[works today]**
+- **Rewards:** 35 coins. 150 Fishing xp.
+- **Dialogue:**
+  - Nim: "The full race pulled eels up the river. The east pond's thick with them."
+  - Nim: "Four. They bite, so mind your fingers."
+  - Nim (done): "Holt won't eat them. More for us."
+
+#### D3 `smokerack`
+- **Giver:** Dorr, pondhand (32,61).
+- **Prereqs:** `eels` done, Woodworking 10.
+- **Steps:**
+  1. Bring 5 `Log` and 1 `Hide`. **[works today]**
+- **Rewards:**
+  - 30 coins.
+  - Unlocks `Recipe::Smoke`: eel to `SmokedEel` beside a fire. It heals 18 and never
+    burns. **[small: recipe; new system: F7 gate]**
+- **Dialogue:**
+  - Dorr: "Nim keeps catching eels and I keep eating them raw."
+  - Dorr: "Five logs and a hide. I'll build a rack."
+  - Dorr (done): "Smoke them slow. They keep for weeks."
+
+#### D4 `harvest`
+- **Giver:** Hob.
+- **Prereqs:** `smokerack` done, Cooking 15.
+- **Steps:**
+  1. Bring 3 `SmokedEel` and 2 `CookedFish` for the harvest supper. **[works today]**
+- **Rewards:**
+  - 300 Cooking xp.
+  - Hob opens a small shop that sells `Bread` (heals 10, cheap) and buys fish. This
+    reuses Ned's `shop`/`buys` pattern in `Dialogue`. **[small]**
+  - The mill hall is lit: a new `WorldChange::Harvest`. **[small]**
+- **Dialogue:**
+  - Hob: "Full race, full sacks. Time for a supper."
+  - Hob: "Smoked eel and fish. I'll bake."
+  - Hob (done): "Bread's on. Come by when you're hungry."
+
+## 4. Standalone quests
+
+These are deliberately unconnected to the arcs. Most are one-step. They suit new players
+and test engine features in isolation.
+
+| Id | Giver (tile) | Prereqs | Objective | Reward | Needs |
+| --- | --- | --- | --- | --- | --- |
+| `rope` | Nell (3,8) | none | 2 `Hide` and 1 `Log` for a new well rope | 20 coins, 50 Woodworking xp | **[works today]** Use it to test journal generalization (F1). |
+| `wolves` | Rowan (6,5) | none | kill 5 wolves | 30 coins, 100 Attack xp | **[new system: F3]** The first and simplest kill counter. |
+| `letter` | Bram (30,6) | `lantern` done | carry a `Letter` to Tam (88,33), then bring her reply back | 25 coins, 100 Hitpoints xp | **[small: item]** plus F5 |
+| `goat` | Dorr (32,61) | none | find Dorr's goat in the south meadow (random tile in 40..90, 60..72) and lead it home | 25 coins, a `Hide` | **[new system: a follower NPC]** Do this last. |
+
+Sample lines:
+
+- Nell: "The well rope's frayed through. Hide and a log will make a new one."
+- Rowan: "Wolves den east of the square. Five fewer and I'll sleep." (This reuses his
+  opening line.)
+- Bram: "My sister's at the quarry. She won't write first."
+- Dorr: "The goat's off again. South, probably. Follow the bleating."
+
+## 5. Dependency graph
+
+```mermaid
+graph LR
+  subgraph Main
+    M[barrow road: QuestStage::Done]
+  end
+  subgraph A[Arc A: Sela's Forge]
+    quarry --> edge --> redblade --> bellows --> deep_cut --> watch_mail --> warden_blade
+  end
+  subgraph B[Arc B: The Quiet Stone]
+    locket --> bones --> ward --> wake --> thane
+    herbs --> ward
+    waystone --> wake
+    quarry --> wake
+  end
+  subgraph C[Arc C: The Bandit's Seal]
+    seal --> ledger --> tally --> ambush --> carter
+    lantern --> ledger
+  end
+  subgraph D[Arc D: Wheel and Water]
+    hides --> millrace
+    catch --> supper --> eels
+    catch --> millrace --> eels --> smokerack --> harvest
+  end
+  timber --> watch
+  M --> watch_mail
+  M --> seal
+  warden_blade -. warden flag .-> carter
+  thane -. names the looters .-> carter
+  lantern --> letter
+```
+
+Solid arrows are hard prerequisites. Dotted arrows are optional flags that change dialogue
+or rewards. They never block.
+
+## 6. Engine features the plan needs
+
+| Id | Feature | Today | Needed by |
+| --- | --- | --- | --- |
+| F1 | **Journal generalization.** `[SideStage; 12]` is hardcoded in `Player.journal`, `connect`, `saved_journal`, `shown_journal`, `journal_from_save`, `SIDE_QUESTS`, and `quest_index`. Replace the fixed array with a `Vec`/map keyed by `QuestId`, sized from one `QuestId::ALL` list. | fixed at 12 | every new quest |
+| F2 | **Quest step state** beyond `SideStage`. For example `QuestState { stage, step: u8, count: u16, flags: u32 }`, saved with `#[serde(default)]` so v2 saves still load. | only `waystone_seen: bool` | A4, B3, C1, C3, D1, `wolves` |
+| F3 | **Kill counter.** In `on_kill`, bump `count` for the active quests that want that `NpcKind`. | quest drops only (`Seal`, `Locket`) | D1, `wolves` |
+| F4 | **Visit-tile objective.** Generalize `note_waystones` into a table of (quest, tile, optional item consumed). | one hardcoded `WAYSTONE` | B3, C4, D1 |
+| F5 | **Multi-NPC talk steps.** One flag bit per NPC spoken to, checked by the giver. | none | C1, C3, `letter` |
+| F6 | **Per-player spawns and visibility.** Generalize `captain_shown` into a per-NPC predicate on quest state. Add a triggered spawn that despawns when the player leaves. | `captain_shown` only | B4, C4, C5 |
+| F7 | **Unlock flags.** Persistent per-player bits that gate recipes, stations, teleports, and dialogue. They could live in F2's `flags` or in a separate `unlocks: u64`. | none | A1, A4, B4, C5, D3 |
+| F8 | **Per-player ground item** that stays until taken (a quest item spawned on a tile). | loot ownership expires | C2 |
+| F9 | **Quest xp rewards.** Call `grant_xp` inside `finish_side`/`finish_piece`. | coins only | every arc |
+| F10 | New `ItemKind`s: `WardPaste`, `ThaneRing`, `Rubbing`, `Ledger`, `Orders`, `Eel`, `SmokedEel`, `Bread`, `Letter`. Each needs `item_name`, `stack_limit`, a client icon, and Ned's refusal list when it is a quest item. | — | B2, B4, C1, C2, C4, D2–D4, `letter` |
+| F11 | **Level-gated resource nodes.** | no gate | D2, A2 (the furnace branch may already add this for ores) |
+| F12 | **Grade-gated delivery.** Add a `min_grade` to `best_gear`. | tier only | A4 |
+
+Doing F1, F2, F9 and a small F7 first unblocks most of the plan. F3 to F5 are each about
+half a day on top of F2.
+
+## 7. Recommended implementation order
+
+Arcs are ranked by how many existing systems they reuse. The table also shows which
+steps run on today's `main` and which wait on a concurrent branch.
+
+| Arc | Existing systems reused | [works today] steps | [new system] features | Waits on another branch? |
+| --- | --- | --- | --- | --- |
+| A: Sela's Forge | `smith`, `best_gear`, `finish_piece`, `craft_tier`, tier and grade gates, the `quarry`→`edge`→`redblade` chain | A1, A3 (A4 needs only a min-grade tweak) | F2, F7, F12 | **only A2** (coal, from the furnace branch) |
+| B: The Quiet Stone | `finish_side`, quest drops (`Locket` pattern), `note_waystones`, `captain_shown` | B1, B2 nearly | F4, F6, F7 | no |
+| D: Wheel and Water | `lend`, gathering nodes, `cook_fish`, Ned's shop window | D3, D4 deliveries | F3, F4, F7, F11, new items | no |
+| C: The Bandit's Seal | dialogue options, quest drops | report-back steps only | F4, F5, F6, F7, F8 | no |
+
+1. **Engine prep:** F1, F2, F9, plus `rope` as the smoke test. `rope` is pure delivery, so
+   any regression is in the journal plumbing rather than the quest.
+2. **Arc A**, the lead arc. It reuses the most systems of any arc.
+   - Ship A1 (`bellows`) and A3 (`watch_mail`) right after the prep. They run on today's
+     `main`.
+   - Ship A2 (`deep_cut`) and A4 (`warden_blade`) once the furnace and anvil branch
+     merges with coal and T2 smelting.
+3. **Arc B**, on a parallel track. It depends on no other branch.
+   - B1 and B2 work today.
+   - F4 (for B3) and F6 (for B4) are both generalizations of code that already exists for
+     one case (`note_waystones`, `captain_shown`), so they are the cheapest new systems.
+   - Arc B can fill the gap while Arc A waits on the furnace merge.
+4. **`wolves`**, with F3. Then **Arc D**, which needs F3 again for D1.
+5. **Arc C**, last. It needs the most new systems, and its finale reads flags from A4 and
+   B4.
+6. **`letter`** after F5 lands for C1. **`goat`** only if a follower system is built for
+   other reasons.
+
+## 8. Checklist for each new quest
+
+Today a side quest touches all of these. Until F1 and the roadmap's data-driven quests
+land, use this list on every quest.
+
+**Server (`src/proto.rs`, `src/world.rs`)**
+- [ ] Add the `QuestId` variant in `proto.rs`.
+- [ ] Add it to `SIDE_QUESTS` and `quest_index`, and change the `12` in the
+      `Player.journal` type, in `connect`, `saved_journal`, `shown_journal`, and
+      `journal_from_save`. (Once F1 lands, this is only the `QuestId::ALL` entry.)
+- [ ] Write the giver's `talk_*` and `choose_*` branches. Existing givers branch on
+      `self.side(id, ...)`. For new townsfolk, add a title to `talk_townsfolk` or
+      `talk_neighbor` rather than a new `NpcKind`. A new `NpcKind` touches about 10 match
+      arms: `noun`, `hostile`, `damage`, `defence`, `accuracy`, `max_hp`, `level`,
+      `legacy_wander`, `zone`, `on_kill`, and `resolve_talk`.
+- [ ] Dialogue option strings are matched literally in `choose_*`. Reusing a string such
+      as "Take them." across quests of the same NPC needs a stage check.
+- [ ] Add quest-gated drops in `on_kill`, with an `owns_on_ground`/`locket_out`-style
+      guard so a second kill does not drop a duplicate.
+- [ ] Add new `ItemKind`s to `item_name`, `stack_limit`, `use_slot`, and Ned's
+      `ned_buys`/refusal rules. Foods (`Bread`, `SmokedEel`) also need `meal_of`,
+      `food_name`, `food_slot`, and the eat arm in `use_slot`. A new `Recipe` (such as
+      `Smoke`) needs an arm in `World::make` and a client menu entry. `AGENTS.md` on main
+      says every new `ItemKind`/`Recipe` variant must be handled in both server and
+      client.
+- [ ] Add a test next to the existing `hob_takes_three_hides` and
+      `the_waystone_finishes_after_you_stand_on_it`.
+- [ ] Old saves must still load: `an_old_save_pads_skills_and_journal_entries` covers this.
+
+**Client (`src/bin/client.rs`)**
+- [ ] Add a `SIDE_QUESTS` entry with the id, a short name, and the objective line for the
+      tracker.
+- [ ] Add an `offers_quest` arm, keyed by the giver's kind string, so the question mark
+      shows.
+- [ ] Add a `world_changes` entry if the quest changes scenery.
+- [ ] Add an icon in `paint_item_icon`/`icon_layers` for every new `ItemKind`.
+
+**Voice.** Lines are short, plain, and declarative, with no exclamation marks, no
+archaisms, and no exposition dumps. Use one fact per line: "The carts stopped on the
+barrow road." Names stay original, and nothing is taken from Jagex quests.
