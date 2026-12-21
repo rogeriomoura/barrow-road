@@ -825,6 +825,8 @@ impl World {
                 hp: other.hp,
                 max_hp: other.max_hp,
                 level: player_level(&other.xp),
+                weapon: other.weapon,
+                armor: other.armor,
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
@@ -843,6 +845,8 @@ impl World {
                 hp: npc.hp,
                 max_hp: npc.max_hp,
                 level: npc.kind.level(),
+                weapon: None,
+                armor: None,
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);
@@ -5437,6 +5441,36 @@ mod tests {
         assert_eq!(snap.you.level, 4);
         let marshal = snap.npcs.iter().find(|npc| npc.id == ID_MARSHAL).unwrap();
         assert_eq!(marshal.level, NpcKind::Marshal.level());
+    }
+
+    #[test]
+    fn another_players_worn_gear_is_in_the_snapshot() {
+        let mut world = world("worn_seen");
+        let ada = world.connect("Ada").unwrap().id;
+        let wren = world.connect("Wren").unwrap().id;
+        let blade = Gear {
+            kind: ItemKind::Blade,
+            tier: 1,
+            grade: 2,
+        };
+        let mail = Gear {
+            kind: ItemKind::Mail,
+            tier: 0,
+            grade: 4,
+        };
+        {
+            let player = world.players.get_mut(&wren).unwrap();
+            player.weapon = Some(blade);
+            player.armor = Some(mail);
+        }
+        let snap = world.snapshot_for(ada).unwrap();
+        let other = snap.others.iter().find(|actor| actor.id == wren).unwrap();
+        assert_eq!(other.weapon, Some(blade));
+        assert_eq!(other.armor, Some(mail));
+        assert!(snap
+            .npcs
+            .iter()
+            .all(|npc| npc.weapon.is_none() && npc.armor.is_none()));
     }
 
     #[test]

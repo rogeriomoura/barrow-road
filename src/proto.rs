@@ -357,6 +357,10 @@ pub struct ActorView {
     pub max_hp: i32,
     #[serde(default)]
     pub level: u32,
+    #[serde(default)]
+    pub weapon: Option<Gear>,
+    #[serde(default)]
+    pub armor: Option<Gear>,
 }
 
 #[cfg(test)]
@@ -402,6 +406,8 @@ mod tests {
                 hp: 1,
                 max_hp: 1,
                 level: 2,
+                weapon: None,
+                armor: None,
             }],
             messages: vec![Message {
                 channel: Channel::Chat,

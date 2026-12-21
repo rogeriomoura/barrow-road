@@ -135,6 +135,8 @@ struct Sprite {
     hp: i32,
     max_hp: i32,
     level: u32,
+    weapon: Option<Gear>,
+    armor: Option<Gear>,
     tile_x: i32,
     tile_y: i32,
     motion: Motion,
@@ -443,6 +445,8 @@ fn sync_sprites(
             sprite.hp = actor.hp;
             sprite.max_hp = actor.max_hp;
             sprite.level = actor.level;
+            sprite.weapon = actor.weapon;
+            sprite.armor = actor.armor;
             sprite.tile_x = actor.x;
             sprite.tile_y = actor.y;
             sprite.motion.retarget(actor.x, actor.y, now, tick);
@@ -461,6 +465,8 @@ impl Sprite {
             hp: actor.hp,
             max_hp: actor.max_hp,
             level: actor.level,
+            weapon: actor.weapon,
+            armor: actor.armor,
             tile_x: actor.x,
             tile_y: actor.y,
             motion: Motion::snap(actor.x, actor.y, now),
@@ -583,6 +589,7 @@ fn parse_tiles(width: i32, height: i32, tiles: &str) -> Option<Vec<char>> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sheet {
     Inventory,
+    Equipment,
     Skills,
     Quests,
 }
@@ -1345,20 +1352,17 @@ struct HudButton {
     hit: HitBox,
 }
 
-fn hud_buttons(layout: &Layout) -> [HudButton; 3] {
+fn hud_buttons(layout: &Layout) -> [HudButton; 4] {
     let specs = [
         (Sheet::Inventory, "Inventory"),
+        (Sheet::Equipment, "Equipment"),
         (Sheet::Skills, "Skills"),
         (Sheet::Quests, "Quests"),
     ];
     let h = LINE + 10;
     let gap = 6;
-    let widths: [i32; 3] = [
-        text_width_bold(specs[0].1) + 16,
-        text_width_bold(specs[1].1) + 16,
-        text_width_bold(specs[2].1) + 16,
-    ];
-    let total = widths.iter().sum::<i32>() + gap * 2;
+    let widths = specs.map(|(_, label)| text_width_bold(label) + 16);
+    let total = widths.iter().sum::<i32>() + gap * (widths.len() as i32 - 1);
     let y = layout.view_y + layout.view_h - HUD_INSET - h;
     let mut x = layout.view_x + layout.view_w - HUD_INSET - total;
     let mut buttons = specs.map(|(sheet, label)| HudButton {
@@ -1441,9 +1445,99 @@ fn quests_popup(layout: &Layout) -> HitBox {
     place_popup(layout, w, h)
 }
 
+struct EquipmentChrome {
+    frame: HitBox,
+    weapon: HitBox,
+    armor: HitBox,
+    weapon_line: String,
+    armor_line: String,
+    pack: Vec<(u8, HitBox, String)>,
+}
+
+fn equippable(kind: ItemKind) -> bool {
+    matches!(kind, ItemKind::Blade | ItemKind::Bow | ItemKind::Mail)
+}
+
+fn equipment_chrome(layout: &Layout, you: Option<&SelfView>) -> EquipmentChrome {
+    let pad = 8;
+    let weapon_line = match you.and_then(|you| you.weapon) {
+        Some(gear) => format!("Weapon  {}", gear_label(&gear)),
+        None => "Weapon  Empty".into(),
+    };
+    let armor_line = match you.and_then(|you| you.armor) {
+        Some(gear) => format!("Armor  {}", gear_label(&gear)),
+        None => "Armor  Empty".into(),
+    };
+    let mut packed: Vec<(u8, String)> = you
+        .map(|you| {
+            you.slots
+                .iter()
+                .filter(|item| item.count > 0 && equippable(item.kind))
+                .map(|item| (item.index, piece_label(item)))
+                .collect()
+        })
+        .unwrap_or_default();
+    packed.sort_by_key(|(index, _)| *index);
+    let mut widest = text_width_bold("Equipment")
+        .max(text_width(&weapon_line))
+        .max(text_width(&armor_line));
+    if !packed.is_empty() {
+        widest = widest.max(text_width("Pack"));
+    }
+    for (_, label) in &packed {
+        widest = widest.max(text_width(label));
+    }
+    let w = (widest + pad * 2)
+        .max(80)
+        .min((layout.view_w - HUD_INSET * 2).max(80));
+    let pack_block = if packed.is_empty() {
+        0
+    } else {
+        4 + LINE + packed.len() as i32 * LINE
+    };
+    let h = pad + LINE + 4 + LINE * 2 + pack_block + pad;
+    let frame = place_popup(layout, w, h);
+    let row_w = (frame.w - pad * 2).max(1);
+    let weapon = HitBox {
+        x: frame.x + pad,
+        y: frame.y + pad + LINE + 4,
+        w: row_w,
+        h: LINE,
+    };
+    let armor = HitBox {
+        x: weapon.x,
+        y: weapon.y + LINE,
+        w: row_w,
+        h: LINE,
+    };
+    let mut y = armor.y + LINE + 4 + LINE;
+    let pack = packed
+        .into_iter()
+        .map(|(slot, label)| {
+            let hit = HitBox {
+                x: frame.x + pad,
+                y,
+                w: row_w,
+                h: LINE,
+            };
+            y += LINE;
+            (slot, hit, label)
+        })
+        .collect();
+    EquipmentChrome {
+        frame,
+        weapon,
+        armor,
+        weapon_line,
+        armor_line,
+        pack,
+    }
+}
+
 fn sheet_frame(layout: &Layout, sheet: Sheet, you: Option<&SelfView>) -> HitBox {
     match sheet {
         Sheet::Inventory => bag_chrome(layout).frame,
+        Sheet::Equipment => equipment_chrome(layout, you).frame,
         Sheet::Skills => skills_popup(layout, you.map(|you| you.skills.as_slice()).unwrap_or(&[])),
         Sheet::Quests => quests_popup(layout),
     }
@@ -1629,6 +1723,26 @@ fn paint_sheet(
                 worn_color,
             );
             draw_inventory(buffer, width, height, bag.grid_x, bag.grid_y, &you.slots);
+        }
+        Sheet::Equipment => {
+            let gear = equipment_chrome(layout, Some(you));
+            paint_chrome(buffer, width, height, gear.frame);
+            draw_text_bold(gear.frame.x + 8, gear.frame.y + 8, "Equipment", INK);
+            let weapon_color = if you.weapon.is_some() { 0xe2b340 } else { DIM };
+            let armor_color = if you.armor.is_some() { 0xe2b340 } else { DIM };
+            draw_text(
+                gear.weapon.x,
+                gear.weapon.y,
+                &gear.weapon_line,
+                weapon_color,
+            );
+            draw_text(gear.armor.x, gear.armor.y, &gear.armor_line, armor_color);
+            if !gear.pack.is_empty() {
+                draw_text(gear.frame.x + 8, gear.armor.y + LINE + 4, "Pack", DIM);
+                for (_, hit, label) in &gear.pack {
+                    draw_text(hit.x, hit.y, label, INK);
+                }
+            }
         }
         Sheet::Skills => {
             let frame = skills_popup(layout, &you.skills);
@@ -3335,7 +3449,16 @@ fn render_world(
             continue;
         }
         let ((x, y, feet), pose) = pose_sprite(sprite, now, tick, time_secs, None);
-        draw_figure(&mut p, x, y, feet, (OTHER, 0x245e58, SKIN), &pose);
+        draw_figure(
+            &mut p,
+            x,
+            y,
+            feet,
+            (OTHER, 0x245e58, SKIN),
+            &pose,
+            sprite.weapon,
+            sprite.armor,
+        );
     }
     if let Some(motion) = view.you_motion {
         let mut facing = view.you_facing;
@@ -3355,7 +3478,21 @@ fn render_world(
         view.you_facing = facing;
         view.you_swing = swing;
         view.you_flinch = flinch;
-        draw_figure(&mut p, x, y, feet, (YOU, 0x1d3f6e, SKIN), &pose);
+        let (weapon, armor) = view
+            .you
+            .as_ref()
+            .map(|you| (you.weapon, you.armor))
+            .unwrap_or((None, None));
+        draw_figure(
+            &mut p,
+            x,
+            y,
+            feet,
+            (YOU, 0x1d3f6e, SKIN),
+            &pose,
+            weapon,
+            armor,
+        );
     }
     let sun_at = add(focus, scale(normalize((0.55, 0.22, 0.80)), 90.0));
     let sky = Sky {
@@ -3379,7 +3516,9 @@ fn draw_npc(
         draw_ring(p, x, y);
     }
     match npc_look(&sprite.kind) {
-        Look::Human { tunic, trim, skin } => draw_figure(p, x, y, feet, (tunic, trim, skin), &pose),
+        Look::Human { tunic, trim, skin } => {
+            draw_figure(p, x, y, feet, (tunic, trim, skin), &pose, None, None)
+        }
         Look::Beast {
             fur,
             dark,
@@ -3396,6 +3535,8 @@ fn draw_figure(
     feet: f32,
     look: (u32, u32, u32),
     pose: &anim::Pose,
+    weapon: Option<Gear>,
+    armor: Option<Gear>,
 ) {
     let (tunic, trim, skin_color) = look;
     let bony = skin_color != SKIN;
@@ -3521,6 +3662,34 @@ fn draw_figure(
             (0.008, 0.022, 0.018),
             Paint::of(Material::Flat(0xc9a24a)),
         );
+    }
+    if !bony {
+        if let Some(color) = mail_color(armor) {
+            let plate = Paint::of(Material::Flat(color));
+            draw_prism(
+                p,
+                body.at((0.055, 0.0, 0.50), torso),
+                body.at((0.055, 0.0, 0.70), torso),
+                (0.055, 0.145),
+                (0.07, 0.155),
+                f,
+                6,
+                plate,
+                false,
+            );
+            for side in [-1.0, 1.0] {
+                draw_ellipsoid(
+                    p,
+                    body.at((0.03, side * 0.17, 0.70), torso),
+                    axes,
+                    (0.055, 0.05, 0.04),
+                    6,
+                    3,
+                    FULL_TURN,
+                    plate,
+                );
+            }
+        }
     }
     for side in [-1.0, 1.0] {
         draw_ellipsoid(
@@ -3661,29 +3830,81 @@ fn draw_figure(
             true,
         );
     }
-    if pose.swing < 1.0 {
-        let grip_shift = add(offset(Limb::RightArm), offset(Limb::Weapon));
-        let grip = body.at((0.12, 0.2, 0.4), grip_shift);
-        let tip = body.at((0.58, 0.22, 0.44), grip_shift);
-        draw_prism(
-            p,
-            grip,
-            tip,
-            (0.012, 0.03),
-            (0.004, 0.008),
-            UP,
-            4,
-            Paint::of(Material::Flat(0xd5dde6)),
-            false,
-        );
-        draw_block(
-            p,
-            grip,
-            axes,
-            (0.012, 0.05, 0.012),
-            Paint::of(Material::Flat(0x8a6a2a)),
-        );
+    let grip_shift = add(offset(Limb::RightArm), offset(Limb::Weapon));
+    match weapon {
+        Some(gear) if gear.kind == ItemKind::Blade => {
+            draw_blade(p, &body, axes, grip_shift, gear_color(&gear))
+        }
+        Some(gear) if gear.kind == ItemKind::Bow => {
+            draw_bow(p, &body, grip_shift, gear_color(&gear))
+        }
+        _ if pose.swing < 1.0 => draw_blade(p, &body, axes, grip_shift, 0xd5dde6),
+        _ => {}
     }
+}
+
+fn draw_blade(p: &mut Painter, body: &Body, axes: [P3; 3], grip_shift: P3, color: u32) {
+    let grip = body.at((0.12, 0.2, 0.4), grip_shift);
+    let tip = body.at((0.58, 0.22, 0.44), grip_shift);
+    draw_prism(
+        p,
+        grip,
+        tip,
+        (0.012, 0.03),
+        (0.004, 0.008),
+        UP,
+        4,
+        Paint::of(Material::Flat(color)),
+        false,
+    );
+    draw_block(
+        p,
+        grip,
+        axes,
+        (0.012, 0.05, 0.012),
+        Paint::of(Material::Flat(0x8a6a2a)),
+    );
+}
+
+fn draw_bow(p: &mut Painter, body: &Body, grip_shift: P3, color: u32) {
+    let grip = body.at((0.08, 0.18, 0.46), grip_shift);
+    let upper = body.at((-0.04, 0.14, 0.78), grip_shift);
+    let lower = body.at((0.02, 0.16, 0.16), grip_shift);
+    let wood = Paint::of(Material::Flat(color));
+    let string = Paint::of(Material::Flat(0xd8d0c4));
+    draw_prism(
+        p,
+        grip,
+        upper,
+        (0.012, 0.012),
+        (0.008, 0.008),
+        UP,
+        5,
+        wood,
+        false,
+    );
+    draw_prism(
+        p,
+        grip,
+        lower,
+        (0.012, 0.012),
+        (0.008, 0.008),
+        UP,
+        5,
+        wood,
+        false,
+    );
+    draw_prism(
+        p,
+        upper,
+        lower,
+        (0.004, 0.004),
+        (0.004, 0.004),
+        UP,
+        3,
+        string,
+        false,
+    );
 }
 
 fn draw_beast(
@@ -7809,6 +8030,76 @@ fn worn_text(you: &SelfView) -> String {
     }
 }
 
+fn equipment_hover(layout: &Layout, you: &SelfView, position: PhysicalPosition<f64>) -> ItemHover {
+    let gear = equipment_chrome(layout, Some(you));
+    let label = |text: String, cell: HitBox| ItemHover::Label {
+        parts: vec![(text, INK)],
+        cell,
+    };
+    if gear.weapon.contains(position) {
+        return match you.weapon {
+            Some(piece) => label(format!("Unequip {}", gear_label(&piece)), gear.weapon),
+            None => label("Empty".into(), gear.weapon),
+        };
+    }
+    if gear.armor.contains(position) {
+        return match you.armor {
+            Some(piece) => label(format!("Unequip {}", gear_label(&piece)), gear.armor),
+            None => label("Empty".into(), gear.armor),
+        };
+    }
+    if let Some((slot, hit, _)) = gear.pack.iter().find(|(_, hit, _)| hit.contains(position)) {
+        let text = match you.slots.iter().find(|item| item.index == *slot) {
+            Some(item) if item.kind == ItemKind::Mail => format!("Wear {}", piece_label(item)),
+            Some(item) => format!("Wield {}", piece_label(item)),
+            None => "Empty".into(),
+        };
+        return label(text, *hit);
+    }
+    if gear.frame.contains(position) {
+        ItemHover::Blocked
+    } else {
+        ItemHover::Nothing
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Bare,
+    Blade,
+    Bow,
+}
+
+fn held(weapon: Option<Gear>) -> Held {
+    match weapon.map(|gear| gear.kind) {
+        Some(ItemKind::Blade) => Held::Blade,
+        Some(ItemKind::Bow) => Held::Bow,
+        _ => Held::Bare,
+    }
+}
+
+fn gear_color(gear: &Gear) -> u32 {
+    let base = match gear.kind {
+        ItemKind::Bow => match gear.tier {
+            0 => 0xc4a574,
+            1 => 0x6b4428,
+            _ => 0x3a3028,
+        },
+        _ => match gear.tier {
+            0 => 0xb7c0c8,
+            1 => 0xc45a32,
+            _ => 0x6a7a9a,
+        },
+    };
+    mix_color(base, 0xffffff, gear.grade.min(4) as f32 * 0.08)
+}
+
+fn mail_color(armor: Option<Gear>) -> Option<u32> {
+    armor
+        .filter(|gear| gear.kind == ItemKind::Mail)
+        .map(|gear| gear_color(&gear))
+}
+
 fn gear_label(gear: &Gear) -> String {
     match gear.kind {
         ItemKind::Blade => format!("{} {} blade", grade_word(gear.grade), metal_word(gear.tier)),
@@ -8030,6 +8321,9 @@ fn ui_action(
             return Some(UiAction::Block);
         }
     }
+    if sheet == Some(Sheet::Equipment) {
+        return equipment_action(layout, you, position);
+    }
     if sheet != Some(Sheet::Inventory) {
         return None;
     }
@@ -8044,6 +8338,32 @@ fn ui_action(
     }
     let bag = bag_chrome(layout);
     slot_under(bag.grid_x, bag.grid_y, position).map(|slot| bag_action(you, slot))
+}
+
+fn equipment_action(
+    layout: &Layout,
+    you: &SelfView,
+    position: PhysicalPosition<f64>,
+) -> Option<UiAction> {
+    let gear = equipment_chrome(layout, Some(you));
+    if gear.weapon.contains(position) {
+        return Some(if you.weapon.is_some() {
+            UiAction::Unequip(true)
+        } else {
+            UiAction::Block
+        });
+    }
+    if gear.armor.contains(position) {
+        return Some(if you.armor.is_some() {
+            UiAction::Unequip(false)
+        } else {
+            UiAction::Block
+        });
+    }
+    if let Some((slot, _, _)) = gear.pack.iter().find(|(_, hit, _)| hit.contains(position)) {
+        return Some(UiAction::Use(*slot));
+    }
+    gear.frame.contains(position).then_some(UiAction::Block)
 }
 
 enum ItemHover {
@@ -8081,6 +8401,9 @@ fn item_hover(
         if window.frame.contains(position) {
             return ItemHover::Blocked;
         }
+    }
+    if sheet == Some(Sheet::Equipment) {
+        return equipment_hover(layout, you, position);
     }
     if sheet != Some(Sheet::Inventory) {
         return ItemHover::Nothing;
@@ -10020,6 +10343,8 @@ mod tests {
             hp: 8,
             max_hp: 8,
             level: 3,
+            weapon: None,
+            armor: None,
             tile_x: 16,
             tile_y: 14,
             motion: Motion::snap(16, 14, Instant::now()),
@@ -10924,6 +11249,8 @@ mod tests {
             hp: 10,
             max_hp: 10,
             level: 1,
+            weapon: None,
+            armor: None,
         }
     }
 
@@ -11025,11 +11352,13 @@ mod tests {
         let layout = layout(1100, 760);
         let buttons = hud_buttons(&layout);
         assert_eq!(buttons[0].sheet, Sheet::Inventory);
-        assert_eq!(buttons[1].sheet, Sheet::Skills);
-        assert_eq!(buttons[2].sheet, Sheet::Quests);
+        assert_eq!(buttons[1].sheet, Sheet::Equipment);
+        assert_eq!(buttons[2].sheet, Sheet::Skills);
+        assert_eq!(buttons[3].sheet, Sheet::Quests);
         assert_eq!(buttons[0].label, "Inventory");
-        assert_eq!(buttons[1].label, "Skills");
-        assert_eq!(buttons[2].label, "Quests");
+        assert_eq!(buttons[1].label, "Equipment");
+        assert_eq!(buttons[2].label, "Skills");
+        assert_eq!(buttons[3].label, "Quests");
         let bottom = layout.view_y + layout.view_h - HUD_INSET;
         let right = layout.view_x + layout.view_w - HUD_INSET;
         for button in &buttons {
@@ -11037,10 +11366,11 @@ mod tests {
             assert_eq!(button.hit.y + button.hit.h, bottom);
             assert!(button.hit.x + button.hit.w <= right);
         }
-        assert_eq!(buttons[2].hit.x + buttons[2].hit.w, right);
-        assert!(buttons[1].hit.x >= buttons[0].hit.x + buttons[0].hit.w);
-        assert!(buttons[2].hit.x >= buttons[1].hit.x + buttons[1].hit.w);
-        assert!(buttons[1].hit.x - (buttons[0].hit.x + buttons[0].hit.w) <= LINE);
+        assert_eq!(buttons[3].hit.x + buttons[3].hit.w, right);
+        for pair in buttons.windows(2) {
+            assert!(pair[1].hit.x >= pair[0].hit.x + pair[0].hit.w);
+            assert!(pair[1].hit.x - (pair[0].hit.x + pair[0].hit.w) <= LINE);
+        }
         let bag = bag_chrome(&layout);
         let quests = quests_popup(&layout);
         assert_eq!(bag.frame.x + bag.frame.w, right);
@@ -11056,7 +11386,7 @@ mod tests {
         let layout = layout(1100, 760);
         let buttons = hud_buttons(&layout);
         let mut open = None;
-        if let Some(hit) = button_at(&layout, center(buttons[2].hit)) {
+        if let Some(hit) = button_at(&layout, center(buttons[3].hit)) {
             open = toggle_sheet(open, hit);
         }
         assert_eq!(open, Some(Sheet::Quests));
@@ -11298,6 +11628,8 @@ mod tests {
             hp: 8,
             max_hp: 8,
             level: 3,
+            weapon: None,
+            armor: None,
             tile_x: x,
             tile_y: y,
             motion: Motion::snap(x, y, Instant::now()),
@@ -11524,6 +11856,101 @@ mod tests {
             Some(UiAction::Unequip(true))
         );
         assert_eq!(worn_text(&you), "crude culm blade, plain culm mail");
+    }
+
+    #[test]
+    fn the_equipment_sheet_equips_from_the_pack_and_unequips_what_is_worn() {
+        let layout = layout(1100, 760);
+        let open = Some(Sheet::Equipment);
+        let mut you = shopper(None);
+        you.slots.push(SlotState {
+            index: 3,
+            kind: ItemKind::Blade,
+            count: 1,
+            tier: 0,
+            grade: 0,
+        });
+        you.slots.push(SlotState {
+            index: 4,
+            kind: ItemKind::Log,
+            count: 1,
+            tier: 0,
+            grade: 0,
+        });
+        let gear = equipment_chrome(&layout, Some(&you));
+        assert_eq!(gear.pack.len(), 1);
+        assert_eq!(gear.pack[0].0, 3);
+        assert_eq!(
+            ui_action(&layout, &you, open, center(gear.weapon)),
+            Some(UiAction::Block)
+        );
+        assert_eq!(
+            ui_action(&layout, &you, open, center(gear.pack[0].1)),
+            Some(UiAction::Use(3))
+        );
+        you.weapon = Some(Gear {
+            kind: ItemKind::Bow,
+            tier: 2,
+            grade: 3,
+        });
+        you.armor = Some(Gear {
+            kind: ItemKind::Mail,
+            tier: 1,
+            grade: 0,
+        });
+        let gear = equipment_chrome(&layout, Some(&you));
+        assert_eq!(
+            ui_action(&layout, &you, open, center(gear.weapon)),
+            Some(UiAction::Unequip(true))
+        );
+        assert_eq!(
+            ui_action(&layout, &you, open, center(gear.armor)),
+            Some(UiAction::Unequip(false))
+        );
+        assert!(sheet_frame(&layout, Sheet::Equipment, Some(&you)).contains(center(gear.weapon)));
+        let right = layout.view_x + layout.view_w - HUD_INSET;
+        assert_eq!(gear.frame.x + gear.frame.w, right);
+        assert!(gear.frame.y + gear.frame.h <= hud_buttons(&layout)[0].hit.y);
+    }
+
+    #[test]
+    fn worn_gear_picks_a_color_for_the_figure() {
+        let culm = Gear {
+            kind: ItemKind::Blade,
+            tier: 0,
+            grade: 0,
+        };
+        let fine = Gear {
+            kind: ItemKind::Blade,
+            tier: 0,
+            grade: 4,
+        };
+        let red = Gear {
+            kind: ItemKind::Blade,
+            tier: 1,
+            grade: 0,
+        };
+        let night = Gear {
+            kind: ItemKind::Mail,
+            tier: 2,
+            grade: 0,
+        };
+        let pale = Gear {
+            kind: ItemKind::Bow,
+            tier: 0,
+            grade: 0,
+        };
+        assert_eq!(gear_color(&culm), 0xb7c0c8);
+        assert_eq!(gear_color(&red), 0xc45a32);
+        assert_eq!(gear_color(&night), 0x6a7a9a);
+        assert_eq!(gear_color(&pale), 0xc4a574);
+        assert_ne!(gear_color(&fine), gear_color(&culm));
+        assert_eq!(held(Some(culm)), Held::Blade);
+        assert_eq!(held(Some(pale)), Held::Bow);
+        assert_eq!(held(None), Held::Bare);
+        assert_eq!(mail_color(Some(night)), Some(0x6a7a9a));
+        assert_eq!(mail_color(Some(culm)), None);
+        assert_eq!(mail_color(None), None);
     }
 
     #[test]
