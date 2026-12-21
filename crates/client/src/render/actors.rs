@@ -26,7 +26,7 @@ impl Body {
         Self {
             origin: (x + 0.5, y + 0.5, feet),
             forward: (pose.facing_x, pose.facing_y, 0.0),
-            right: (-pose.facing_y, pose.facing_x, 0.0),
+            right: anim::right_of(pose.facing_x, pose.facing_y),
         }
     }
 
@@ -41,8 +41,10 @@ impl Body {
         )
     }
 
+    /// Forward, left, up: a right-handed basis, so shapes built on it keep
+    /// their faces outward.
     fn axes(&self) -> [P3; 3] {
-        [self.forward, self.right, UP]
+        [self.forward, scale(self.right, -1.0), UP]
     }
 }
 
@@ -471,8 +473,8 @@ fn draw_human(
                     chest((0.124, 0.1, 0.5)),
                     chest((0.124, -0.1, 0.5)),
                 ],
-                inner,
                 apron,
+                inner,
             );
             draw_panel(
                 p,
@@ -482,16 +484,16 @@ fn draw_human(
                     chest((0.158, 0.118, 0.22)),
                     chest((0.158, -0.118, 0.22)),
                 ],
-                inner,
                 apron,
+                inner,
             );
         }
         Garb::Tunic | Garb::Robe => {}
     }
     match dress.trinket {
         Trinket::Badge => {
-            let tilt = normalize(add(r, UP));
-            let across = normalize(sub(UP, r));
+            let tilt = normalize(sub(UP, r));
+            let across = normalize(add(r, UP));
             draw_block(
                 p,
                 chest((0.112, -0.062, 0.635)),
@@ -591,7 +593,11 @@ fn draw_human(
     match grip {
         Grip::Blade(..) => right = body.at((0.1, 0.19, 0.41), offset(Limb::RightArm)),
         Grip::Tool(Prop::Rod) if chop.is_some() => right = chest((0.2, 0.15, 0.52)),
-        Grip::Tool(Prop::Axe | Prop::Pick) if chop.is_some() => {
+        Grip::Tool(Prop::Pick) if chop.is_some() => {
+            let ((a, b, c), _) = anim::mine_key(chop.unwrap_or(1.0));
+            right = chest((0.1 + a, 0.17 + b, 0.45 + c));
+        }
+        Grip::Tool(Prop::Axe) if chop.is_some() => {
             let (a, b, c) = anim::slash_hand(chop.unwrap_or(1.0));
             right = chest((0.1 + a, 0.19 + b, 0.45 + c));
         }
@@ -759,6 +765,10 @@ fn draw_human(
             let dir = match (tool, chop) {
                 (Prop::Rod, Some(_)) => body.dir((0.85, 0.05, 0.42)),
                 (Prop::Rod, None) => body.dir((0.55, 0.08, 0.83)),
+                (Prop::Pick, Some(phase)) => {
+                    let (_, (a, b, c)) = anim::mine_key(phase);
+                    body.dir((a, b, c))
+                }
                 (_, Some(phase)) => {
                     let (a, b, c) = anim::blade_dir(phase);
                     body.dir((a, b, c))
@@ -953,8 +963,8 @@ fn draw_cloak(p: &mut Painter, body: &Body, torso: P3, color: u32, pose: &anim::
                     point(row + 1, col),
                     point(row + 1, col + 1),
                 ],
-                inside,
                 outside,
+                inside,
             );
         }
     }
