@@ -11,3 +11,4 @@ pub mod look;
 pub mod proto;
 pub mod quests;
 pub mod settings;
+pub mod styles;

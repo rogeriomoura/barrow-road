@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::styles::FightStyle;
+
 /// One player toggle. The settings sheet lists `SettingKey::ALL` in order,
 /// so a new toggle is a variant here plus its arms below.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +35,8 @@ pub struct Settings {
     pub auto_retaliate: bool,
     #[serde(default)]
     pub minimap_colours: bool,
+    #[serde(default)]
+    pub style: FightStyle,
 }
 
 impl Default for Settings {
@@ -40,6 +44,7 @@ impl Default for Settings {
         Self {
             auto_retaliate: true,
             minimap_colours: false,
+            style: FightStyle::default(),
         }
     }
 }
@@ -69,6 +74,7 @@ mod tests {
         let settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(settings.auto_retaliate);
         assert!(!settings.minimap_colours);
+        assert_eq!(settings.style, FightStyle::Balanced);
         assert_eq!(settings, Settings::default());
     }
 

@@ -5,6 +5,7 @@ pub(crate) mod bench;
 pub(crate) mod casting;
 pub(crate) mod combat;
 pub(crate) mod crafting;
+pub(crate) mod fights;
 pub(crate) mod forge;
 pub(crate) mod gathering;
 pub(crate) mod gear;
@@ -19,6 +20,7 @@ pub(crate) mod settings;
 pub(crate) mod shop;
 pub(crate) mod square;
 pub(crate) mod stacks;
+pub(crate) mod styles;
 
 use std::fs;
 
