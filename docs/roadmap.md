@@ -186,6 +186,11 @@ Player toggles such as auto-retaliate live on the save and the settings sheet.
 - Keyboard walking, if it can share the click-to-walk path instead of fighting it.
 
 ### 7a. World map
+**Done (first cut):** Ctrl+M (or Cmd+M) opens `hud/worldmap.rs`: the whole valley at
+a whole number of pixels per tile, in the minimap's palette, with 13 named places,
+you, other players, and your walk path. Clicking walks there; Esc, Ctrl+M or a click
+outside closes it. Quest marks wait until the client knows givers outside its view.
+
 **Why:** The minimap shows a few tiles around you. The valley is 104×80 with a dozen
 places, and new players lose the road home. A whole-valley view also gives quest
 givers and dungeon doors somewhere to be marked.

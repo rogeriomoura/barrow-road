@@ -96,6 +96,7 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Middle drag, arrow keys, two-finger trackpad scroll or rotate | Turn and tilt the camera |
 | Mouse wheel, trackpad pinch | Zoom the camera |
 | Click the compass | Face north |
+| Ctrl+M (Cmd+M on a Mac) | Open the world map; click a spot on it to walk there, Esc or Ctrl+M to close |
 | Cmd/Ctrl `+` `-` `0` | Scale the interface up, down, or back to default |
 | Type, then Enter | Say something in chat |
 | `1`-`9` | Pick a dialogue answer |
