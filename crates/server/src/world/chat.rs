@@ -38,7 +38,7 @@ impl World {
         }
         match read_line(&text, &Audience::Local, None) {
             Ok((to, text)) => self.deliver(id, to, &text),
-            Err(help) => self.log(id, Channel::System, help),
+            Err(help) => self.notice(id, help),
         }
     }
 
@@ -48,6 +48,12 @@ impl World {
             return;
         }
         self.deliver(id, to, &text);
+    }
+
+    fn notice(&mut self, id: u64, text: impl Into<String>) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.inbox.push(Message::notice(text));
+        }
     }
 
     fn dev_line(&mut self, id: u64, text: &str) -> bool {
@@ -67,11 +73,7 @@ impl World {
             return true;
         }
         if !std::mem::replace(&mut player.pace.told, true) {
-            self.log(
-                id,
-                Channel::System,
-                "You are talking too fast. That was not sent.",
-            );
+            self.notice(id, "You are talking too fast. That was not sent.");
         }
         false
     }
@@ -79,7 +81,7 @@ impl World {
     fn deliver(&mut self, id: u64, to: Audience, text: &str) {
         let text: String = text.chars().take(SAY_MAX).collect();
         if text.is_empty() {
-            self.log(id, Channel::System, "Write a message after the command.");
+            self.notice(id, "Write a message after the command.");
             return;
         }
         let Some(speaker) = self.players.get(&id) else {
@@ -116,7 +118,7 @@ impl World {
 
     fn whisper(&mut self, id: u64, name: &str, target: &str, text: &str) {
         if !valid_name(target) {
-            self.log(id, Channel::System, "That is not a player's name.");
+            self.notice(id, "That is not a player's name.");
             return;
         }
         let Some((to, heard_as)) = self
@@ -131,11 +133,11 @@ impl World {
             } else {
                 format!("Nobody called {target} is known here. Your whisper was not sent.")
             };
-            self.log(id, Channel::System, line);
+            self.notice(id, line);
             return;
         };
         if to == id {
-            self.log(id, Channel::System, "That is your own name.");
+            self.notice(id, "That is your own name.");
             return;
         }
         let copies = [

@@ -118,6 +118,11 @@ fn a_whisper_that_fails_is_told_to_the_speaker_alone() {
         say(&mut world, ada, &format!("{command} {SECRET}"));
         assert!(heard(&world, ada, answer), "{command}");
         assert!(!heard(&world, ada, SECRET), "{command}");
+        let inbox = &world.players[&ada].inbox;
+        assert!(inbox.iter().all(|line| line
+            .said
+            .as_ref()
+            .is_some_and(|said| said.voice == Voice::Notice)));
         world.players.get_mut(&ada).unwrap().inbox.clear();
         world.tick += LINE_TICKS;
     }

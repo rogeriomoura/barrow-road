@@ -27,6 +27,8 @@ pub enum Voice {
     Local,
     Global,
     Whisper,
+    /// The game answering a chat line, such as a whisper to someone offline.
+    Notice,
     #[serde(other)]
     Other,
 }

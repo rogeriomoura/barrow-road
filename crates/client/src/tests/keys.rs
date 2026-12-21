@@ -269,3 +269,24 @@ fn typed_lines_go_to_the_channel_in_the_bar() {
     typed(&mut app, "1");
     assert_eq!(sent.try_recv(), Ok(Cmd::Eat));
 }
+
+#[test]
+fn digits_in_a_message_do_not_answer_an_open_dialogue() {
+    let (mut app, mut sent) = app();
+    let mut talk = ned_dialogue();
+    talk.shop.clear();
+    talk.options = vec!["What happened?".into(), "Goodbye.".into()];
+    app.view.you.as_mut().unwrap().dialogue = Some(talk);
+    typed(&mut app, "/w Bea2 1 or 2");
+    app.key(&Key::Named(NamedKey::Enter), true, false);
+    assert_eq!(
+        sent.try_recv(),
+        Ok(Cmd::Speak {
+            to: Audience::Whisper("Bea2".into()),
+            text: "1 or 2".into()
+        })
+    );
+    assert!(sent.try_recv().is_err());
+    typed(&mut app, "2");
+    assert_eq!(sent.try_recv(), Ok(Cmd::Choose { option: 1 }));
+}

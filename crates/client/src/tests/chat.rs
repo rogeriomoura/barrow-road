@@ -81,6 +81,22 @@ fn filters_hide_their_kind_and_long_lines_carry_one_mark() {
 }
 
 #[test]
+fn hiding_the_game_lines_still_shows_what_became_of_a_whisper() {
+    let log = vec![
+        Message::new(Channel::System, "You are in town."),
+        Message::notice("Cyn is not here right now."),
+    ];
+    let mut desk = ChatDesk::default();
+    for kind in LogKind::ALL {
+        desk.toggle(kind);
+    }
+    let lines = log_lines(&log, &desk, PLAIN, 300, 20);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].text, "Cyn is not here right now.");
+    assert_eq!(lines[0].kind, LogKind::Game);
+}
+
+#[test]
 fn a_long_fight_does_not_push_out_a_whisper() {
     let mut log = Vec::new();
     keep_line(

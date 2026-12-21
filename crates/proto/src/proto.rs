@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::casting::{Element, Shape, Status};
-use crate::chat::{Audience, Said};
+use crate::chat::{Audience, Said, Voice};
 use crate::gear::{GearSlot, Worn};
 use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
@@ -484,6 +484,18 @@ impl Message {
             channel,
             text: text.into(),
             said: None,
+        }
+    }
+
+    /// What became of a line the player typed. No filter hides it.
+    pub fn notice(text: impl Into<String>) -> Self {
+        Self {
+            said: Some(Said {
+                voice: Voice::Notice,
+                who: String::new(),
+                own: true,
+            }),
+            ..Self::new(Channel::System, text)
         }
     }
 }

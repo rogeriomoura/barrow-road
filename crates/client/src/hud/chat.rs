@@ -53,7 +53,7 @@ impl LogKind {
             Channel::Chat => match message.said.as_ref().map(|said| said.voice) {
                 Some(Voice::Global) => LogKind::Global,
                 Some(Voice::Whisper) => LogKind::Private,
-                Some(Voice::Local | Voice::Other) | None => LogKind::Local,
+                Some(Voice::Local | Voice::Notice | Voice::Other) | None => LogKind::Local,
             },
         }
     }
@@ -238,7 +238,11 @@ pub(crate) fn log_lines(
     let mut lines = Vec::new();
     for message in log.iter().rev() {
         let kind = LogKind::of(message);
-        if !desk.shows(kind) {
+        let notice = message
+            .said
+            .as_ref()
+            .is_some_and(|said| said.voice == Voice::Notice);
+        if !desk.shows(kind) && !notice {
             continue;
         }
         if lines.len() >= rows {

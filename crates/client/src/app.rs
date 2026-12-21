@@ -710,7 +710,7 @@ impl App {
         if !pressed || arrow(key) {
             return;
         }
-        let answer = if self.command_held {
+        let answer = if self.command_held || !self.say.is_empty() {
             None
         } else {
             self.view
@@ -757,7 +757,7 @@ impl App {
                 match self.view.chat.enter(&mut self.say) {
                     Ok(Some(cmd)) => self.send(cmd),
                     Ok(None) => {}
-                    Err(help) => self.view.push_log(Message::new(Channel::System, help)),
+                    Err(help) => self.view.push_log(Message::notice(help)),
                 }
             }
             Key::Named(NamedKey::Tab) => {
