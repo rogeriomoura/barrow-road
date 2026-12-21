@@ -1,8 +1,12 @@
 //! TCP sessions. Each connection reads intents and writes snapshots.
 //! It does not decide whether an action succeeds.
 
+use std::collections::HashMap;
 use std::io;
+use std::net::IpAddr;
 use std::sync::mpsc::Sender;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
@@ -14,9 +18,64 @@ use crate::map;
 use crate::proto::{ClientMsg, ServerMsg, TICK_MS};
 
 const MAX_LINE: usize = 4096;
+const PASSWORD_FAILURES: u8 = 8;
+const PASSWORD_LOCKOUT: Duration = Duration::from_secs(30);
+
+struct Attempts {
+    fails: u8,
+    locked_until: Option<Instant>,
+}
+
+static ATTEMPTS: LazyLock<Mutex<HashMap<IpAddr, Attempts>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn attempts() -> std::sync::MutexGuard<'static, HashMap<IpAddr, Attempts>> {
+    ATTEMPTS.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+fn join_blocked(peer: Option<IpAddr>) -> bool {
+    let Some(ip) = peer else {
+        return false;
+    };
+    let mut attempts = attempts();
+    let Some(entry) = attempts.get(&ip) else {
+        return false;
+    };
+    match entry.locked_until {
+        Some(until) if Instant::now() < until => true,
+        Some(_) => {
+            attempts.remove(&ip);
+            false
+        }
+        None => false,
+    }
+}
+
+fn note_wrong_password(peer: Option<IpAddr>) {
+    let Some(ip) = peer else {
+        return;
+    };
+    let mut attempts = attempts();
+    let entry = attempts.entry(ip).or_insert(Attempts {
+        fails: 0,
+        locked_until: None,
+    });
+    entry.fails = entry.fails.saturating_add(1);
+    if entry.fails >= PASSWORD_FAILURES {
+        entry.locked_until = Some(Instant::now() + PASSWORD_LOCKOUT);
+    }
+}
+
+fn clear_join_failures(peer: Option<IpAddr>) {
+    let Some(ip) = peer else {
+        return;
+    };
+    attempts().remove(&ip);
+}
 
 pub async fn handle_connection(socket: TcpStream, commands: Sender<Command>) -> io::Result<()> {
     let _ = socket.set_nodelay(true);
+    let peer = socket.peer_addr().ok().map(|addr| addr.ip());
     let (read, mut write) = socket.into_split();
     let (line_tx, mut line_rx) = mpsc::unbounded_channel();
     let reader = tokio::spawn(async move {
@@ -33,7 +92,7 @@ pub async fn handle_connection(socket: TcpStream, commands: Sender<Command>) -> 
         }
     });
 
-    let result = session(&mut write, &mut line_rx, &commands).await;
+    let result = session(&mut write, &mut line_rx, &commands, peer).await;
     reader.abort();
     result
 }
@@ -42,12 +101,13 @@ async fn session(
     write: &mut OwnedWriteHalf,
     lines: &mut mpsc::UnboundedReceiver<String>,
     commands: &Sender<Command>,
+    peer: Option<IpAddr>,
 ) -> io::Result<()> {
     let Some(line) = lines.recv().await else {
         return Ok(());
     };
-    let name = match serde_json::from_str::<ClientMsg>(&line) {
-        Ok(ClientMsg::Join { name }) => name,
+    let (name, password) = match serde_json::from_str::<ClientMsg>(&line) {
+        Ok(ClientMsg::Join { name, password }) => (name, password),
         Ok(_) => {
             return write_msg(
                 write,
@@ -68,10 +128,21 @@ async fn session(
         }
     };
 
+    if join_blocked(peer) {
+        return write_msg(
+            write,
+            &ServerMsg::Error {
+                text: "Too many attempts.".into(),
+            },
+        )
+        .await;
+    }
+
     let (reply_tx, reply_rx) = oneshot::channel();
     if commands
         .send(Command::Join {
             name,
+            password,
             reply: reply_tx,
         })
         .is_err()
@@ -79,8 +150,16 @@ async fn session(
         return Ok(());
     }
     let Session { id, mut snaps } = match reply_rx.await {
-        Ok(Ok(session)) => session,
-        Ok(Err(text)) => return write_msg(write, &ServerMsg::Error { text }).await,
+        Ok(Ok(session)) => {
+            clear_join_failures(peer);
+            session
+        }
+        Ok(Err(text)) => {
+            if text == "Wrong password." {
+                note_wrong_password(peer);
+            }
+            return write_msg(write, &ServerMsg::Error { text }).await;
+        }
         Err(_) => return Ok(()),
     };
 
@@ -240,13 +319,32 @@ async fn write_msg(write: &mut OwnedWriteHalf, msg: &ServerMsg) -> io::Result<()
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::net::IpAddr;
+    use std::time::{Duration, Instant};
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
 
     use super::*;
+    use super::{attempts, clear_join_failures, join_blocked, note_wrong_password};
     use crate::sim;
+
+    #[test]
+    fn eight_wrong_passwords_lock_that_address() {
+        let ip = IpAddr::from([203, 0, 113, 9]);
+        clear_join_failures(Some(ip));
+        for _ in 0..7 {
+            note_wrong_password(Some(ip));
+            assert!(!join_blocked(Some(ip)));
+        }
+        note_wrong_password(Some(ip));
+        assert!(join_blocked(Some(ip)));
+        let until = attempts().get(&ip).unwrap().locked_until.unwrap();
+        let left = until.saturating_duration_since(Instant::now());
+        assert!(left > Duration::from_secs(29) && left <= Duration::from_secs(30));
+        clear_join_failures(Some(ip));
+        assert!(!join_blocked(Some(ip)));
+    }
 
     #[tokio::test]
     async fn join_sends_welcome_and_a_snapshot() {

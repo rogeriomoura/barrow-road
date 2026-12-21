@@ -102,7 +102,7 @@ fn a_dire_wolf_outranks_a_wolf_and_the_barrow_wight_tops_the_valley() {
 #[test]
 fn a_bear_ignores_a_passer_by_but_fights_back() {
     let mut world = world("bear");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     for _ in 0..AGGRO_TICKS * 3 {
         let (bx, by) = {
             let bear = world.npcs.iter().find(|npc| npc.id == ID_BEAR).unwrap();
@@ -125,7 +125,7 @@ fn a_bear_ignores_a_passer_by_but_fights_back() {
 #[test]
 fn a_dire_wolf_picks_a_fight_with_a_lingering_player() {
     let mut world = world("dire");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let (x, y) = {
         let wolf = world
             .npcs
@@ -177,7 +177,7 @@ fn beasts_leave_hides_and_mine_guards_leave_ore() {
 #[test]
 fn a_bear_kill_drops_two_hides_meat_and_a_bone() {
     let mut world = world("bearloot");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.on_kill(id, NpcKind::Bear, (93, 14));
     let hide = dropped(&world, ItemKind::Hide).expect("hides");
     assert_eq!((hide.x, hide.y, hide.count), (93, 14, 2));
@@ -197,7 +197,7 @@ fn a_bear_kill_drops_two_hides_meat_and_a_bone() {
 #[test]
 fn a_wight_always_leaves_bones_and_often_coal() {
     let mut world = world("wightloot");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let mut coal = 0;
     for _ in 0..40 {
         world.ground.clear();

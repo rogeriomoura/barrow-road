@@ -32,7 +32,7 @@ fn fill_pack(world: &mut World, id: u64) {
 #[test]
 fn crafted_arrows_join_the_arrow_stack_past_a_hundred() {
     let mut world = world("stack_arrows");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 1, ItemKind::Log, 3, 0, 0);
     give(&mut world, id, 4, ItemKind::Arrow, 95, 0, 0);
     for _ in 0..3 {
@@ -46,7 +46,7 @@ fn crafted_arrows_join_the_arrow_stack_past_a_hundred() {
 #[test]
 fn crafted_arrows_fit_a_full_pack_when_a_stack_is_waiting() {
     let mut world = world("stack_arrows_full");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 1, ItemKind::Log, 1, 0, 0);
     give(&mut world, id, 2, ItemKind::Arrow, 100, 0, 0);
     fill_pack(&mut world, id);
@@ -122,7 +122,7 @@ fn unique_items_take_one_slot_each_or_none_at_all() {
 #[test]
 fn quest_rewards_and_grants_join_existing_stacks_in_a_full_pack() {
     let mut world = world("stack_grant");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 3, ItemKind::Log, 120, 0, 0);
     fill_pack(&mut world, id);
     assert!(world.can_fit(id, ItemKind::Log, 3, 0, 0));
@@ -139,7 +139,7 @@ fn quest_rewards_and_grants_join_existing_stacks_in_a_full_pack() {
 #[test]
 fn picked_up_loot_joins_the_stack_already_carried() {
     let mut world = world("stack_loot");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 2, ItemKind::Hide, 99, 0, 0);
     fill_pack(&mut world, id);
     let (x, y) = {
@@ -172,7 +172,7 @@ fn picked_up_loot_joins_the_stack_already_carried() {
 #[test]
 fn bought_and_sold_goods_join_their_stacks() {
     let mut world = world("stack_shop");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().slots[0]
         .as_mut()
         .unwrap()
@@ -193,7 +193,7 @@ fn bought_and_sold_goods_join_their_stacks() {
 #[test]
 fn gathered_logs_join_the_log_stack_in_a_full_pack() {
     let mut world = world("stack_gather");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 1, ItemKind::Axe, 1, 0, 0);
     give(&mut world, id, 2, ItemKind::Log, 100, 0, 0);
     fill_pack(&mut world, id);

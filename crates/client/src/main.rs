@@ -46,12 +46,14 @@ fn main() {
     if let Some(plan) = shot_plan(&all) {
         let name = args.next().unwrap_or_else(|| "Shot".into());
         let addr = args.next().unwrap_or_else(|| "127.0.0.1:7070".into());
-        take_shot(name, addr, plan);
+        let password = args.next().unwrap_or_default();
+        take_shot(name, addr, password, plan);
         return;
     }
     let name = args.next().unwrap_or_else(|| "Ada".into());
     let addr = args.next().unwrap_or_else(|| "127.0.0.1:7070".into());
-    let (cmds, incoming) = spawn_net(name.clone(), addr.clone());
+    let password = args.next().unwrap_or_default();
+    let (cmds, incoming) = spawn_net(name.clone(), addr.clone(), password);
     let mut app = App {
         view: View::new(&name, &addr),
         name,

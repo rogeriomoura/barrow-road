@@ -2,6 +2,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use argon2::password_hash::rand_core::OsRng;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
 use serde::{Deserialize, Serialize};
 
 use crate::gear::Worn;
@@ -53,6 +56,8 @@ pub(crate) struct SaveFile {
     pub(crate) settings: Settings,
     #[serde(default)]
     pub(crate) worn: Worn,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) password_hash: String,
 }
 
 impl World {
@@ -108,6 +113,7 @@ impl World {
             armor: player.armor,
             settings: player.settings,
             worn: player.worn,
+            password_hash: player.password_hash.clone(),
         };
         let body = match serde_json::to_string_pretty(&save) {
             Ok(body) => body,
@@ -174,6 +180,28 @@ pub(crate) fn valid_name(name: &str) -> bool {
         return false;
     }
     !RESERVED_NAMES.contains(&name.to_ascii_uppercase().as_str())
+}
+
+pub(crate) fn password_allowed(password: &str) -> bool {
+    password.is_empty()
+        || ((4..=64).contains(&password.len()) && password.chars().all(|ch| !ch.is_control()))
+}
+
+pub(crate) fn hash_password(password: &str) -> Result<String, String> {
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map_err(|_| "Could not set that password.".to_string())?;
+    Ok(hash.to_string())
+}
+
+pub(crate) fn password_matches(password: &str, phc: &str) -> bool {
+    let Ok(parsed) = PasswordHash::new(phc) else {
+        return false;
+    };
+    Argon2::default()
+        .verify_password(password.as_bytes(), &parsed)
+        .is_ok()
 }
 
 pub(crate) fn read_save(dir: &Path, name: &str) -> Option<SaveFile> {

@@ -15,7 +15,7 @@ use crate::world::World;
 #[test]
 fn quest_requires_the_seal_from_the_bandit() {
     let mut world = world("quest");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().x = MARSHAL_TILE.0;
     world.players.get_mut(&id).unwrap().y = MARSHAL_TILE.1 + 1;
     world.talk(id, ID_MARSHAL);
@@ -56,7 +56,7 @@ fn quest_requires_the_seal_from_the_bandit() {
 #[test]
 fn killing_the_bandit_early_does_not_award_the_seal() {
     let mut world = world("early");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().x = BANDIT_TILE.0 - 1;
     world.players.get_mut(&id).unwrap().y = BANDIT_TILE.1;
     world
@@ -76,7 +76,7 @@ fn killing_the_bandit_early_does_not_award_the_seal() {
 #[test]
 fn the_keep_and_a_meal() {
     let mut world = world("keep");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     {
         let player = world.players.get_mut(&id).unwrap();
         player.x = 32;
@@ -122,7 +122,7 @@ fn the_keep_and_a_meal() {
 #[test]
 fn hob_takes_three_hides() {
     let mut world = world("hides");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     stand(&mut world, id, ID_HOB);
     world.talk(id, ID_HOB);
     world.step();
@@ -147,7 +147,7 @@ fn hob_takes_three_hides() {
 #[test]
 fn the_waystone_finishes_after_you_stand_on_it() {
     let mut world = world("waystone");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     stand(&mut world, id, ID_PELLIN);
     world.talk(id, ID_PELLIN);
     world.step();
@@ -178,7 +178,7 @@ fn the_waystone_finishes_after_you_stand_on_it() {
 #[test]
 fn a_skeleton_drops_the_locket_during_the_quest() {
     let mut world = world("locket");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     stand(&mut world, id, ID_OSS);
     world.talk(id, ID_OSS);
     world.step();
@@ -236,7 +236,7 @@ fn a_skeleton_drops_the_locket_during_the_quest() {
 #[test]
 fn a_second_skeleton_keeps_the_locket_while_yours_is_still_lying_there() {
     let mut world = world("one-locket");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.set_side(id, QuestId::Locket, SideStage::Accepted);
     let lockets = |world: &World| {
         world
@@ -272,7 +272,7 @@ fn a_second_skeleton_keeps_the_locket_while_yours_is_still_lying_there() {
 #[test]
 fn choosing_holt_accepts_timber_and_lends_an_axe() {
     let mut world = world("holt");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     {
         let player = world.players.get_mut(&id).unwrap();
         player.slots = empty_slots();
@@ -308,7 +308,7 @@ fn choosing_holt_accepts_timber_and_lends_an_axe() {
 #[test]
 fn six_logs_finish_timber() {
     let mut world = world("timber");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     {
         let player = world.players.get_mut(&id).unwrap();
         player.x = 76;
@@ -332,7 +332,7 @@ fn six_logs_finish_timber() {
 #[test]
 fn the_hamlets_teach_the_craft_and_pay_for_the_finished_piece() {
     let mut world = world("watch");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     mark(&mut world, id, QuestId::Timber, SideStage::Done);
     stand(&mut world, id, ID_HOLT);
     speak(&mut world, id, ID_HOLT);
@@ -350,7 +350,7 @@ fn the_hamlets_teach_the_craft_and_pay_for_the_finished_piece() {
 #[test]
 fn sela_teaches_the_furnace_and_anvil_and_pays_for_a_blade() {
     let mut world = world("edge");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     mark(&mut world, id, QuestId::Quarry, SideStage::Done);
     stand(&mut world, id, ID_SELA);
     speak(&mut world, id, ID_SELA);
@@ -378,7 +378,7 @@ fn sela_teaches_the_furnace_and_anvil_and_pays_for_a_blade() {
 #[test]
 fn sela_pays_more_for_an_iron_blade() {
     let mut world = world("red");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     mark(&mut world, id, QuestId::Quarry, SideStage::Done);
     mark(&mut world, id, QuestId::Edge, SideStage::Done);
     stand(&mut world, id, ID_SELA);
@@ -407,7 +407,7 @@ fn sela_pays_more_for_an_iron_blade() {
 #[test]
 fn nim_teaches_cooking_and_pays_for_three_fish() {
     let mut world = world("supper");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     mark(&mut world, id, QuestId::Catch, SideStage::Done);
     stand(&mut world, id, ID_NIM);
     speak(&mut world, id, ID_NIM);
@@ -430,7 +430,7 @@ fn nim_teaches_cooking_and_pays_for_three_fish() {
 #[test]
 fn a_full_pack_refuses_the_lesson_materials() {
     let mut world = world("nofit");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     mark(&mut world, id, QuestId::Timber, SideStage::Done);
     stand(&mut world, id, ID_HOLT);
     {

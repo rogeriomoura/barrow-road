@@ -59,7 +59,7 @@ fn run(world: &mut World, ticks: usize) {
 
 fn forge_ready(label: &str) -> (World, u64) {
     let mut world = world(label);
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().slots = empty_slots();
     for quest in [QuestId::Quarry, QuestId::Edge, QuestId::Redblade] {
         mark(&mut world, id, quest, SideStage::Done);
@@ -206,7 +206,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
 #[test]
 fn each_forge_quest_waits_for_the_one_before_it() {
     let mut world = world("forge-gates");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     mark(&mut world, id, QuestId::Quarry, SideStage::Done);
     mark(&mut world, id, QuestId::Edge, SideStage::Done);
     mark(&mut world, id, QuestId::Redblade, SideStage::Accepted);
@@ -279,7 +279,7 @@ fn a_save_mid_arc_keeps_the_mark_and_the_coal_count() {
     let dir = std::env::temp_dir().join(format!("barrow-forge-save-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let mut world = World::new(dir.clone());
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     mark(&mut world, id, QuestId::Bellows, SideStage::Done);
     mark(&mut world, id, QuestId::DeepCut, SideStage::Accepted);
     world.progress_mut(id, QuestId::DeepCut).unwrap().count = 4;
@@ -293,7 +293,7 @@ fn a_save_mid_arc_keeps_the_mark_and_the_coal_count() {
     drop(world);
 
     let mut world = World::new(dir);
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert_eq!(side(&world, id, QuestId::Bellows), SideStage::Done);
     assert_eq!(world.progress(id, QuestId::DeepCut).count, 4);
     let warden = world.progress(id, QuestId::WardenBlade);
@@ -308,7 +308,7 @@ fn a_save_mid_arc_keeps_the_mark_and_the_coal_count() {
 fn a_real_twelve_quest_save_loads_and_opens_the_forge_arc_later() {
     let mut world = world("forge-oldsave");
     fs::write(world.saves_dir.join("Ada.json"), OLD_SAVE).unwrap();
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let player = &world.players[&id];
     assert_eq!(player.journal.len(), QuestId::ALL.len());
     assert_eq!((player.x, player.y), (90, 29));

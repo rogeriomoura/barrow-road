@@ -14,7 +14,7 @@ fn saves_round_trip_quest_and_position() {
     let dir = std::env::temp_dir().join(format!("barrow-save-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let mut world = World::new(dir.clone());
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     {
         let player = world.players.get_mut(&id).unwrap();
         player.x = 6;
@@ -27,7 +27,7 @@ fn saves_round_trip_quest_and_position() {
     drop(world);
 
     let mut world = World::new(dir);
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let player = &world.players[&id];
     assert_eq!((player.x, player.y), (6, 8));
     assert_eq!(player.quest, QuestStage::SealFound);
@@ -38,7 +38,7 @@ fn saves_round_trip_quest_and_position() {
 #[test]
 fn an_unchanged_player_is_not_written_again() {
     let mut world = world("dirty");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.save_all();
     let path = world.saves_dir.join("Ada.json");
     fs::write(&path, "sentinel").unwrap();
@@ -59,7 +59,7 @@ fn an_old_save_pads_skills_and_journal_entries() {
         r#"{{"v":2,"x":6,"y":8,"hp":12,"quest":"accepted","journal":[{{"id":"hides","stage":"done"}}],"skills":[4,5,6,{hp_xp}]}}"#
     );
     fs::write(world.saves_dir.join("Ada.json"), body).unwrap();
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let player = &world.players[&id];
     assert_eq!(player.xp, [4, 5, 6, hp_xp, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
@@ -89,7 +89,7 @@ fn an_old_save_with_ore_bars_and_redmetal_gear_still_loads() {
     let mut world = world("oldmetal");
     let body = r#"{"v":2,"x":90,"y":35,"hp":14,"quest":"done","slots":[{"kind":"coin","count":40},{"kind":"ore","count":3},{"kind":"bar","count":2},{"kind":"blade","count":1,"tier":1,"grade":2},null],"skills":[0,0,0,1200],"weapon":{"kind":"blade","tier":2,"grade":0},"armor":null}"#;
     fs::write(world.saves_dir.join("Ada.json"), body).unwrap();
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert_eq!(count(&world, id, ItemKind::Ore), 3);
     assert_eq!(count(&world, id, ItemKind::Bar), 2);
     assert_eq!(item_name(ItemKind::Ore), "copper ore");
@@ -104,7 +104,7 @@ fn a_save_on_a_tile_that_became_a_prop_loads_at_spawn() {
     let dir = std::env::temp_dir().join(format!("barrow-save-prop-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let mut world = World::new(dir.clone());
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     {
         let player = world.players.get_mut(&id).unwrap();
         player.x = 5;
@@ -114,6 +114,6 @@ fn a_save_on_a_tile_that_became_a_prop_loads_at_spawn() {
     drop(world);
     assert!(crate::map::is_wall(5, 5));
     let mut world = World::new(dir);
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert_eq!(pos(&world, id), SPAWN_TILE);
 }

@@ -6,7 +6,7 @@ use crate::world::tests::{count, open_ned, stand, world};
 #[test]
 fn a_new_player_buys_a_lantern_when_they_have_the_coins() {
     let mut world = world("shop");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert_eq!(count(&world, id, ItemKind::Coin), 15);
     stand(&mut world, id, ID_NED);
     world.talk(id, ID_NED);
@@ -33,7 +33,7 @@ fn a_new_player_buys_a_lantern_when_they_have_the_coins() {
 #[test]
 fn ned_greets_without_reciting_prices() {
     let mut world = world("ned_greets");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     stand(&mut world, id, ID_NED);
     world.talk(id, ID_NED);
     world.step();
@@ -53,7 +53,7 @@ fn ned_greets_without_reciting_prices() {
 #[test]
 fn buying_keeps_the_shop_open() {
     let mut world = world("buy_open");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     open_ned(&mut world, id);
     world.buy(id, ItemKind::Meat);
     assert_eq!(count(&world, id, ItemKind::Meat), 1);
@@ -63,7 +63,7 @@ fn buying_keeps_the_shop_open() {
 #[test]
 fn selling_a_hide_to_ned_pays_coins_and_keeps_the_shop_open() {
     let mut world = world("sell_hide");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.give(id, ItemKind::Hide, 2);
     open_ned(&mut world, id);
     let before = count(&world, id, ItemKind::Coin);
@@ -81,7 +81,7 @@ fn selling_a_hide_to_ned_pays_coins_and_keeps_the_shop_open() {
 #[test]
 fn ned_refuses_quest_items_and_coins() {
     let mut world = world("sell_quest");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.give(id, ItemKind::Seal, 1);
     world.give(id, ItemKind::Lantern, 1);
     world.give(id, ItemKind::Locket, 1);
@@ -104,7 +104,7 @@ fn ned_refuses_quest_items_and_coins() {
 #[test]
 fn selling_only_works_while_talking_to_ned() {
     let mut world = world("sell_closed");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.give(id, ItemKind::Bone, 1);
     let coins = count(&world, id, ItemKind::Coin);
     world.sell(id, ItemKind::Bone);

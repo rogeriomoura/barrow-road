@@ -10,7 +10,7 @@ use crate::world::tests::{count, heard, node_at, place, plant, pos, quiet_mobs, 
 #[test]
 fn chopping_needs_an_axe_then_yields_a_log() {
     let mut world = world("chop");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let node = plant(&mut world, ResourceKind::Tree, 5, 7);
     world.snapshot_for(id);
     world.gather(id, node);
@@ -49,7 +49,7 @@ fn chopping_needs_an_axe_then_yields_a_log() {
 #[test]
 fn a_full_pack_does_not_fell_the_tree() {
     let mut world = world("fullchop");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let node = plant(&mut world, ResourceKind::Tree, 5, 7);
     {
         let slots = &mut world.players.get_mut(&id).unwrap().slots;
@@ -97,7 +97,7 @@ fn a_full_pack_does_not_fell_the_tree() {
 #[test]
 fn a_tree_blocks_the_tile_under_it() {
     let mut world = world("blocktree");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     plant(&mut world, ResourceKind::Tree, 5, 7);
     world.snapshot_for(id);
     world.walk(id, 5, 7);
@@ -182,7 +182,7 @@ fn every_tree_and_rock_on_the_map_is_a_node() {
 #[test]
 fn a_player_walks_around_a_scenery_tree() {
     let mut world = world("around");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert_eq!(map::tile_at(4, 17), '^');
     place(&mut world, id, 3, 17);
     world.walk(id, 5, 17);
@@ -201,7 +201,7 @@ fn a_player_walks_around_a_scenery_tree() {
 #[test]
 fn a_former_scenery_tree_can_be_cut_leaves_a_solid_stump_and_regrows() {
     let mut world = world("scenery");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 3, 17);
     world.give(id, ItemKind::Axe, 1);
     let node = node_at(&world, 4, 17);
@@ -232,7 +232,7 @@ fn a_former_scenery_tree_can_be_cut_leaves_a_solid_stump_and_regrows() {
 #[test]
 fn higher_trees_and_rocks_wait_for_the_level() {
     let mut world = world("tiers");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.give(id, ItemKind::Axe, 1);
     world.give(id, ItemKind::Pickaxe, 1);
     assert_eq!(map::tile_at(27, 16), 'T');

@@ -20,7 +20,7 @@ fn wolf_bites(world: &mut World, id: u64) {
 #[test]
 fn an_idle_player_strikes_back_at_whatever_attacks() {
     let mut world = world("retaliate");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 60, 50);
     assert!(world.players[&id].settings.auto_retaliate);
     wolf_bites(&mut world, id);
@@ -30,7 +30,7 @@ fn an_idle_player_strikes_back_at_whatever_attacks() {
 #[test]
 fn auto_retaliate_off_leaves_the_player_standing() {
     let mut world = world("retaliate_off");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 60, 50);
     world.handle(Command::Setting {
         player: id,
@@ -46,7 +46,7 @@ fn auto_retaliate_off_leaves_the_player_standing() {
 #[test]
 fn walking_talking_or_already_fighting_is_not_interrupted() {
     let mut world = world("retaliate_busy");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 60, 50);
     world.walk(id, 64, 50);
     wolf_bites(&mut world, id);
@@ -69,7 +69,7 @@ fn walking_talking_or_already_fighting_is_not_interrupted() {
 #[test]
 fn a_player_working_a_node_strikes_back_but_one_walking_to_it_does_not() {
     let mut world = world("retaliate_work");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 1, ItemKind::Axe, 1, 0, 0);
     place(&mut world, id, 60, 50);
     let far = plant(&mut world, ResourceKind::Tree, 66, 50);
@@ -88,10 +88,10 @@ fn a_player_working_a_node_strikes_back_but_one_walking_to_it_does_not() {
 #[test]
 fn the_setting_is_saved_and_an_old_save_without_it_is_on() {
     let mut world = world("retaliate_save");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.set_setting(id, SettingKey::AutoRetaliate, false);
     world.disconnect(id);
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert!(!world.players[&id].settings.auto_retaliate);
     world.disconnect(id);
 
@@ -101,7 +101,7 @@ fn the_setting_is_saved_and_an_old_save_without_it_is_on() {
         r#"{"v":2,"x":5,"y":5,"hp":10,"quest":"not_started"}"#,
     )
     .unwrap();
-    let bea = world.connect("Bea").unwrap().id;
+    let bea = world.connect("Bea", "").unwrap().id;
     assert!(world.players[&bea].settings.auto_retaliate);
     assert!(world.snapshot_for(bea).unwrap().you.settings.auto_retaliate);
 }
@@ -109,7 +109,7 @@ fn the_setting_is_saved_and_an_old_save_without_it_is_on() {
 #[test]
 fn a_player_who_walked_somewhere_or_felled_a_tree_strikes_back_once_done() {
     let mut world = world("retaliate_after");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 60, 50);
     world.walk(id, 62, 50);
     for _ in 0..4 {

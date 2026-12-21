@@ -9,7 +9,7 @@ use crate::world::tests::{count, give, heard, place, pos, world};
 #[test]
 fn cooked_fish_heals_fourteen_and_a_low_cook_can_burn_it() {
     let mut world = world("cook");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().xp[COOKING] = xp_for_level(15);
     world.players.get_mut(&id).unwrap().hp = 1;
     give(&mut world, id, 0, ItemKind::Log, 1, 0, 0);
@@ -34,7 +34,7 @@ fn cooked_fish_heals_fourteen_and_a_low_cook_can_burn_it() {
 #[test]
 fn a_low_cook_can_burn_the_fish() {
     let mut world = world("burn");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 0, ItemKind::Log, 1, 0, 0);
     give(&mut world, id, 1, ItemKind::Fish, 1, 0, 0);
     world.make(id, Recipe::Fire, 0);
@@ -57,7 +57,7 @@ fn a_low_cook_can_burn_the_fish() {
 #[test]
 fn a_full_pack_does_not_consume_the_logs_for_a_bow() {
     let mut world = world("fullbow");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     {
         let slots = &mut world.players.get_mut(&id).unwrap().slots;
         slots[0] = Some(Stack {
@@ -84,7 +84,7 @@ fn a_full_pack_does_not_consume_the_logs_for_a_bow() {
 #[test]
 fn ore_only_melts_at_a_furnace_and_bars_only_take_shape_at_an_anvil() {
     let mut world = world("faraway");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 50, 50);
     give(&mut world, id, 1, ItemKind::Ore, 1, 0, 0);
     give(&mut world, id, 2, ItemKind::TinOre, 1, 0, 0);
@@ -110,7 +110,7 @@ fn ore_only_melts_at_a_furnace_and_bars_only_take_shape_at_an_anvil() {
 #[test]
 fn choosing_smelt_near_a_furnace_walks_there_first() {
     let mut world = world("walkfurnace");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 4, 7);
     give(&mut world, id, 1, ItemKind::Ore, 2, 0, 0);
     give(&mut world, id, 2, ItemKind::TinOre, 2, 0, 0);
@@ -128,7 +128,7 @@ fn choosing_smelt_near_a_furnace_walks_there_first() {
 #[test]
 fn bronze_takes_copper_and_tin_iron_takes_iron_and_steel_adds_coal() {
     let mut world = world("alloys");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 8, 10);
     world.players.get_mut(&id).unwrap().slots = empty_slots();
     give(&mut world, id, 0, ItemKind::Ore, 1, 0, 0);
