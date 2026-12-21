@@ -1,39 +1,44 @@
 # Roadmap
 
-This is the feature plan for Barrow Road after the current polish pass. The polish pass
-covers furnaces and anvils, cuttable trees, dialogue UI, worn gear, POIs, and icons.
-Items are ranked rather than just listed. Each item says why it matters, how big it is,
-and where it fits in this codebase.
+The plan after the valley polish. Furnaces and anvils, cuttable trees, dialogue,
+worn gear (weapon, mail, helm, greaves, shield, and hide), the hand-built places,
+item icons, and the sky and cliffs are in the game. Items below are ranked. Each
+one says why it matters, how big it is, and where it fits.
+
+Paths are the workspace crates. `crates/server/src/world/` is what older notes
+call `world.rs`. `crates/client/src/` is what they call `src/bin/client.rs`.
 
 ## Architecture constraints
 
 These facts shape every item below.
 
-- **One world thread.** `sim.rs` drains a command queue and calls `World::step` every
-  600 ms (`TICK_MS`). Everything that changes game state goes through `World` in
-  `world.rs`, which is about 6.2k lines and holds rules, content, dialogue, and saves
-  together. `net.rs` only turns JSON lines into `Command`s.
+- **One world thread.** `crates/server/src/sim.rs` drains a command queue and calls
+  `World::step` every 600 ms (`TICK_MS`). Rules live in `crates/server/src/world/`,
+  one file per area (combat, items, skills, gathering, crafting, quests, saves).
+  `net.rs` only turns JSON lines into `Command`s.
 - **Wire format.** Newline-delimited JSON over plain TCP (`ClientMsg`, `ServerMsg`). The
   server sends a **full `Snapshot` per player per tick**. That snapshot includes the whole
-  `SelfView`: all skills, all 20 slots, and the journal. The tile map goes once, in
-  `Welcome`.
-- **No accounts.** `connect` takes a name, and the save file `saves/<name>.json` belongs
-  to whoever types that name first. The server binds `127.0.0.1` (main adds
-  `BARROW_ADDR`).
-- **Saves.** One JSON file per player. The format is `v: 2`. Writes go to a temp file and
-  are then renamed. Unchanged players are skipped (`saved`). There is an autosave every 100
-  ticks. Older saves are padded on load (`skills_from_save`, `journal_from_save`).
-- **Content lives in code.** NPC stats are `match` arms on `NpcKind`. Dialogue is string
-  literals in `talk_*`/`choose_*`, and options are matched by their text. Quest state is
-  `[SideStage; 12]`. The client mirrors quest names and question-mark rules in its own
-  tables (`SIDE_QUESTS`, `offers_quest`).
-- **Client.** `src/bin/client.rs` is about 12k lines. It is a software rasterizer on
-  `softbuffer` and `winit`, with no GPU. Scene work is split across up to 8 threads
-  (`run_parallel`), under a `SCENE_PIXEL_BUDGET` of 4 M pixels.
-- **Skills.** There are 10, as a `[u32; 10]` xp array with fixed indices (`WOODWORKING =
-  7`, `BLACKSMITHING = 8`, `COOKING = 9`). Adding one means updating `SKILL_NAMES`,
-  `Skill`, `skills()`, `starting_xp`, the save padding, and the client skill sheet.
-  **There is no Firemaking skill.** Lighting a fire grants Woodworking xp (`light_fire`).
+  `SelfView`: all skills, the bag, the journal, and worn gear. The tile map goes once,
+  in `Welcome`.
+- **No accounts yet.** `connect` takes a name, and the save file `saves/<name>.json`
+  belongs to whoever types that name first. The server binds `127.0.0.1:7070` unless
+  `BARROW_ADDR` is set. A password on the save is item 1.
+- **Saves.** One JSON file per player. The format is `v: 2`. Writes go to a temp file
+  and are then renamed. Unchanged players are skipped. There is an autosave every 100
+  ticks, staggered by player id. New fields use `#[serde(default)]`. Older saves are
+  padded on load (`skills_from_save`, `journal_from_save`). Settings live on the save.
+- **Content lives in code.** NPC stats are `match` arms on `NpcKind`. Dialogue is
+  string literals, and options are matched by their text. The journal is a
+  `Vec<QuestProgress>` indexed by `QuestId::index()`, with `stage`, `step`, and
+  `count`. Quest order, prerequisites, and reward xp live in `crates/proto/src/quests.rs`,
+  which both sides read.
+- **Client.** `crates/client` is a software rasterizer on `softbuffer` and `winit`,
+  with no GPU. Long raster work runs on a pool of workers. Static scenery is cached
+  as pixels while the camera holds still, and as a world-space mesh while it moves.
+- **Skills.** There are 12 (`SKILL_COUNT`). Ranged is index 10 and Crafting is 11.
+  Adding one means updating `SKILL_NAMES`, `Skill`, `skills()`, `starting_xp`, the
+  save padding, and the client skill sheet. **There is no Firemaking skill.**
+  Lighting a fire grants Woodworking xp.
 
 ## Priority overview
 
@@ -48,7 +53,7 @@ These facts shape every item below.
 | 7 | Accessibility basics | near | S | everyone |
 | 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
 | 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
-| 10 | Crafting (leather and hides) and Firemaking split (**mostly done**: Crafting and hide armour shipped; rack, needles and `Bone` uses remain) | mid | M | uses for `Hide`, `Bone`, logs |
+| 10 | Crafting leftovers (tanning rack, a use for bones) and the Firemaking question. Hide armour, including on the figure, has shipped | mid | S–M | uses for `Hide`, `Bone`, logs |
 | 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
 | 12 | Road Warden contracts (slayer-like) | mid | S–M | repeatable combat goals |
 | 13 | Player trading, parties, chat channels | mid | M–L | the multiplayer social loop |
@@ -73,14 +78,19 @@ focused work.
 quests. This is harmless on localhost. It is a showstopper for anything shared, and it
 blocks banking and trading, because those make items valuable.
 
-**Scope:**
-- Add a `password` (or token) field to `ClientMsg::Join`.
-- Store an Argon2 hash in the save, or in the account table from item 8.
-- Reject mismatches in `World::connect`.
-- Rate-limit join attempts per IP in `net.rs`. That is the only place that sees the socket.
-- Pick one transport: put TLS in front of the server (a reverse proxy is fine) or add
-  `tokio-rustls`.
-- Leave the `BARROW_DEV` path password-less so headless shots keep working.
+**First slice:** an optional password, not a full account table.
+- `ClientMsg::Join` gains a password string. `#[serde(default)]` and skip when empty,
+  so older clients and the current quick start still join.
+- Store an Argon2 hash on the save (`#[serde(default)]`). Never put the hash or the
+  password in a snapshot, and never log either.
+- A save with no hash can still be joined with an empty password. The first join that
+  brings a password claims it. A later join must match.
+- `BARROW_DEV` does not skip a password that was set. Headless shots use a fresh name
+  in a private save directory.
+- Rate-limit failed joins per address in `net.rs`. That is the only place that sees
+  the socket.
+- TLS stays a reverse proxy in front of the server. Do not add `tokio-rustls` for this
+  slice. The SQLite account table waits for item 8.
 
 ### 2. Data-driven content
 **Why:** One side quest touches about 15 places across `proto.rs`, `world.rs`, and the
@@ -147,26 +157,29 @@ That costs nothing with 3 players. At 64 (`MAX_PLAYERS`) it is the main server c
 **Why:** The rasterizer is the frame-time ceiling. The polish pass is adding more detailed
 models, worn gear, and denser POIs, which raises the triangle count.
 
-**Scope:**
-- Cache static terrain and props per chunk. Rebuild only when the view origin crosses a
-  chunk.
-- Add distance-based LOD in `draw_figure` and `draw_beast`.
+**Already in:** static scenery is cached as pixels while the camera holds still, and
+as a mesh while it moves. `scripts/bench.sh` times the phases on fixed scenes.
+
+**Still open:**
+- Distance LOD in `draw_figure` and `draw_beast`.
 - Skip triangles that fall entirely outside the scissor before setup.
-- Add a frame-time overlay under a dev flag.
-- Profile with `cargo flamegraph` against `--shot` scenes, so the numbers are repeatable.
+- A frame-time overlay under a dev flag.
+- Profile with `sample` or `cargo flamegraph` against `--shot` scenes, and put the
+  before and after medians in the commit.
 
 ### 7. Accessibility basics
 **Why:** It is cheap now and expensive to retrofit.
 
-**Scope:**
-- A UI scale setting, since the HUD is pixel-sized today.
-- Number keys for dialogue options; the dialogue-polish branch is adding these.
-- Keyboard camera and walk keys.
-- Hitsplat and quest marks that use shape as well as color.
-- A colorblind-safe palette option for the minimap.
+**Already in:** Cmd/Ctrl `+` `-` `0` scales the interface. Dialogue answers are
+numbered and answerable from the number keys. Camera turn and tilt have keys.
+Player toggles such as auto-retaliate live on the save and the settings sheet.
+
+**Still open:**
+- Hitsplats and quest marks that use shape as well as colour.
+- A colourblind-safe palette option for the minimap.
 - Text size for the chat log.
 - Hold-to-repeat for gathering, so play needs fewer clicks.
-- Store settings in a client-side config file.
+- Keyboard walking, if it can share the click-to-walk path instead of fighting it.
 
 ## Mid term
 
@@ -213,8 +226,10 @@ use their own Ranged skill. Styles and specials are still open.
 **Still open:**
 - Tan hides at a rack. It needs a new station tile in `map.rs` and a model in `decor.rs`.
 - Bone needles, or another `Bone` use (see Rites, item 11).
-- Draw hide armour, helms, greaves and shields on the player model (`render/actors.rs`
-  draws only mail today).
+
+**Done since the list above:** helms, greaves, shields, and hide draw on the figure,
+including other players. A shield sits on the off arm, and on the back while a bow
+is out. Dropped gear is named by grade and metal.
 
 **Decision on Firemaking:** keep fires under Woodworking until fire has its own content.
 If log tiers come to burn longer, or cooking ranges and signal beacons arrive, split it
