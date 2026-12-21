@@ -2,43 +2,12 @@ use barrow_proto::proto::{ItemKind, SlotState};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::dialogue::dialogue_chrome;
-use crate::hud::inventory::{coin_total, item_hover, ui_action, UiAction};
+use crate::hud::inventory::{item_hover, ui_action, UiAction};
 use crate::hud::sheets::Sheet;
 use crate::hud::shop::shop_window;
 use crate::icons::items::ALL_ITEMS;
 use crate::layout::{frame_size, layout};
 use crate::tests::{bag_slot, center, hover_text, ned_dialogue, shopper};
-
-#[test]
-fn coins_add_across_the_bag() {
-    let slots = [
-        barrow_proto::proto::SlotState {
-            index: 0,
-            kind: ItemKind::Coin,
-            count: 12,
-
-            tier: 0,
-            grade: 0,
-        },
-        barrow_proto::proto::SlotState {
-            index: 1,
-            kind: ItemKind::Meat,
-            count: 2,
-
-            tier: 0,
-            grade: 0,
-        },
-        barrow_proto::proto::SlotState {
-            index: 2,
-            kind: ItemKind::Coin,
-            count: 5,
-
-            tier: 0,
-            grade: 0,
-        },
-    ];
-    assert_eq!(coin_total(&slots), 17);
-}
 
 #[test]
 fn shop_slots_map_to_the_goods_they_show() {

@@ -199,7 +199,7 @@ async fn play(
             }
             snapshot = snaps.recv() => {
                 let Some(snapshot) = snapshot else { break };
-                write_msg(write, &ServerMsg::Snapshot(snapshot)).await?;
+                write_msg(write, &ServerMsg::Snapshot(Box::new(snapshot))).await?;
             }
         }
     }

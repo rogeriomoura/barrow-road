@@ -685,7 +685,7 @@ fn rasterize_strips(
             vec![false; count]
         }
     };
-    let strips: Vec<(usize, &mut [u32], &mut [f32], &[&Tri])> = target.0[..pixels]
+    let strips: Vec<Strip> = target.0[..pixels]
         .chunks_mut(strip)
         .zip(target.1[..pixels].chunks_mut(strip))
         .zip(bins.iter())
@@ -737,6 +737,10 @@ pub(crate) fn split_layer(tris: Vec<Tri>) -> (Vec<Tri>, Vec<Tri>) {
     solid.sort_unstable_by(|a, b| a.near.total_cmp(&b.near));
     (solid, glazed)
 }
+
+/// One horizontal band of the target: its first row, colour and depth
+/// rows, and the triangles binned to it.
+type Strip<'a> = (usize, &'a mut [u32], &'a mut [f32], &'a [&'a Tri]);
 
 pub(crate) fn present_scene(
     scene: &mut SceneBuffer,

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuse a commit that is not formatted or that warns. Install once with:
+#   git config core.hooksPath .githooks
+exec scripts/check.sh --quick

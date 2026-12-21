@@ -91,7 +91,7 @@ pub(crate) fn tiny_world() -> View {
         mixes: vec![],
     };
     view.apply(
-        Incoming::Packet(ServerMsg::Snapshot(Snapshot {
+        Incoming::Packet(ServerMsg::Snapshot(Box::new(Snapshot {
             tick: 1,
             you,
             others: vec![],
@@ -105,7 +105,7 @@ pub(crate) fn tiny_world() -> View {
             fires: vec![],
             casts: vec![],
             marks: vec![],
-        })),
+        }))),
         Instant::now(),
     );
     view

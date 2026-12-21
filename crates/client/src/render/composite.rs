@@ -96,13 +96,16 @@ pub(crate) fn composite(
     screen[covered..sw * sh].fill(BG);
 }
 
+/// The live scene, with the frame rows each screen row samples and its taps.
+type SceneRows<'a> = ((&'a SceneBuffer, &'a Layout), &'a [usize], &'a [Tap]);
+
 fn compose_rows(
     frame: &[u32],
     fw: usize,
     s: usize,
     sw: usize,
     fy: usize,
-    scene: Option<((&SceneBuffer, &Layout), &[usize], &[Tap])>,
+    scene: Option<SceneRows>,
     rows: &mut [u32],
     runs: &mut Vec<(usize, usize)>,
 ) {

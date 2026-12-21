@@ -570,7 +570,6 @@ impl App {
             MenuAct::Split(slot) => self.send(Cmd::Split { slot }),
             MenuAct::Drop(slot) => self.send(Cmd::Drop { slot }),
             MenuAct::Make { recipe, tier } => self.send(Cmd::Make { recipe, tier }),
-            MenuAct::Unequip(slot) => self.send(Cmd::Unequip { slot }),
             MenuAct::Sell(kind) => self.send(Cmd::Sell { kind }),
             MenuAct::Refuse(kind) => self.act(UiAction::Refuse(kind)),
             MenuAct::Cancel => {}

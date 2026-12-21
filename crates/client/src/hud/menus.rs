@@ -1,7 +1,6 @@
 use std::time::Instant;
 
 use barrow_proto::casting::{affinity, mix_name, Element};
-use barrow_proto::gear::GearSlot;
 use barrow_proto::ground;
 use barrow_proto::proto::{
     GroundItemView, ItemKind, Recipe, ResourceKind, ResourceView, SelfView, Skill,
@@ -37,7 +36,6 @@ pub(crate) enum MenuAct {
     Split(u8),
     Drop(u8),
     Make { recipe: Recipe, tier: u8 },
-    Unequip(GearSlot),
     Sell(ItemKind),
     Refuse(ItemKind),
     Cancel,
