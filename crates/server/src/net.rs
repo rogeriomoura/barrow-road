@@ -298,6 +298,10 @@ async fn apply_line(
             let _ = commands.send(Command::Close { player });
             Ok(())
         }
+        Ok(ClientMsg::Respawn) => {
+            let _ = commands.send(Command::Respawn { player });
+            Ok(())
+        }
         Ok(ClientMsg::Appear { appearance, done }) => {
             let _ = commands.send(Command::Appear {
                 player,

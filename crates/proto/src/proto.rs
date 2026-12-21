@@ -314,6 +314,8 @@ pub enum ClientMsg {
     Close,
     #[serde(rename = "appear")]
     Appear { appearance: Appearance, done: bool },
+    #[serde(rename = "respawn")]
+    Respawn,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -446,6 +448,9 @@ pub struct SelfView {
     pub appearance: Appearance,
     #[serde(default = "already_shaped")]
     pub shaped: bool,
+    /// Set while this player is dead: "Ada was killed by a wolf."
+    #[serde(default)]
+    pub death: Option<String>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -547,6 +552,7 @@ mod tests {
                 worn: Worn::default(),
                 appearance: Appearance::default(),
                 shaped: true,
+                death: None,
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -717,6 +723,7 @@ mod tests {
                 worn: Worn::default(),
                 appearance: Appearance::default(),
                 shaped: true,
+                death: None,
             },
             others: vec![],
             npcs: vec![],

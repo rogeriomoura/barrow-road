@@ -16,6 +16,7 @@ use crate::camera::{focus_point, Camera};
 use crate::frame::paint;
 use crate::hud::buttons::{button_at, toggle_sheet};
 use crate::hud::create::{apply_choice, create_hit};
+use crate::hud::death::death_hit;
 use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
 use crate::hud::inventory::{
     bag_menu, filled_bag_slot, release_action, slot_under, ui_action, BagDrag, UiAction,
@@ -32,6 +33,7 @@ use crate::layout::{
 };
 use crate::net::{Cmd, Incoming};
 use crate::pick::{actor_at, ground_tile, interact, npc_on_tile};
+use crate::render::actors::fall_amount;
 use crate::render::composite::{composite, upscale};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
 use crate::render::raster::{scene_scale, SceneBuffer};
@@ -217,6 +219,14 @@ impl App {
             }
             return;
         }
+        if self.view.you.as_ref().is_some_and(|you| you.hp <= 0) {
+            if fall_amount(self.view.you_down, Instant::now()) >= 1.0
+                && death_hit(&layout, position)
+            {
+                self.send(Cmd::Respawn);
+            }
+            return;
+        }
         let now = Instant::now();
         let focus = focus_point(&self.view, now);
         let view = scene_viewport(&layout);
@@ -394,6 +404,14 @@ impl App {
             return;
         };
         if self.view.width <= 0 {
+            return;
+        }
+        if self
+            .view
+            .you
+            .as_ref()
+            .is_some_and(|you| !you.shaped || you.hp <= 0)
+        {
             return;
         }
         let layout = layout(size.width, size.height);

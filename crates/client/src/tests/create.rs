@@ -58,6 +58,41 @@ fn the_panel_hits_the_control_under_the_cursor() {
 }
 
 #[test]
+#[ignore = "writes target/death_notice.png"]
+fn death_notice() {
+    let mut view = tiny_world();
+    let you = view.you.as_mut().unwrap();
+    you.hp = 0;
+    you.death = Some("Ada was killed by a wolf.".into());
+    view.you_down = Some(Instant::now() - std::time::Duration::from_secs(2));
+    let width = 1280u32;
+    let height = 800u32;
+    let mut scene = SceneBuffer::new();
+    let mut buffer = vec![BG; (width * height) as usize];
+    paint(
+        &mut buffer,
+        width,
+        height,
+        &mut scene,
+        &mut view,
+        &Camera::new(),
+        "",
+        Some(PhysicalPosition::new(640.0, 430.0)),
+        Instant::now(),
+        4.0,
+        None,
+        None,
+        None,
+    );
+    flush_text(
+        &mut buffer,
+        crate::layout::frame_size(width, height, 1.0, 0),
+    );
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/death_notice.png");
+    std::fs::write(path, encode_png(&buffer, width, height)).unwrap();
+}
+
+#[test]
 #[ignore = "writes target/creator.png"]
 fn creator_panel() {
     let mut view = tiny_world();

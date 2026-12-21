@@ -320,28 +320,38 @@ fn a_shot_spends_one_arrow() {
 #[test]
 fn a_player_lies_where_they_fell_and_then_wakes_in_town() {
     let mut world = world("fall");
-    let id = world.connect("Ada", "").unwrap().id;
+    let mut session = world.connect("Ada", "").unwrap();
+    let id = session.id;
     {
         let player = world.players.get_mut(&id).unwrap();
         player.x = 20;
         player.y = 20;
     }
-    world.die(id);
+    world.die(id, "wolf");
     let fallen = world.snapshot_for(id).unwrap();
     assert_eq!(fallen.you.hp, 0);
     assert_eq!((fallen.you.x, fallen.you.y), (20, 20));
+    assert_eq!(
+        fallen.you.death.as_deref(),
+        Some("Ada was killed by a wolf.")
+    );
     assert!(fallen.messages.iter().any(|line| line.text == "You fall."));
     world.walk(id, 21, 20);
-    world.step();
-    assert_eq!(pos(&world, id), (20, 20));
-    for _ in 0..3 {
+    for _ in 0..6 {
         world.step();
     }
-    assert_eq!(world.snapshot_for(id).unwrap().you.hp, 0);
-    world.step();
-    let woken = world.snapshot_for(id).unwrap();
+    let waiting = world.snapshot_for(id).unwrap();
+    assert_eq!(waiting.you.hp, 0);
+    assert_eq!((waiting.you.x, waiting.you.y), (20, 20));
+    world.respawn_player(id);
+    let mut woken = None;
+    while let Ok(snap) = session.snaps.try_recv() {
+        woken = Some(snap);
+    }
+    let woken = woken.expect("wake snapshot");
     assert_eq!(woken.you.hp, woken.you.max_hp);
     assert_eq!((woken.you.x, woken.you.y), SPAWN_TILE);
+    assert!(woken.you.death.is_none());
     assert!(woken
         .messages
         .iter()

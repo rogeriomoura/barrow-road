@@ -2,6 +2,7 @@ pub(crate) mod bars;
 pub(crate) mod buttons;
 pub(crate) mod chat;
 pub(crate) mod create;
+pub(crate) mod death;
 pub(crate) mod dialogue;
 pub(crate) mod equipment;
 pub(crate) mod hover;

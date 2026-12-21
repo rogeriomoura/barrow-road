@@ -314,7 +314,7 @@ impl World {
         self.grant_xp(player_id, 2, damage as u32 * 8, None);
         self.grant_xp(player_id, 3, damage as u32 * 3, None);
         if dead {
-            self.die(player_id);
+            self.die(player_id, kind.noun());
         } else {
             self.retaliate(player_id, self.npcs[index].id);
         }
@@ -337,15 +337,21 @@ impl World {
         player.labor = 0;
     }
 
-    pub(crate) fn die(&mut self, id: u64) {
-        if let Some(player) = self.players.get_mut(&id) {
-            player.hp = 0;
-            player.down_for = CORPSE_TICKS;
-            player.intent = Intent::None;
-            player.path.clear();
-            player.dialogue = None;
-            player.labor = 0;
-        }
+    pub(crate) fn die(&mut self, id: u64, killer: &str) {
+        let article = match killer.chars().next() {
+            Some(c) if matches!(c, 'a' | 'e' | 'i' | 'o' | 'u') => "an",
+            _ => "a",
+        };
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        player.hp = 0;
+        player.down_for = CORPSE_TICKS;
+        player.death = Some(format!("{} was killed by {article} {killer}.", player.name));
+        player.intent = Intent::None;
+        player.path.clear();
+        player.dialogue = None;
+        player.labor = 0;
         self.log(id, Channel::Combat, "You fall.");
     }
 

@@ -28,6 +28,7 @@ pub(crate) enum Cmd {
     Unequip { slot: GearSlot },
     Close,
     Appear { appearance: Appearance, done: bool },
+    Respawn,
 }
 
 pub(crate) enum Incoming {
@@ -136,6 +137,7 @@ async fn net_loop(
                     Cmd::Unequip { slot } => ClientMsg::Unequip { slot },
                     Cmd::Close => ClientMsg::Close,
                     Cmd::Appear { appearance, done } => ClientMsg::Appear { appearance, done },
+                    Cmd::Respawn => ClientMsg::Respawn,
                 };
                 if write_msg(&mut write, &message).await.is_err() {
                     let _ = incoming.send(Incoming::Lost("Disconnected.".into()));

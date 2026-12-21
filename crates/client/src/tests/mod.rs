@@ -82,6 +82,7 @@ pub(crate) fn tiny_world() -> View {
         worn: Default::default(),
         appearance: Default::default(),
         shaped: true,
+        death: None,
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Snapshot {
@@ -200,6 +201,7 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         worn: Default::default(),
         appearance: Default::default(),
         shaped: true,
+        death: None,
     }
 }
 
@@ -248,6 +250,7 @@ pub(crate) fn traveler(
         worn: Default::default(),
         appearance: Default::default(),
         shaped: true,
+        death: None,
     }
 }
 

@@ -96,6 +96,7 @@ pub(crate) struct Player {
     pub(crate) appearance: Appearance,
     pub(crate) shaped: bool,
     pub(crate) down_for: u32,
+    pub(crate) death: Option<String>,
     pub(crate) xp: [u32; SKILL_COUNT],
     pub(crate) fight_xp: HashMap<u64, [u32; SKILL_COUNT]>,
     pub(crate) xp_gains: Vec<XpGain>,
@@ -178,11 +179,8 @@ impl World {
 
     pub fn handle(&mut self, command: Command) {
         if let Some(id) = command.actor() {
-            if self
-                .players
-                .get(&id)
-                .is_some_and(|player| player.down_for > 0)
-            {
+            let dead = self.players.get(&id).is_some_and(|player| player.hp <= 0);
+            if dead && !matches!(command, Command::Respawn { .. }) {
                 return;
             }
         }
@@ -221,6 +219,7 @@ impl World {
                 appearance,
                 done,
             } => self.appear(player, appearance, done),
+            Command::Respawn { player } => self.respawn_player(player),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -292,7 +291,13 @@ impl World {
             appearance = save.appearance;
             shaped = save.shaped;
             let max_hp = level_for_xp(xp[3]) as i32;
-            hp = save.hp.clamp(1, max_hp.max(1));
+            if save.hp <= 0 {
+                x = SPAWN_TILE.0;
+                y = SPAWN_TILE.1;
+                hp = max_hp.max(1);
+            } else {
+                hp = save.hp.clamp(1, max_hp.max(1));
+            }
         } else if !password.is_empty() {
             password_hash = hash_password(password)?;
             fresh_password = true;
@@ -325,6 +330,7 @@ impl World {
                 appearance,
                 shaped,
                 down_for: 0,
+                death: None,
                 xp,
                 fight_xp: HashMap::new(),
                 xp_gains: Vec::new(),
@@ -427,6 +433,7 @@ impl World {
                 worn: player.worn,
                 appearance: player.appearance,
                 shaped: player.shaped,
+                death: player.death.clone(),
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -566,26 +573,40 @@ impl World {
         }
     }
 
-    /// Holds a fallen player on the tile where they died, then wakes them in town.
-    /// Returns true when they are still down and should not act.
+    /// Holds a fallen player on the tile where they died until they choose to respawn.
+    /// Returns true when they are dead and should not act.
     fn settle_down(&mut self, id: u64) -> bool {
         let Some(player) = self.players.get_mut(&id) else {
             return true;
         };
-        if player.down_for == 0 {
+        if player.hp > 0 {
             return false;
         }
-        player.down_for -= 1;
+        if player.down_for > 0 {
+            player.down_for -= 1;
+        }
         player.intent = Intent::None;
         player.path.clear();
-        if player.down_for > 0 {
-            return true;
+        true
+    }
+
+    pub(crate) fn respawn_player(&mut self, id: u64) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if player.hp > 0 {
+            return;
         }
         player.hp = player.max_hp;
         player.x = SPAWN_TILE.0;
         player.y = SPAWN_TILE.1;
+        player.down_for = 0;
+        player.death = None;
+        player.intent = Intent::None;
+        player.path.clear();
+        player.labor = 0;
         self.log(id, Channel::Combat, "You wake up in town.");
-        true
+        self.publish_player(id);
     }
 
     pub(crate) fn clear_intent(&mut self, id: u64) {

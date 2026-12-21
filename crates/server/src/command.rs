@@ -89,6 +89,9 @@ pub enum Command {
         appearance: crate::proto::Appearance,
         done: bool,
     },
+    Respawn {
+        player: u64,
+    },
     Disconnect {
         player: u64,
     },
@@ -116,7 +119,8 @@ impl Command {
             | Command::Make { player, .. }
             | Command::Unequip { player, .. }
             | Command::Close { player }
-            | Command::Appear { player, .. } => Some(*player),
+            | Command::Appear { player, .. }
+            | Command::Respawn { player } => Some(*player),
         }
     }
 }

@@ -7,6 +7,7 @@ use crate::hud::bars::paint_bars;
 use crate::hud::buttons::paint_buttons;
 use crate::hud::chat::{paint_log, paint_say_bar};
 use crate::hud::create::paint_create;
+use crate::hud::death::paint_death;
 use crate::hud::dialogue::paint_dialogue;
 use crate::hud::hover::paint_hover;
 use crate::hud::menus::{paint_menu, ActionMenu};
@@ -18,6 +19,7 @@ use crate::hud::status::paint_vitals;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, MARGIN, SLOT_PX};
 use crate::pick::ground_tile;
+use crate::render::actors::fall_amount;
 use crate::render::composite::{blit_scene, clear_outside_view};
 use crate::render::raster::SceneBuffer;
 use crate::render::render_world;
@@ -75,7 +77,8 @@ pub(crate) fn paint(
         buffer, width, height, &layout, view, camera, focus, viewport, now,
     );
     let shaping = view.you.as_ref().is_some_and(|you| !you.shaped);
-    if drag.is_none() && !over_menu && !shaping {
+    let dead = view.you.as_ref().is_some_and(|you| you.hp <= 0);
+    if drag.is_none() && !over_menu && !shaping && !dead {
         paint_hover(
             buffer, width, height, &layout, view, camera, focus, viewport, cursor, now, sheet,
         );
@@ -116,6 +119,11 @@ pub(crate) fn paint(
     if shaping {
         if let Some(you) = view.you.as_ref() {
             paint_create(buffer, width, height, &layout, you, cursor);
+        }
+    }
+    if dead && fall_amount(view.you_down, now) >= 1.0 {
+        if let Some(you) = view.you.as_ref() {
+            paint_death(buffer, width, height, &layout, you, cursor);
         }
     }
     paint_say_bar(buffer, width, height, say);
