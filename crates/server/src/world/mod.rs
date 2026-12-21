@@ -52,7 +52,10 @@ use crate::world::npcs::{
     ID_WOLF_SOUTH, ID_WREN,
 };
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
-use crate::world::saves::{read_save, skills_from_save, slots_from_save, valid_name};
+use crate::world::saves::{
+    hash_password, password_allowed, password_matches, read_save, skills_from_save,
+    slots_from_save, valid_name,
+};
 use crate::world::skills::{player_level, skill_states, starting_xp};
 
 const MAX_PLAYERS: usize = 64;
@@ -72,6 +75,7 @@ pub(crate) enum Intent {
 pub(crate) struct Player {
     pub(crate) id: u64,
     pub(crate) name: String,
+    pub(crate) password_hash: String,
     pub(crate) x: i32,
     pub(crate) y: i32,
     pub(crate) hp: i32,
@@ -167,8 +171,12 @@ impl World {
 
     pub fn handle(&mut self, command: Command) {
         match command {
-            Command::Join { name, reply } => {
-                let _ = reply.send(self.connect(&name));
+            Command::Join {
+                name,
+                password,
+                reply,
+            } => {
+                let _ = reply.send(self.connect(&name, &password));
             }
             Command::Walk { player, x, y } => self.walk(player, x, y),
             Command::Attack { player, npc } => self.attack(player, npc),
@@ -196,13 +204,16 @@ impl World {
         }
     }
 
-    pub fn connect(&mut self, name: &str) -> Result<Session, String> {
+    pub fn connect(&mut self, name: &str, password: &str) -> Result<Session, String> {
         let name = name.trim();
         if !valid_name(name) {
             return Err(
                 "Name must be 1-12 letters, digits, or underscores, and start with a letter."
                     .into(),
             );
+        }
+        if !password_allowed(password) {
+            return Err("Password must be 4-64 characters.".into());
         }
         if self
             .players
@@ -214,10 +225,6 @@ impl World {
         if self.players.len() >= MAX_PLAYERS {
             return Err("This world is full.".into());
         }
-
-        let id = self.next_player_id;
-        self.next_player_id += 1;
-        let (outbound, snaps) = mpsc::channel(SNAP_BUFFER);
 
         let mut x = SPAWN_TILE.0;
         let mut y = SPAWN_TILE.1;
@@ -231,9 +238,21 @@ impl World {
         let mut weapon = None;
         let mut armor = None;
         let mut worn = Worn::default();
+        let mut password_hash = String::new();
         let mut loaded = false;
+        let mut fresh_password = false;
         if let Some(save) = read_save(&self.saves_dir, name) {
             loaded = true;
+            if save.password_hash.is_empty() {
+                if !password.is_empty() {
+                    password_hash = hash_password(password)?;
+                    fresh_password = true;
+                }
+            } else if password_matches(password, &save.password_hash) {
+                password_hash = save.password_hash.clone();
+            } else {
+                return Err("Wrong password.".into());
+            }
             if self.passable(save.x, save.y) {
                 x = save.x;
                 y = save.y;
@@ -249,14 +268,22 @@ impl World {
             worn = save.worn;
             let max_hp = level_for_xp(xp[3]) as i32;
             hp = save.hp.clamp(1, max_hp.max(1));
+        } else if !password.is_empty() {
+            password_hash = hash_password(password)?;
+            fresh_password = true;
         }
         let max_hp = level_for_xp(xp[3]) as i32;
+
+        let id = self.next_player_id;
+        self.next_player_id += 1;
+        let (outbound, snaps) = mpsc::channel(SNAP_BUFFER);
 
         self.players.insert(
             id,
             Player {
                 id,
                 name: name.to_string(),
+                password_hash,
                 x,
                 y,
                 hp,
@@ -285,6 +312,9 @@ impl World {
         if !loaded {
             let player = self.players.get_mut(&id).unwrap();
             add_stack(&mut player.slots, ItemKind::Coin, STARTING_COINS);
+        }
+        if fresh_password {
+            self.save_player(id);
         }
         self.log(id, Channel::System, "You are in town. Talk to the marshal.");
         if loaded {

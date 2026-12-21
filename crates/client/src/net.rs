@@ -37,6 +37,7 @@ pub(crate) enum Incoming {
 pub(crate) fn spawn_net(
     name: String,
     addr: String,
+    password: String,
 ) -> (UnboundedSender<Cmd>, std::sync::mpsc::Receiver<Incoming>) {
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     let (in_tx, in_rx) = std::sync::mpsc::channel();
@@ -47,7 +48,7 @@ pub(crate) fn spawn_net(
                 .enable_all()
                 .build()
                 .expect("runtime");
-            runtime.block_on(net_loop(name, addr, cmd_rx, in_tx));
+            runtime.block_on(net_loop(name, addr, password, cmd_rx, in_tx));
         })
         .expect("net thread");
     (cmd_tx, in_rx)
@@ -56,6 +57,7 @@ pub(crate) fn spawn_net(
 async fn net_loop(
     name: String,
     addr: String,
+    password: String,
     mut cmds: UnboundedReceiver<Cmd>,
     incoming: std::sync::mpsc::Sender<Incoming>,
 ) {
@@ -70,7 +72,7 @@ async fn net_loop(
     };
     let _ = stream.set_nodelay(true);
     let (read, mut write) = stream.into_split();
-    if write_msg(&mut write, &ClientMsg::Join { name })
+    if write_msg(&mut write, &ClientMsg::Join { name, password })
         .await
         .is_err()
     {

@@ -8,7 +8,7 @@ use crate::world::tests::{boost, pos, world};
 #[test]
 fn walls_reject_the_walk() {
     let mut world = world("wall");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.walk(id, 0, 0);
     world.step();
     assert_eq!(pos(&world, id), SPAWN_TILE);
@@ -22,8 +22,8 @@ fn walls_reject_the_walk() {
 #[test]
 fn players_only_see_the_window_and_not_each_others_packs() {
     let mut world = world("view");
-    let ada = world.connect("Ada").unwrap().id;
-    let bea = world.connect("Bea").unwrap().id;
+    let ada = world.connect("Ada", "").unwrap().id;
+    let bea = world.connect("Bea", "").unwrap().id;
     add_stack(
         &mut world.players.get_mut(&bea).unwrap().slots,
         ItemKind::Seal,
@@ -42,7 +42,7 @@ fn players_only_see_the_window_and_not_each_others_packs() {
 #[test]
 fn messages_carry_their_channel() {
     let mut world = world("channels");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().x = MARSHAL_TILE.0;
     world.players.get_mut(&id).unwrap().y = MARSHAL_TILE.1 + 1;
     world.talk(id, ID_MARSHAL);
@@ -95,7 +95,7 @@ fn snapshots_carry_levels_that_rise_with_the_monster() {
         .windows(2)
         .all(|pair| pair[0].level() < pair[1].level()));
     let mut world = world("levels");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let snap = world.snapshot_for(id).unwrap();
     assert_eq!(snap.you.level, 4);
     let marshal = snap.npcs.iter().find(|npc| npc.id == ID_MARSHAL).unwrap();
@@ -105,8 +105,8 @@ fn snapshots_carry_levels_that_rise_with_the_monster() {
 #[test]
 fn another_players_worn_gear_is_in_the_snapshot() {
     let mut world = world("worn_seen");
-    let ada = world.connect("Ada").unwrap().id;
-    let wren = world.connect("Wren").unwrap().id;
+    let ada = world.connect("Ada", "").unwrap().id;
+    let wren = world.connect("Wren", "").unwrap().id;
     let blade = Gear {
         kind: ItemKind::Blade,
         tier: 1,

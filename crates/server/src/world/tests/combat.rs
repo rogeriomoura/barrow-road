@@ -12,7 +12,7 @@ use crate::world::Intent;
 #[test]
 fn a_far_attack_moves_one_tile_and_does_not_hit() {
     let mut world = world("approach");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let hp = world
         .npcs
         .iter()
@@ -36,7 +36,7 @@ fn a_far_attack_moves_one_tile_and_does_not_hit() {
 #[test]
 fn the_marshal_cannot_be_attacked() {
     let mut world = world("marshal");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().x = MARSHAL_TILE.0;
     world.players.get_mut(&id).unwrap().y = MARSHAL_TILE.1 + 1;
     world.attack(id, ID_MARSHAL);
@@ -59,8 +59,8 @@ fn the_marshal_cannot_be_attacked() {
 #[test]
 fn the_earlier_player_lands_the_killing_blow() {
     let mut world = world("order");
-    let first = world.connect("Ada").unwrap().id;
-    let second = world.connect("Bea").unwrap().id;
+    let first = world.connect("Ada", "").unwrap().id;
+    let second = world.connect("Bea", "").unwrap().id;
     assert!(first < second);
     for id in [first, second] {
         world.players.get_mut(&id).unwrap().x = BANDIT_TILE.0 - 1;
@@ -136,7 +136,7 @@ fn npcs_wander_their_zones_when_nobody_is_near() {
 #[test]
 fn a_wolf_waits_to_aggro_and_drops_the_chase_when_you_leave() {
     let mut world = world("aggro");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let home = {
         let wolf = world.npcs.iter_mut().find(|npc| npc.id == ID_WOLF).unwrap();
         wolf.wander_wait = 30;
@@ -173,7 +173,7 @@ fn a_wolf_waits_to_aggro_and_drops_the_chase_when_you_leave() {
 #[test]
 fn only_one_wolf_hunts_you_at_a_time() {
     let mut world = world("pack");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     for npc in world
         .npcs
         .iter_mut()
@@ -208,7 +208,7 @@ fn only_one_wolf_hunts_you_at_a_time() {
 #[test]
 fn a_wolf_you_strike_fights_back_at_once() {
     let mut world = world("strike");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     for npc in world
         .npcs
         .iter_mut()
@@ -249,7 +249,7 @@ fn grades_improve_a_tier_and_a_fine_bronze_blade_beats_crude_iron() {
     assert!(fine_bronze > crude_iron);
 
     let mut world = world("grades");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().xp[WOODWORKING] = xp_for_level(13);
     give(&mut world, id, 0, ItemKind::Log, 3, 0, 0);
     world.make(id, Recipe::Bow, 0);
@@ -275,7 +275,7 @@ fn grades_improve_a_tier_and_a_fine_bronze_blade_beats_crude_iron() {
 #[test]
 fn a_bow_spends_an_arrow_and_gives_up_when_the_quiver_is_empty() {
     let mut world = world("quiver");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 21, 40);
     {
         let player = world.players.get_mut(&id).unwrap();
@@ -295,7 +295,7 @@ fn a_bow_spends_an_arrow_and_gives_up_when_the_quiver_is_empty() {
 #[test]
 fn a_shot_spends_one_arrow() {
     let mut world = world("shot");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 21, 40);
     {
         let player = world.players.get_mut(&id).unwrap();

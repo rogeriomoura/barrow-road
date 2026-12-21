@@ -105,8 +105,8 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
     found.then_some(plan)
 }
 
-pub(crate) fn take_shot(name: String, addr: String, plan: ShotPlan) {
-    let (cmds, incoming) = spawn_net(name.clone(), addr.clone());
+pub(crate) fn take_shot(name: String, addr: String, password: String, plan: ShotPlan) {
+    let (cmds, incoming) = spawn_net(name.clone(), addr.clone(), password);
     let mut view = View::new(&name, &addr);
     let epoch = Instant::now();
     let pump = |view: &mut View, until: Instant| {

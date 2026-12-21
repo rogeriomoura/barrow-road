@@ -15,7 +15,7 @@ fn join(world: &mut World, n: usize, rng: &mut u32) -> Vec<mpsc::Receiver<Snapsh
     let mut inboxes = Vec::new();
     let mut aside = Vec::new();
     for index in 0..n {
-        let session = world.connect(&format!("Bench{index}")).unwrap();
+        let session = world.connect(&format!("Bench{index}"), "").unwrap();
         inboxes.push(session.snaps);
         aside.push(world.players.remove(&session.id).unwrap());
     }

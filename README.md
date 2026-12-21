@@ -75,7 +75,7 @@ Run more clients with different names to play together. A name is 1-12 letters, 
 | `BARROW_SAVES` | `saves` | Directory for player saves |
 | `BARROW_DEV` | unset | Enables `::` developer chat commands (teleport, give items, set levels and quest stages) |
 
-There are no accounts or passwords yet: anyone who can reach the server can join under any name and take over that player's save. Keep the server on localhost or a trusted network. Accounts are the first item on the roadmap.
+There are no accounts yet: anyone who can reach the server can join under any name and take over a save that has no password. Keep the server on localhost or a trusted network. A third argument sets a password (`cargo run --release --bin client -- Ada 127.0.0.1:7070 secret`). The first join with a password claims an unprotected save, and later joins must match it. A public server should sit behind a TLS proxy.
 
 ## Controls
 

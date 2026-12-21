@@ -269,7 +269,11 @@ pub struct FireView {
 #[serde(tag = "op")]
 pub enum ClientMsg {
     #[serde(rename = "join")]
-    Join { name: String },
+    Join {
+        name: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        password: String,
+    },
     #[serde(rename = "walk")]
     Walk { x: i32, y: i32 },
     #[serde(rename = "attack")]
@@ -488,6 +492,24 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&msg).unwrap(),
             r#"{"op":"walk","x":16,"y":14}"#
+        );
+    }
+
+    #[test]
+    fn a_join_without_a_password_still_reads() {
+        let msg: ClientMsg = serde_json::from_str(r#"{"op":"join","name":"Ada"}"#).unwrap();
+        let ClientMsg::Join { name, password } = msg else {
+            panic!("expected join");
+        };
+        assert_eq!(name, "Ada");
+        assert!(password.is_empty());
+        let bare = ClientMsg::Join {
+            name: "Ada".into(),
+            password: String::new(),
+        };
+        assert_eq!(
+            serde_json::to_string(&bare).unwrap(),
+            r#"{"op":"join","name":"Ada"}"#
         );
     }
 

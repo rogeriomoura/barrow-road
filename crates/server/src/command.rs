@@ -7,6 +7,7 @@ use crate::settings::SettingKey;
 pub enum Command {
     Join {
         name: String,
+        password: String,
         reply: oneshot::Sender<Result<Session, String>>,
     },
     Walk {

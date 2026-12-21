@@ -15,7 +15,7 @@ fn piece(kind: ItemKind, tier: u8, grade: u8) -> Gear {
 #[test]
 fn helm_greaves_and_shield_fill_their_own_slots_and_swap_back_to_the_bag() {
     let mut world = world("gear_slots");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 1, ItemKind::Helm, 1, 0, 2);
     give(&mut world, id, 2, ItemKind::Greaves, 1, 0, 0);
     give(&mut world, id, 3, ItemKind::Shield, 1, 0, 0);
@@ -45,7 +45,7 @@ fn helm_greaves_and_shield_fill_their_own_slots_and_swap_back_to_the_bag() {
 #[test]
 fn every_worn_piece_adds_to_the_defence_roll() {
     let mut world = world("gear_stats");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert_eq!(world.gear_stats_of(id).melee_defence, 0);
     {
         let player = world.players.get_mut(&id).unwrap();
@@ -64,7 +64,7 @@ fn every_worn_piece_adds_to_the_defence_roll() {
 #[test]
 fn the_anvil_makes_helms_greaves_and_shields_from_one_two_and_two_bars() {
     let mut world = world("gear_smith");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 8, 10);
     world.players.get_mut(&id).unwrap().xp[BLACKSMITHING] = xp_for_level(5);
     give(&mut world, id, 1, ItemKind::Bar, 5, 0, 0);
@@ -89,7 +89,7 @@ fn the_anvil_makes_helms_greaves_and_shields_from_one_two_and_two_bars() {
 #[test]
 fn bow_hits_train_ranged_and_blade_hits_train_attack() {
     let mut world = world("gear_ranged_xp");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 21, 40);
     {
         let player = world.players.get_mut(&id).unwrap();
@@ -117,10 +117,10 @@ fn bow_hits_train_ranged_and_blade_hits_train_attack() {
 #[test]
 fn worn_slots_save_and_an_old_save_has_none() {
     let mut world = world("gear_save");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     world.players.get_mut(&id).unwrap().worn.shield = Some(piece(ItemKind::Shield, 2, 1));
     world.disconnect(id);
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert_eq!(
         world.players[&id].worn.shield,
         Some(piece(ItemKind::Shield, 2, 1))
@@ -134,7 +134,7 @@ fn worn_slots_save_and_an_old_save_has_none() {
         r#"{"v":2,"x":5,"y":5,"hp":10,"quest":"not_started","skills":[1,2,3,1200,0,0,0,0,0,0]}"#,
     )
     .unwrap();
-    let bea = world.connect("Bea").unwrap().id;
+    let bea = world.connect("Bea", "").unwrap().id;
     let player = &world.players[&bea];
     assert_eq!(player.worn, Default::default());
     assert_eq!(player.xp[RANGED], 0);
@@ -144,7 +144,7 @@ fn worn_slots_save_and_an_old_save_has_none() {
 #[test]
 fn hides_become_light_armour_anywhere_and_studded_work_needs_crafting_and_a_bar() {
     let mut world = world("gear_hide");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     place(&mut world, id, 60, 50);
     give(&mut world, id, 1, ItemKind::Hide, 8, 0, 0);
     world.make(id, Recipe::HideBody, 0);
@@ -185,7 +185,7 @@ fn hides_become_light_armour_anywhere_and_studded_work_needs_crafting_and_a_bar(
 #[test]
 fn heavy_armour_lowers_bow_accuracy_and_light_armour_lowers_blade_accuracy() {
     let mut world = world("gear_classes");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     {
         let player = world.players.get_mut(&id).unwrap();
         player.weapon = Some(piece(ItemKind::Bow, 0, 0));
@@ -208,7 +208,7 @@ fn heavy_armour_lowers_bow_accuracy_and_light_armour_lowers_blade_accuracy() {
 #[test]
 fn gear_above_your_level_is_refused_with_the_level_it_needs() {
     let mut world = world("gear_reqs");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     give(&mut world, id, 1, ItemKind::Blade, 1, 1, 0);
     give(&mut world, id, 2, ItemKind::Bow, 1, 2, 1);
     give(&mut world, id, 3, ItemKind::HideBody, 1, 1, 0);
@@ -252,7 +252,7 @@ fn an_old_save_wearing_gear_above_its_level_keeps_it_on() {
             "armor":{"kind":"mail","tier":2,"grade":0}}"#,
     )
     .unwrap();
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     let player = &world.players[&id];
     assert_eq!(player.weapon, Some(piece(ItemKind::Blade, 2, 0)));
     assert_eq!(player.armor, Some(piece(ItemKind::Mail, 2, 0)));
@@ -262,7 +262,7 @@ fn an_old_save_wearing_gear_above_its_level_keeps_it_on() {
 #[test]
 fn a_quest_blade_above_your_level_waits_in_the_bag() {
     let mut world = world("gear_reqs_quest");
-    let id = world.connect("Ada").unwrap().id;
+    let id = world.connect("Ada", "").unwrap().id;
     assert!(world.grant_quiet(id, ItemKind::Blade, 1, crate::quests::WARDEN_TIER, 2));
     let player = &world.players[&id];
     assert!(player.weapon.is_none());
