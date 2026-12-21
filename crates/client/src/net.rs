@@ -2,7 +2,7 @@ use std::io;
 
 use barrow_proto::casting::{Element, Shape};
 use barrow_proto::gear::GearSlot;
-use barrow_proto::proto::{Appearance, ClientMsg, ItemKind, Recipe, ServerMsg};
+use barrow_proto::proto::{Appearance, ClientMsg, Gear, ItemKind, Recipe, ServerMsg};
 use barrow_proto::settings::SettingKey;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
@@ -35,6 +35,8 @@ pub(crate) enum Cmd {
     Cast { npc: u64 },
     Loose { shape: Shape },
     Recall { mix: Vec<Element> },
+    Deposit { slot: u8, count: u32 },
+    Withdraw { piece: Gear, count: u32 },
 }
 
 pub(crate) enum Incoming {
@@ -149,6 +151,8 @@ async fn net_loop(
                     Cmd::Cast { npc } => ClientMsg::Cast { npc },
                     Cmd::Loose { shape } => ClientMsg::Loose { shape },
                     Cmd::Recall { mix } => ClientMsg::Recall { mix },
+                    Cmd::Deposit { slot, count } => ClientMsg::Deposit { slot, count },
+                    Cmd::Withdraw { piece, count } => ClientMsg::Withdraw { piece, count },
                 };
                 if write_msg(&mut write, &message).await.is_err() {
                     let _ = incoming.send(Incoming::Lost("Disconnected.".into()));

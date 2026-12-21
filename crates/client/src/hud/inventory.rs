@@ -1,8 +1,11 @@
 use barrow_proto::gear::{requirement, slot_of, GearSlot};
-use barrow_proto::proto::{ItemKind, Recipe, SelfView, Skill, SlotState};
+use barrow_proto::proto::{Gear, ItemKind, Recipe, SelfView, Skill, SlotState};
 use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
+use crate::hud::bank::{
+    bank_hover, banking, counter_frame, deposit_menu, stack_name, trading, Amount,
+};
 use crate::hud::buttons::hud_buttons;
 use crate::hud::equipment::{equipment_chrome, equipment_hover, gear_parts, slot_gear};
 use crate::hud::journal::journal_hover;
@@ -35,6 +38,10 @@ pub(crate) enum UiAction {
     Setting(SettingKey, bool),
     Unequip(GearSlot),
     Recall(u8),
+    Deposit(u8),
+    DepositPack,
+    Withdraw(Gear),
+    SetAmount(Amount),
     Close,
     Block,
 }
@@ -54,10 +61,7 @@ pub(crate) fn filled_bag_slot(
         return None;
     }
     let you = view.you.as_ref()?;
-    if shopping(you)
-        .and_then(|shop| shop_window(layout, shop))
-        .is_some_and(|window| window.frame.contains(position))
-    {
+    if counter_frame(layout, you).is_some_and(|frame| frame.contains(position)) {
         return None;
     }
     let bag = bag_chrome(layout);
@@ -76,7 +80,7 @@ fn craft_row(label: &str, recipe: Recipe, tier: u8) -> MenuRow {
 }
 
 fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
-    if shopping(you).is_some() {
+    if trading(you) {
         return Vec::new();
     }
     let mut rows = Vec::new();
@@ -185,6 +189,9 @@ pub(crate) fn bag_menu(you: &SelfView, slot: u8) -> Vec<MenuRow> {
     else {
         return Vec::new();
     };
+    if banking(you) {
+        return deposit_menu(you, item);
+    }
     let name = item_title(item.kind);
     let mut rows = vec![primary_row(you, slot, item)];
     rows.extend(craft_rows(you, item));
@@ -276,7 +283,7 @@ pub(crate) fn release_action(you: &SelfView, slot: u8, shift: bool) -> UiAction 
         .slots
         .iter()
         .any(|item| item.index == slot && item.count > 0 && item.kind.droppable());
-    if shift && droppable && shopping(you).is_none() {
+    if shift && droppable && !trading(you) {
         UiAction::Drop(slot)
     } else {
         bag_action(you, slot)
@@ -288,6 +295,9 @@ pub(crate) fn bag_action(you: &SelfView, slot: u8) -> UiAction {
         .slots
         .iter()
         .find(|item| item.index == slot && item.count > 0);
+    if banking(you) {
+        return item.map_or(UiAction::Block, |_| UiAction::Deposit(slot));
+    }
     match (shopping(you), item) {
         (None, _) => UiAction::Use(slot),
         (Some(_), None) => UiAction::Block,
@@ -451,6 +461,10 @@ pub(crate) fn item_hover(
         return ItemHover::Blocked;
     };
     let cell = bag_cell(bag.grid_x, bag.grid_y, slot);
+    if banking(you) {
+        let parts = vec![("Deposit ".into(), INK), (stack_name(item), 0xe8a95a)];
+        return ItemHover::Label { parts, cell };
+    }
     let name = item_title(item.kind);
     let parts = match shop.map(|shop| (shop, sell_price(shop, item.kind))) {
         Some((_, Some(value))) => vec![(format!("Sell {name}"), INK), price(value)],
@@ -482,12 +496,16 @@ pub(crate) fn paint_item_hover(
     layout: &Layout,
     width: u32,
     height: u32,
-    _view: &View,
+    view: &View,
     you: &SelfView,
     position: PhysicalPosition<f64>,
     sheet: Option<Sheet>,
 ) -> bool {
-    let (parts, cell) = match item_hover(layout, you, sheet, position) {
+    let over = match bank_hover(layout, you, view.bank_desk, position) {
+        ItemHover::Nothing => item_hover(layout, you, sheet, position),
+        found => found,
+    };
+    let (parts, cell) = match over {
         ItemHover::Nothing => return false,
         ItemHover::Blocked => return true,
         ItemHover::Label { parts, cell } => (parts, cell),
@@ -541,28 +559,32 @@ pub(crate) fn draw_inventory(canvas: &mut Canvas, panel_x: i32, top: i32, slots:
         else {
             continue;
         };
-        let counted = item.count > 1 || item.kind == ItemKind::Coin;
-        let icon = inset(cell, 2);
-        let picture = Picture::Item(item.kind, item.tier);
-        if counted {
-            paint_icon(
-                picture,
-                HitBox {
-                    y: icon.y + 4,
-                    h: icon.h - 3,
-                    ..icon
-                },
-            );
-            draw_text(
-                cell.x + 2,
-                cell.y + 1,
-                &stack_label(item.count),
-                stack_color(item.count),
-            );
-        } else {
-            paint_icon(picture, icon);
-        }
+        paint_stack(cell, item);
     }
+}
+
+/// An item's icon in its cell, with its count when there is more than one.
+pub(crate) fn paint_stack(cell: HitBox, item: &SlotState) {
+    let icon = inset(cell, 2);
+    let picture = Picture::Item(item.kind, item.tier);
+    if item.count <= 1 && item.kind != ItemKind::Coin {
+        paint_icon(picture, icon);
+        return;
+    }
+    paint_icon(
+        picture,
+        HitBox {
+            y: icon.y + 4,
+            h: icon.h - 3,
+            ..icon
+        },
+    );
+    draw_text(
+        cell.x + 2,
+        cell.y + 1,
+        &stack_label(item.count),
+        stack_color(item.count),
+    );
 }
 
 fn stack_label(count: u32) -> String {

@@ -1,4 +1,5 @@
 pub(crate) mod actors;
+pub(crate) mod bank;
 pub(crate) mod create;
 pub(crate) mod dialogue;
 pub(crate) mod hud;
@@ -89,6 +90,7 @@ pub(crate) fn tiny_world() -> View {
         ward: vec![],
         imbue: vec![],
         mixes: vec![],
+        bank: vec![],
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Box::new(Snapshot {
@@ -117,7 +119,7 @@ pub(crate) fn render_tiny(scene: &mut SceneBuffer, view: &mut View, camera: &Cam
     render_world(scene, view, camera, focus, None, now, 0.0);
 }
 
-pub(crate) const NPC_KINDS: [&str; 26] = [
+pub(crate) const NPC_KINDS: [&str; 27] = [
     "marshal",
     "townsfolk",
     "miller",
@@ -132,6 +134,7 @@ pub(crate) const NPC_KINDS: [&str; 26] = [
     "grovehand",
     "quarryhand",
     "pondhand",
+    "banker",
     "wolf",
     "bandit",
     "captain",
@@ -160,6 +163,7 @@ pub(crate) fn ned_dialogue() -> Dialogue {
             offer(ItemKind::Meat, 2),
         ],
         options: vec![],
+        bank: false,
     }
 }
 
@@ -215,6 +219,7 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         ward: vec![],
         imbue: vec![],
         mixes: vec![],
+        bank: vec![],
     }
 }
 
@@ -269,6 +274,7 @@ pub(crate) fn traveler(
         ward: vec![],
         imbue: vec![],
         mixes: vec![],
+        bank: vec![],
     }
 }
 

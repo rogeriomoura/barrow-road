@@ -1,3 +1,4 @@
+pub(crate) mod bank;
 pub(crate) mod bars;
 pub(crate) mod buttons;
 pub(crate) mod chat;

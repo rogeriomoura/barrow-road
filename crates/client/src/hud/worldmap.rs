@@ -6,11 +6,12 @@ use winit::dpi::PhysicalPosition;
 use crate::hud::minimap::{terrain_ink, BRASS};
 use crate::hud::widgets::{fill_rect, paint_chrome, paint_title, stroke_rect, Canvas, TITLE_H};
 use crate::layout::{HitBox, Layout};
-use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold};
+use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold, LINE};
 use crate::theme::{DIM, GOLD, HOVER, OTHER, PARCHMENT};
 use crate::view::{occupied, walk_path, View};
 
 const PAD: i32 = 10;
+const YOU: &str = "You";
 const HINT: &str = "Ctrl+M or Esc to close. Click to walk there.";
 
 /// Named places, by the tile their label sits on.
@@ -75,7 +76,29 @@ impl WorldMap {
         Some((x, y))
     }
 
-    fn spot(&self, x: f32, y: f32) -> (i32, i32) {
+    /// Where a place's name goes: centred on its tile, or a line higher when
+    /// the player's own marker would cover it.
+    pub(crate) fn label_at(
+        &self,
+        name: &str,
+        (x, y): (i32, i32),
+        you: Option<(i32, i32)>,
+    ) -> (i32, i32) {
+        let (px, py) = self.spot(x as f32 + 0.5, y as f32 + 0.5);
+        let half = text_width_bold(name) / 2;
+        let reach = self.cell * 2 + text_width_bold(YOU);
+        let covered = you.is_some_and(|(at_x, at_y)| {
+            (at_y - py).abs() < LINE && at_x - self.cell < px + half && at_x + reach > px - half
+        });
+        let lift = if covered {
+            py - you.map_or(py, |at| at.1) + LINE
+        } else {
+            0
+        };
+        (px - half, py - 4 - lift)
+    }
+
+    pub(crate) fn spot(&self, x: f32, y: f32) -> (i32, i32) {
         (
             self.map.x + (x * self.cell as f32) as i32,
             self.map.y + (y * self.cell as f32) as i32,
@@ -124,14 +147,15 @@ pub(crate) fn paint_world_map(canvas: &mut Canvas, layout: &Layout, view: &View,
         let (px, py) = chart.spot(x + 0.5, y + 0.5);
         fill_rect(canvas, px - 2, py - 2, 4, 4, OTHER);
     }
-    for (name, (x, y)) in PLACES {
-        let (px, py) = chart.spot(x as f32 + 0.5, y as f32 + 0.5);
-        let w = text_width_bold(name);
-        draw_text_bold(px - w / 2, py - 4, name, PARCHMENT);
-    }
-    if let Some(motion) = view.you_motion {
+    let you_at = view.you_motion.map(|motion| {
         let (x, y) = motion.at(now, view.tick());
-        let (px, py) = chart.spot(x + 0.5, y + 0.5);
+        chart.spot(x + 0.5, y + 0.5)
+    });
+    for (name, tile) in PLACES {
+        let (x, y) = chart.label_at(name, tile, you_at);
+        draw_text_bold(x, y, name, PARCHMENT);
+    }
+    if let Some((px, py)) = you_at {
         fill_rect(
             canvas,
             px - dot / 2 - 1,
@@ -141,7 +165,7 @@ pub(crate) fn paint_world_map(canvas: &mut Canvas, layout: &Layout, view: &View,
             0x100e0c,
         );
         fill_rect(canvas, px - dot / 2, py - dot / 2, dot, dot, GOLD);
-        draw_text_bold(px + dot, py - 4, "You", GOLD);
+        draw_text_bold(px + dot, py - 4, YOU, GOLD);
     }
     let hint_y = chart.map.y + chart.map.h + 5;
     draw_text(

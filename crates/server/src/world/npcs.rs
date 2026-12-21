@@ -33,6 +33,7 @@ pub(crate) const ID_NIM: u64 = 24;
 pub(crate) const ID_WREN: u64 = 25;
 pub(crate) const ID_TAM: u64 = 26;
 pub(crate) const ID_DORR: u64 = 27;
+pub(crate) const ID_MAREN: u64 = 28;
 pub(crate) const ID_FOX: u64 = 100;
 pub(crate) const ID_FOX_TWO: u64 = 101;
 pub(crate) const ID_DIRE_WOLF: u64 = 102;
@@ -74,6 +75,7 @@ pub(crate) enum NpcKind {
     Grovehand,
     Quarryhand,
     Pondhand,
+    Banker,
     Fox,
     DireWolf,
     Brute,
@@ -170,6 +172,7 @@ impl NpcKind {
             Self::Grovehand => "grovehand",
             Self::Quarryhand => "quarryhand",
             Self::Pondhand => "pondhand",
+            Self::Banker => "banker",
             Self::Fox => "fox",
             Self::DireWolf => "dire wolf",
             Self::Brute => "bandit brute",
@@ -210,7 +213,8 @@ impl NpcKind {
             | Self::Fisher
             | Self::Grovehand
             | Self::Quarryhand
-            | Self::Pondhand => PERSON,
+            | Self::Pondhand
+            | Self::Banker => PERSON,
         }
     }
 
@@ -339,6 +343,9 @@ impl World {
             return;
         }
         if has(effects, Status::Chilled) && !(self.tick + self.npcs[index].id).is_multiple_of(2) {
+            return;
+        }
+        if self.npcs[index].kind == NpcKind::Banker {
             return;
         }
         if !self.npcs[index].kind.hostile() {
@@ -607,6 +614,7 @@ fn zone(kind: NpcKind) -> (i32, i32, i32, i32) {
         | NpcKind::Townsfolk
         | NpcKind::Shop
         | NpcKind::Apothecary
+        | NpcKind::Banker
         | NpcKind::Priest => (2, 2, 9, 12),
         NpcKind::Wolf => (13, 11, 20, 18),
         NpcKind::Bandit => (23, 21, 33, 31),

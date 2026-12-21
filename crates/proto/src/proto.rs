@@ -137,7 +137,14 @@ pub struct Dialogue {
     pub buys: Vec<Offer>,
     #[serde(default)]
     pub options: Vec<String>,
+    /// The banker has this player's bank open; the stacks are in `SelfView::bank`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bank: bool,
 }
+
+/// How many different stacks a bank holds. Everything stacks in a bank, gear
+/// included, as long as kind, tier and grade match.
+pub const BANK_SLOTS: usize = 120;
 
 pub const SKILL_COUNT: usize = 13;
 
@@ -330,6 +337,10 @@ pub enum ClientMsg {
     Loose { shape: Shape },
     #[serde(rename = "recall")]
     Recall { mix: Vec<Element> },
+    #[serde(rename = "deposit")]
+    Deposit { slot: u8, count: u32 },
+    #[serde(rename = "withdraw")]
+    Withdraw { piece: Gear, count: u32 },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -508,6 +519,9 @@ pub struct SelfView {
     /// Every mix this player has cast, in the order they first cast it.
     #[serde(default)]
     pub mixes: Vec<Vec<Element>>,
+    /// What the bank holds, sent only while it is open.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bank: Vec<SlotState>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -621,6 +635,7 @@ mod tests {
                 ward: vec![],
                 imbue: vec![],
                 mixes: vec![],
+                bank: vec![],
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -838,6 +853,7 @@ mod tests {
                 ward: vec![],
                 imbue: vec![],
                 mixes: vec![],
+                bank: vec![],
             },
             others: vec![],
             npcs: vec![],

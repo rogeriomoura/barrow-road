@@ -290,3 +290,20 @@ fn the_world_map_fits_the_window_and_clicks_land_on_tiles() {
         assert!((0..104).contains(&x) && (0..80).contains(&y));
     }
 }
+
+#[test]
+fn a_place_name_steps_aside_for_the_player_standing_on_it() {
+    use crate::hud::worldmap::world_map;
+
+    let mut view = tiny_world();
+    (view.width, view.height) = (104, 80);
+    let chart = world_map(&layout(1200, 800), &view).unwrap();
+    let town = (5, 7);
+    let resting = chart.label_at("Town", town, None);
+    let far = chart.label_at("Town", town, Some(chart.spot(80.0, 60.0)));
+    assert_eq!(resting, far);
+    let (_, you_y) = chart.spot(4.5, 7.5);
+    let raised = chart.label_at("Town", town, Some(chart.spot(4.5, 7.5)));
+    assert_eq!(raised.0, resting.0);
+    assert!(raised.1 + 8 < you_y - 4, "{raised:?} {you_y}");
+}

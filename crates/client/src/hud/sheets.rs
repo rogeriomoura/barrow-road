@@ -1,6 +1,7 @@
 use barrow_proto::proto::{Gear, SelfView, Skill};
 use winit::dpi::PhysicalPosition;
 
+use crate::hud::bank::counter_frame;
 use crate::hud::buttons::{button_at, hud_buttons};
 use crate::hud::dialogue::dialogue_chrome;
 use crate::hud::equipment::{equipment_chrome, paint_equipment};
@@ -9,7 +10,6 @@ use crate::hud::journal::{journal_chrome, paint_journal};
 use crate::hud::minimap::map_chrome;
 use crate::hud::mixbook::{mixbook_chrome, paint_mixbook};
 use crate::hud::settings::{paint_settings, settings_chrome};
-use crate::hud::shop::{shop_window, shopping};
 use crate::hud::skills::{paint_skills, skills_chrome};
 use crate::hud::status::status_covers;
 use crate::hud::stones::stone_hit;
@@ -104,9 +104,8 @@ pub(crate) fn blocks_ground(
         }
     }
     if you
-        .and_then(shopping)
-        .and_then(|dialogue| shop_window(layout, dialogue))
-        .is_some_and(|window| window.frame.contains(position))
+        .and_then(|you| counter_frame(layout, you))
+        .is_some_and(|frame| frame.contains(position))
     {
         return true;
     }

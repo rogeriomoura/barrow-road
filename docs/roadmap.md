@@ -20,9 +20,9 @@ These facts shape every item below.
   server sends a **full `Snapshot` per player per tick**. That snapshot includes the whole
   `SelfView`: all skills, the bag, the journal, and worn gear. The tile map goes once,
   in `Welcome`.
-- **No accounts yet.** `connect` takes a name, and the save file `saves/<name>.json`
-  belongs to whoever types that name first. The server binds `127.0.0.1:7070` unless
-  `BARROW_ADDR` is set. A password on the save is item 1.
+- **Accounts are a password on the save.** `connect` takes a name and a password, and the
+  save file `saves/<name>.json` belongs to whoever claims it first. The server binds
+  `127.0.0.1:7070` unless `BARROW_ADDR` is set.
 - **Saves.** One JSON file per player. The format is `v: 2`. Writes go to a temp file
   and are then renamed. Unchanged players are skipped. There is an autosave every 100
   ticks, staggered by player id. New fields use `#[serde(default)]`. Older saves are
@@ -45,10 +45,10 @@ These facts shape every item below.
 
 | # | Item | Horizon | Size | Unblocks |
 | --- | --- | --- | --- | --- |
-| 1 | Accounts and authentication | near | M | trading, banking, any public server |
+| 1 | Accounts and authentication (done: password on the save) | near | M | trading, banking, any public server |
 | 2 | Data-driven content (quests, NPCs, dialogue, drops) | near | L | the storyline arcs, content velocity |
 | 3 | Testing: scenario tests and golden frames | near | S–M | safe refactors of 1 and 2 |
-| 4 | Banking | near | M | larger skilling loops, trading |
+| 4 | Banking (done) | near | M | larger skilling loops, trading |
 | 5 | Snapshot deltas and network hygiene | near | M | more players, lower bandwidth |
 | 6 | Client performance pass | near | M | low-end machines, larger view radius |
 | 7 | Accessibility basics | near | S | everyone |
@@ -78,6 +78,9 @@ focused work.
 ## Near term
 
 ### 1. Accounts and authentication
+**Done:** the first slice below, all of it. Eight wrong passwords lock an address out for
+30 seconds. The account table waits for SQLite (item 8).
+
 **Why:** Any client can join as any name and receive that player's save, items, and
 quests. This is harmless on localhost. It is a showstopper for anything shared, and it
 blocks banking and trading, because those make items valuable.
@@ -130,9 +133,15 @@ those tests are why refactors have been safe. Items 2 and 5 are large refactors.
 - Turn the headless screenshot mode on main (`client --shot`, `::tp`, `::give`) into
   golden-frame checks for the HUD, dialogue, and equipment sheets. Compare at a low
   resolution with a tolerance, because the rasterizer is deterministic but threaded.
-- Run `cargo test` and `cargo clippy` in CI on every push.
+- Done: `scripts/check.sh` runs in CI on every push.
 
 ### 4. Banking
+**Done:** Maren (id 28) keeps the bank at (6,10). `world/bank.rs`, `hud/bank.rs`. 120
+stacks, each a kind, tier and grade. The contents travel in `SelfView::bank` only while
+the bank is open. A withdrawal names the piece rather than an index, so a late click never
+takes the wrong stack. Still open: a bank chest at the quarry after Arc A, moving stacks
+around, and search.
+
 **Why:** A 20-slot pack fills after one skilling trip, so players drop or sell everything.
 Banking is the core loop of the genre, and Ned's shop already proves the window and
 protocol shape.
@@ -176,11 +185,11 @@ as a mesh while it moves. `scripts/bench.sh` times the phases on fixed scenes.
 
 **Already in:** Cmd/Ctrl `+` `-` `0` scales the interface. Dialogue answers are
 numbered and answerable from the number keys. Camera turn and tilt have keys.
-Player toggles such as auto-retaliate live on the save and the settings sheet.
+Player toggles such as auto-retaliate live on the save and the settings sheet, and one
+of them is a blue and orange minimap.
 
 **Still open:**
 - Hitsplats and quest marks that use shape as well as colour.
-- A colourblind-safe palette option for the minimap.
 - Text size for the chat log.
 - Hold-to-repeat for gathering, so play needs fewer clicks.
 - Keyboard walking, if it can share the click-to-walk path instead of fighting it.

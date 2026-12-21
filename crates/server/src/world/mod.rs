@@ -3,6 +3,7 @@
 //! Players act in id order, then NPCs. A click only sets an intent. The tick
 //! checks distance, walls, quest stage, and whether the weapon is ready.
 
+mod bank;
 mod casting;
 mod combat;
 mod crafting;
@@ -50,14 +51,14 @@ use crate::world::items::{
 };
 use crate::world::npcs::{
     captain_shown, npc, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
-    ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT,
-    ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH,
-    ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
+    ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_MAREN, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN,
+    ID_RAT, ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA,
+    ID_WOLF_NORTH, ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
 };
 use crate::world::npcs::{wild_spawns, Effect};
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
 use crate::world::saves::{
-    hash_password, password_allowed, password_matches, read_save, skills_from_save,
+    bank_from_save, hash_password, password_allowed, password_matches, read_save, skills_from_save,
     slots_from_save, valid_name,
 };
 use crate::world::shapes::Charm;
@@ -117,6 +118,7 @@ pub(crate) struct Player {
     pub(crate) imbue: Option<Charm>,
     pub(crate) pending: Option<(Shape, Vec<Element>)>,
     pub(crate) mixes: Vec<Vec<Element>>,
+    pub(crate) bank: Vec<Stack>,
     pub(crate) inbox: Vec<Message>,
     pub(crate) held_messages: Vec<Message>,
     pub(crate) outbound: mpsc::Sender<Snapshot>,
@@ -172,6 +174,7 @@ impl World {
             npc(ID_WREN, NpcKind::Grovehand, (74, 16), "Wren"),
             npc(ID_TAM, NpcKind::Quarryhand, (88, 33), "Tam"),
             npc(ID_DORR, NpcKind::Pondhand, (32, 61), "Dorr"),
+            npc(ID_MAREN, NpcKind::Banker, (6, 10), "Maren"),
         ];
         npcs.extend(wild_spawns());
         Self {
@@ -242,6 +245,16 @@ impl World {
             Command::Cast { player, npc } => self.cast(player, npc),
             Command::Loose { player, shape } => self.loose(player, shape),
             Command::Recall { player, mix } => self.recall(player, mix),
+            Command::Deposit {
+                player,
+                slot,
+                count,
+            } => self.deposit(player, slot, count),
+            Command::Withdraw {
+                player,
+                piece,
+                count,
+            } => self.withdraw(player, piece, count),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -283,6 +296,7 @@ impl World {
         let mut appearance = Appearance::default();
         let mut shaped = false;
         let mut mixes = Vec::new();
+        let mut bank = Vec::new();
         let mut password_hash = String::new();
         let mut loaded = false;
         let mut fresh_password = false;
@@ -314,6 +328,7 @@ impl World {
             appearance = save.appearance;
             shaped = save.shaped;
             mixes = save.mixes.clone();
+            bank = bank_from_save(&save);
             let max_hp = level_for_xp(xp[3]) as i32;
             if save.hp <= 0 {
                 x = SPAWN_TILE.0;
@@ -368,6 +383,7 @@ impl World {
                 imbue: None,
                 pending: None,
                 mixes,
+                bank,
                 inbox: Vec::new(),
                 held_messages: Vec::new(),
                 outbound,
@@ -425,6 +441,7 @@ impl World {
         self.players_act();
         self.note_waystones();
         self.npcs_act();
+        self.shut_banks();
         self.weather_statuses();
         self.wear_charms();
         self.respawn();
@@ -443,6 +460,7 @@ impl World {
 
     pub fn snapshot_for(&mut self, id: u64) -> Option<Snapshot> {
         let work = self.work_of(id);
+        let bank = self.bank_shown(id);
         let (x, y, you, messages, xp_gains) = {
             let player = self.players.get_mut(&id)?;
             let messages: Vec<Message> = std::mem::take(&mut player.inbox);
@@ -472,6 +490,7 @@ impl World {
                 ward: charm_of(&player.ward),
                 imbue: charm_of(&player.imbue),
                 mixes: player.mixes.clone(),
+                bank,
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)

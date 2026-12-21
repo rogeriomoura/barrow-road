@@ -322,6 +322,22 @@ async fn apply_line(
             let _ = commands.send(Command::Recall { player, mix });
             Ok(())
         }
+        Ok(ClientMsg::Deposit { slot, count }) => {
+            let _ = commands.send(Command::Deposit {
+                player,
+                slot,
+                count,
+            });
+            Ok(())
+        }
+        Ok(ClientMsg::Withdraw { piece, count }) => {
+            let _ = commands.send(Command::Withdraw {
+                player,
+                piece,
+                count,
+            });
+            Ok(())
+        }
         Ok(ClientMsg::Appear { appearance, done }) => {
             let _ = commands.send(Command::Appear {
                 player,

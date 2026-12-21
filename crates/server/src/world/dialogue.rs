@@ -4,7 +4,7 @@ use crate::proto::{Channel, Dialogue, Offer};
 use crate::world::npcs::NpcKind;
 use crate::world::{Intent, World};
 
-const TALK_RANGE: i32 = 2;
+pub(crate) const TALK_RANGE: i32 = 2;
 
 impl World {
     pub fn talk(&mut self, id: u64, npc_id: u64) {
@@ -55,7 +55,8 @@ impl World {
             NpcKind::Fisher => self.choose_nim(id, npc_id, &choice),
             NpcKind::Quarryhand => self.choose_tam(id, npc_id, &choice),
             NpcKind::Grovehand | NpcKind::Pondhand => self.choose_neighbor(id, npc_id, &choice),
-            NpcKind::Wolf
+            NpcKind::Banker
+            | NpcKind::Wolf
             | NpcKind::Bandit
             | NpcKind::Captain
             | NpcKind::Boar
@@ -138,6 +139,7 @@ impl World {
             NpcKind::Townsfolk => self.talk_townsfolk(id, npc_id),
             NpcKind::Miller => self.talk_hob(id, npc_id),
             NpcKind::Shop => self.talk_ned(id, npc_id),
+            NpcKind::Banker => self.talk_maren(id, npc_id),
             NpcKind::Apothecary => self.talk_willa(id, npc_id),
             NpcKind::Hermit => self.talk_oss(id, npc_id),
             NpcKind::Scout => self.talk_bram(id, npc_id),
@@ -251,6 +253,7 @@ impl World {
                 shop,
                 buys: Vec::new(),
                 options,
+                bank: false,
             });
             player.intent = Intent::None;
             player.path.clear();

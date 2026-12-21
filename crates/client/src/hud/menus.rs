@@ -3,7 +3,7 @@ use std::time::Instant;
 use barrow_proto::casting::{affinity, mix_name, Element};
 use barrow_proto::ground;
 use barrow_proto::proto::{
-    GroundItemView, ItemKind, Recipe, ResourceKind, ResourceView, SelfView, Skill,
+    Gear, GroundItemView, ItemKind, Recipe, ResourceKind, ResourceView, SelfView, Skill,
 };
 use winit::dpi::PhysicalPosition;
 
@@ -38,6 +38,8 @@ pub(crate) enum MenuAct {
     Make { recipe: Recipe, tier: u8 },
     Sell(ItemKind),
     Refuse(ItemKind),
+    Deposit { slot: u8, count: u32 },
+    Withdraw { piece: Gear, count: u32 },
     Cancel,
 }
 
@@ -163,6 +165,7 @@ fn examine_actor(kind: &str, name: &str) -> String {
         "townsfolk" => format!("{name} lives in town."),
         "miller" => "Hob keeps the mill.".into(),
         "shop" => "Ned sells from his stall.".into(),
+        "banker" => "Maren keeps the town's strongboxes, and the keys.".into(),
         "apothecary" => "Willa mixes draughts.".into(),
         "hermit" => "Oss keeps apart from the town.".into(),
         "scout" => "Bram watches the north road.".into(),

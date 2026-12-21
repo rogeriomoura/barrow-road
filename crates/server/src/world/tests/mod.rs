@@ -1,4 +1,5 @@
 pub(crate) mod auth;
+pub(crate) mod bank;
 pub(crate) mod bench;
 pub(crate) mod casting;
 pub(crate) mod combat;
