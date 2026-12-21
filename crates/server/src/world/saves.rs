@@ -8,7 +8,9 @@ use argon2::Argon2;
 use serde::{Deserialize, Serialize};
 
 use crate::gear::Worn;
-use crate::proto::{Gear, ItemKind, QuestProgress, QuestStage, SKILL_COUNT};
+use barrow_proto::look::already_shaped;
+
+use crate::proto::{Appearance, Gear, ItemKind, QuestProgress, QuestStage, SKILL_COUNT};
 use crate::settings::Settings;
 
 use crate::world::items::{add_stack, empty_slots, Stack, SLOTS};
@@ -58,6 +60,10 @@ pub(crate) struct SaveFile {
     pub(crate) worn: Worn,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) password_hash: String,
+    #[serde(default)]
+    pub(crate) appearance: Appearance,
+    #[serde(default = "already_shaped")]
+    pub(crate) shaped: bool,
 }
 
 impl World {
@@ -114,6 +120,8 @@ impl World {
             settings: player.settings,
             worn: player.worn,
             password_hash: player.password_hash.clone(),
+            appearance: player.appearance,
+            shaped: player.shaped,
         };
         let body = match serde_json::to_string_pretty(&save) {
             Ok(body) => body,

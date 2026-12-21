@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::gear::{GearSlot, Worn};
+use crate::look::already_shaped;
+pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
 use crate::settings::{SettingKey, Settings};
 
 pub const TICK_MS: u64 = 600;
@@ -310,6 +312,8 @@ pub enum ClientMsg {
     Unequip { slot: GearSlot },
     #[serde(rename = "close")]
     Close,
+    #[serde(rename = "appear")]
+    Appear { appearance: Appearance, done: bool },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -438,6 +442,10 @@ pub struct SelfView {
     pub settings: Settings,
     #[serde(default)]
     pub worn: Worn,
+    #[serde(default)]
+    pub appearance: Appearance,
+    #[serde(default = "already_shaped")]
+    pub shaped: bool,
 }
 
 /// Another player or an NPC inside the view window.
@@ -459,6 +467,8 @@ pub struct ActorView {
     pub armor: Option<Gear>,
     #[serde(default)]
     pub worn: Worn,
+    #[serde(default)]
+    pub appearance: Appearance,
 }
 
 #[cfg(test)]
@@ -535,6 +545,8 @@ mod tests {
                 work: None,
                 settings: Settings::default(),
                 worn: Worn::default(),
+                appearance: Appearance::default(),
+                shaped: true,
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -549,6 +561,7 @@ mod tests {
                 weapon: None,
                 armor: None,
                 worn: Worn::default(),
+                appearance: Appearance::default(),
             }],
             messages: vec![Message {
                 channel: Channel::Chat,
@@ -702,6 +715,8 @@ mod tests {
                 work: None,
                 settings: Settings::default(),
                 worn: Worn::default(),
+                appearance: Appearance::default(),
+                shaped: true,
             },
             others: vec![],
             npcs: vec![],

@@ -1,4 +1,5 @@
 pub(crate) mod actors;
+pub(crate) mod create;
 pub(crate) mod dialogue;
 pub(crate) mod hud;
 pub(crate) mod icons;
@@ -79,6 +80,8 @@ pub(crate) fn tiny_world() -> View {
         work: None,
         settings: Default::default(),
         worn: Default::default(),
+        appearance: Default::default(),
+        shaped: true,
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Snapshot {
@@ -195,6 +198,8 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         work: None,
         settings: Default::default(),
         worn: Default::default(),
+        appearance: Default::default(),
+        shaped: true,
     }
 }
 
@@ -241,6 +246,8 @@ pub(crate) fn traveler(
         work: None,
         settings: Default::default(),
         worn: Default::default(),
+        appearance: Default::default(),
+        shaped: true,
     }
 }
 
@@ -271,6 +278,7 @@ pub(crate) fn actor(id: u64, kind: &str, x: i32, y: i32) -> ActorView {
         weapon: None,
         armor: None,
         worn: Default::default(),
+        appearance: Default::default(),
     }
 }
 
@@ -306,6 +314,7 @@ pub(crate) fn standing(id: u64, name: &str, kind: &str, x: i32, y: i32) -> Sprit
         weapon: None,
         armor: None,
         worn: Default::default(),
+        appearance: Default::default(),
         tile_x: x,
         tile_y: y,
         motion: Motion::snap(x, y, Instant::now()),

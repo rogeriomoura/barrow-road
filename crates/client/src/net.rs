@@ -1,7 +1,7 @@
 use std::io;
 
 use barrow_proto::gear::GearSlot;
-use barrow_proto::proto::{ClientMsg, ItemKind, Recipe, ServerMsg};
+use barrow_proto::proto::{Appearance, ClientMsg, ItemKind, Recipe, ServerMsg};
 use barrow_proto::settings::SettingKey;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
@@ -27,6 +27,7 @@ pub(crate) enum Cmd {
     Make { recipe: Recipe, tier: u8 },
     Unequip { slot: GearSlot },
     Close,
+    Appear { appearance: Appearance, done: bool },
 }
 
 pub(crate) enum Incoming {
@@ -134,6 +135,7 @@ async fn net_loop(
                     Cmd::Make { recipe, tier } => ClientMsg::Make { recipe, tier },
                     Cmd::Unequip { slot } => ClientMsg::Unequip { slot },
                     Cmd::Close => ClientMsg::Close,
+                    Cmd::Appear { appearance, done } => ClientMsg::Appear { appearance, done },
                 };
                 if write_msg(&mut write, &message).await.is_err() {
                     let _ = incoming.send(Incoming::Lost("Disconnected.".into()));

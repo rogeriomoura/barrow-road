@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use barrow_proto::anim::{self, Limb};
 use barrow_proto::gear::Worn;
 use barrow_proto::ground;
+use barrow_proto::look::{Appearance, BodyKind, FaceStyle, HairStyle};
 use barrow_proto::proto::{Gear, ItemKind, ResourceKind};
 
 use crate::math::{add, cross, length, lerp3, normalize, perpendicular, round, scale, sub, P3};
@@ -61,6 +62,7 @@ pub(crate) enum Hat {
     Cap(u32),
     Brim(u32),
     Helm(u32, Option<u32>),
+    Crop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,6 +103,38 @@ pub(crate) enum Prop {
     Bucket,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FaceShape {
+    Open,
+    Broad,
+    Narrow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Build {
+    pub(crate) shoulder: f32,
+    pub(crate) hip: f32,
+    pub(crate) bust: bool,
+}
+
+impl Build {
+    pub(crate) const fn male() -> Self {
+        Self {
+            shoulder: 1.0,
+            hip: 1.0,
+            bust: false,
+        }
+    }
+
+    pub(crate) const fn female() -> Self {
+        Self {
+            shoulder: 0.86,
+            hip: 1.12,
+            bust: true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Dress {
     pub(crate) hair: u32,
@@ -114,6 +148,7 @@ pub(crate) struct Dress {
     pub(crate) prop: Prop,
     pub(crate) bones: bool,
     pub(crate) eyes: Option<u32>,
+    pub(crate) face: FaceShape,
 }
 
 impl Dress {
@@ -130,6 +165,7 @@ impl Dress {
             prop: Prop::None,
             bones: false,
             eyes: None,
+            face: FaceShape::Open,
         }
     }
 }
@@ -160,7 +196,6 @@ pub(crate) enum Look {
     },
 }
 
-const TRAVELER_HAIR: u32 = 0x5a3a22;
 const CHOP_SECS: f32 = 0.9;
 const LEATHER: u32 = 0x4a3020;
 const BELT: u32 = 0x3a2616;
@@ -208,6 +243,7 @@ pub(crate) fn draw_look(p: &mut Painter, look: Look, at: P3, pose: &anim::Pose) 
             None,
             Worn::default(),
             None,
+            Build::male(),
         ),
         Look::Beast {
             fur,
@@ -223,36 +259,63 @@ pub(crate) fn draw_figure(
     x: f32,
     y: f32,
     feet: f32,
-    look: (u32, u32, u32),
+    _look: (u32, u32, u32),
     pose: &anim::Pose,
     weapon: Option<Gear>,
     armor: Option<Gear>,
     worn: Worn,
+    appearance: Appearance,
     work: Option<(ResourceKind, f32)>,
 ) {
+    let appearance = appearance.sanitized();
     let hat = match worn.head {
         Some(gear) if gear.kind == ItemKind::Helm => {
             let crest = (gear.grade >= 2).then(|| grade_trim(gear.grade));
             Hat::Helm(gear_color(&gear), crest)
         }
         Some(gear) if gear.kind == ItemKind::HideCap => Hat::Cap(hide_leather(gear.tier)),
-        _ => Hat::Hair,
+        _ => match appearance.hair {
+            HairStyle::Short => Hat::Hair,
+            HairStyle::Long => Hat::Long,
+            HairStyle::Bun => Hat::Bun,
+            HairStyle::Crop => Hat::Crop,
+            HairStyle::Bald => Hat::Bare,
+        },
+    };
+    let hair = appearance.hair_rgb();
+    let beard = match appearance.face {
+        FaceStyle::Bearded => Beard::Short(hair),
+        FaceStyle::FullBeard => Beard::Long(hair),
+        _ => Beard::None,
+    };
+    let face = match appearance.face {
+        FaceStyle::Broad => FaceShape::Broad,
+        FaceStyle::Narrow => FaceShape::Narrow,
+        _ => FaceShape::Open,
     };
     let dress = Dress {
         mail: mail_tones(armor),
         hat,
-        ..Dress::plain(TRAVELER_HAIR)
+        beard,
+        face,
+        ..Dress::plain(hair)
+    };
+    let cloth = appearance.cloth_rgb();
+    let build = match appearance.body {
+        BodyKind::Male => Build::male(),
+        BodyKind::Female => Build::female(),
     };
     draw_human(
         p,
         (x, y, feet),
-        look,
+        (cloth, shade(cloth, 58), appearance.skin_rgb()),
         &dress,
         pose,
         weapon,
         armor,
         worn,
         work,
+        build,
     );
 }
 
@@ -317,6 +380,7 @@ fn draw_human(
     armor: Option<Gear>,
     worn: Worn,
     work: Option<(ResourceKind, f32)>,
+    build: Build,
 ) {
     let (x, y, feet) = at;
     let (tunic, trim, skin_color) = colors;
@@ -335,8 +399,8 @@ fn draw_human(
     let bone = cloth(skin_color);
 
     for (side, limb) in [(-1.0, Limb::LeftLeg), (1.0, Limb::RightLeg)] {
-        let hip = chest((0.0, side * 0.068, 0.47));
-        let ankle = body.at((0.0, side * 0.072, 0.075), offset(limb));
+        let hip = chest((0.0, side * 0.068 * build.hip, 0.47));
+        let ankle = body.at((0.0, side * 0.072 * build.hip, 0.075), offset(limb));
         let knee = bend(hip, ankle, 0.205, 0.205, f);
         let toe = add(sub(ankle, (0.0, 0.0, 0.045)), scale(f, 0.035));
         if bones {
@@ -359,8 +423,28 @@ fn draw_human(
         let legs = cloth(trim);
         let boots = cloth(BOOT);
         if !robe {
-            draw_prism(p, hip, knee, (0.064, 0.056), round(0.05), f, 7, legs, false);
-            draw_prism(p, knee, ankle, round(0.048), round(0.04), f, 7, legs, false);
+            draw_prism(
+                p,
+                hip,
+                knee,
+                (0.064 * build.hip, 0.056 * build.hip),
+                round(0.05 * build.hip),
+                f,
+                7,
+                legs,
+                false,
+            );
+            draw_prism(
+                p,
+                knee,
+                ankle,
+                round(0.048 * build.hip),
+                round(0.04 * build.hip),
+                f,
+                7,
+                legs,
+                false,
+            );
         }
         draw_prism(
             p,
@@ -451,8 +535,8 @@ fn draw_human(
                 p,
                 chest((0.0, 0.0, 0.33)),
                 chest((0.0, 0.0, 0.5)),
-                (0.12, 0.16),
-                (0.1, 0.142),
+                (0.12 * build.hip, 0.16 * build.hip),
+                (0.1 * build.shoulder, 0.142 * build.shoulder),
                 f,
                 10,
                 shirt,
@@ -466,18 +550,37 @@ fn draw_human(
                 p,
                 chest((0.0, 0.0, 0.47)),
                 chest((0.0, 0.0, 0.73)),
-                (0.098, 0.138),
-                (0.108, 0.165),
+                (0.098 * build.shoulder, 0.138 * build.shoulder),
+                (0.108 * build.shoulder, 0.165 * build.shoulder),
                 f,
                 10,
                 shirt,
                 true,
             );
+            if build.bust {
+                draw_ellipsoid(
+                    p,
+                    chest((0.115, 0.0, 0.6)),
+                    axes,
+                    (0.045, 0.07, 0.04),
+                    8,
+                    4,
+                    FULL_TURN,
+                    shirt,
+                );
+            }
         }
     }
 
     if let Some((metal, edge)) = dress.mail {
-        draw_mail(p, &body, torso, metal, edge, if bones { 0.78 } else { 1.0 });
+        draw_mail(
+            p,
+            &body,
+            torso,
+            metal,
+            edge,
+            if bones { 0.78 } else { build.shoulder },
+        );
     } else if let Some(gear) = armor.filter(|gear| gear.kind == ItemKind::HideBody) {
         draw_hide_body(p, &body, torso, gear);
     }
@@ -668,7 +771,11 @@ fn draw_human(
         _ => shirt,
     };
     for (side, hand) in [(-1.0, left), (1.0, right)] {
-        let shoulder = chest((0.0, side * if bones { 0.13 } else { 0.165 }, 0.7));
+        let shoulder = chest((
+            0.0,
+            side * if bones { 0.13 } else { 0.165 * build.shoulder },
+            0.7,
+        ));
         let elbow = bend(
             shoulder,
             hand,
@@ -1261,7 +1368,12 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
     let skin = cloth(skin_color);
     let hair = cloth(dress.hair);
     let near = |local: P3| add(head, body.dir(local));
-    draw_ellipsoid(p, head, axes, (0.088, 0.076, 0.1), 9, 5, FULL_TURN, skin);
+    let (head_r, eye_y) = match dress.face {
+        FaceShape::Broad => ((0.094, 0.09, 0.096), 0.04),
+        FaceShape::Narrow => ((0.078, 0.062, 0.112), 0.021),
+        FaceShape::Open => ((0.088, 0.076, 0.1), 0.03),
+    };
+    draw_ellipsoid(p, head, axes, head_r, 9, 5, FULL_TURN, skin);
     for side in [-1.0, 1.0] {
         draw_ellipsoid(
             p,
@@ -1278,7 +1390,7 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
     for side in [-1.0, 1.0] {
         draw_block(
             p,
-            near((0.083, side * 0.03, eye_z)),
+            near((0.083, side * eye_y, eye_z)),
             axes,
             (0.006, 0.012, 0.01),
             flat(0x221a16),
@@ -1365,6 +1477,18 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
         Hat::Hair => {
             top_hair(p);
             back_hair(p);
+        }
+        Hat::Crop => {
+            draw_ellipsoid(
+                p,
+                near((-0.006, 0.0, 0.04)),
+                axes,
+                (0.09, 0.078, 0.05),
+                8,
+                3,
+                (0.0, FRAC_PI_2),
+                hair,
+            );
         }
         Hat::Long => {
             top_hair(p);

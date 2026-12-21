@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use barrow_proto::gear::Worn;
 use barrow_proto::ground;
+use barrow_proto::proto::Appearance;
 use barrow_proto::proto::{
     ActorView, Channel, FireView, Gear, GroundItemView, Message, ResourceView, SelfView, ServerMsg,
     Snapshot, XpGain,
@@ -73,6 +74,7 @@ pub(crate) struct Sprite {
     pub(crate) weapon: Option<Gear>,
     pub(crate) armor: Option<Gear>,
     pub(crate) worn: Worn,
+    pub(crate) appearance: Appearance,
     pub(crate) tile_x: i32,
     pub(crate) tile_y: i32,
     pub(crate) motion: Motion,
@@ -384,6 +386,7 @@ fn sync_sprites(
             sprite.weapon = actor.weapon;
             sprite.armor = actor.armor;
             sprite.worn = actor.worn;
+            sprite.appearance = actor.appearance;
             sprite.tile_x = actor.x;
             sprite.tile_y = actor.y;
             sprite.motion.retarget(actor.x, actor.y, now, tick);
@@ -405,6 +408,7 @@ impl Sprite {
             weapon: actor.weapon,
             armor: actor.armor,
             worn: actor.worn,
+            appearance: actor.appearance,
             tile_x: actor.x,
             tile_y: actor.y,
             motion: Motion::snap(actor.x, actor.y, now),

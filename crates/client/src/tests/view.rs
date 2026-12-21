@@ -132,6 +132,7 @@ fn clicking_a_creature_tile_is_not_a_walk() {
         weapon: None,
         armor: None,
         worn: Default::default(),
+        appearance: Default::default(),
         tile_x: 16,
         tile_y: 14,
         motion: Motion::snap(16, 14, Instant::now()),

@@ -30,9 +30,9 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
-    level_for_xp, ActorView, Channel, Dialogue, FireView, Gear, GroundItemView, Hitsplat, ItemKind,
-    Message, QuestProgress, QuestStage, Recipe, ResourceView, SelfView, Snapshot, XpGain,
-    SKILL_COUNT,
+    level_for_xp, ActorView, Appearance, Channel, Dialogue, FireView, Gear, GroundItemView,
+    Hitsplat, ItemKind, Message, QuestProgress, QuestStage, Recipe, ResourceView, SelfView,
+    Snapshot, XpGain, SKILL_COUNT,
 };
 
 use crate::gear::Worn;
@@ -89,6 +89,8 @@ pub(crate) struct Player {
     pub(crate) weapon: Option<Gear>,
     pub(crate) armor: Option<Gear>,
     pub(crate) worn: Worn,
+    pub(crate) appearance: Appearance,
+    pub(crate) shaped: bool,
     pub(crate) xp: [u32; SKILL_COUNT],
     pub(crate) fight_xp: HashMap<u64, [u32; SKILL_COUNT]>,
     pub(crate) xp_gains: Vec<XpGain>,
@@ -200,6 +202,11 @@ impl World {
             } => self.make(player, recipe, tier),
             Command::Unequip { player, slot } => self.unequip(player, slot),
             Command::Close { player } => self.close_talk(player),
+            Command::Appear {
+                player,
+                appearance,
+                done,
+            } => self.appear(player, appearance, done),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -238,6 +245,8 @@ impl World {
         let mut weapon = None;
         let mut armor = None;
         let mut worn = Worn::default();
+        let mut appearance = Appearance::default();
+        let mut shaped = false;
         let mut password_hash = String::new();
         let mut loaded = false;
         let mut fresh_password = false;
@@ -266,6 +275,8 @@ impl World {
             weapon = save.weapon;
             armor = save.armor;
             worn = save.worn;
+            appearance = save.appearance;
+            shaped = save.shaped;
             let max_hp = level_for_xp(xp[3]) as i32;
             hp = save.hp.clamp(1, max_hp.max(1));
         } else if !password.is_empty() {
@@ -297,6 +308,8 @@ impl World {
                 weapon,
                 armor,
                 worn,
+                appearance,
+                shaped,
                 xp,
                 fight_xp: HashMap::new(),
                 xp_gains: Vec::new(),
@@ -323,6 +336,22 @@ impl World {
         self.publish_player(id);
         println!("join {name} ({id})");
         Ok(Session { id, snaps })
+    }
+
+    pub fn appear(&mut self, id: u64, appearance: Appearance, done: bool) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if player.shaped {
+            return;
+        }
+        player.appearance = appearance.sanitized();
+        if done {
+            player.shaped = true;
+        }
+        let id = player.id;
+        self.save_player(id);
+        self.publish_player(id);
     }
 
     pub fn disconnect(&mut self, id: u64) {
@@ -381,6 +410,8 @@ impl World {
                 work,
                 settings: player.settings,
                 worn: player.worn,
+                appearance: player.appearance,
+                shaped: player.shaped,
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -401,6 +432,7 @@ impl World {
                 weapon: other.weapon,
                 armor: other.armor,
                 worn: other.worn,
+                appearance: other.appearance,
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
@@ -422,6 +454,7 @@ impl World {
                 weapon: None,
                 armor: None,
                 worn: Worn::default(),
+                appearance: Appearance::default(),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);

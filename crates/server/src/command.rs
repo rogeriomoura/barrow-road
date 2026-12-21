@@ -84,6 +84,11 @@ pub enum Command {
     Close {
         player: u64,
     },
+    Appear {
+        player: u64,
+        appearance: crate::proto::Appearance,
+        done: bool,
+    },
     Disconnect {
         player: u64,
     },

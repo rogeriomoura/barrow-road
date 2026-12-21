@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use barrow_proto::gear::Worn;
 use barrow_proto::ground;
+use barrow_proto::proto::Appearance;
 
 use crate::bench::{note, note_tris, Phase};
 use crate::camera::Camera;
@@ -214,6 +215,7 @@ pub(crate) fn render_world(
             sprite.weapon,
             sprite.armor,
             sprite.worn,
+            sprite.appearance,
             None,
         );
     }
@@ -235,11 +237,11 @@ pub(crate) fn render_world(
         view.you_facing = facing;
         view.you_swing = swing;
         view.you_flinch = flinch;
-        let (weapon, armor, worn, work) = view
+        let (weapon, armor, worn, appearance, work) = view
             .you
             .as_ref()
-            .map(|you| (you.weapon, you.armor, you.worn, you.work))
-            .unwrap_or((None, None, Worn::default(), None));
+            .map(|you| (you.weapon, you.armor, you.worn, you.appearance, you.work))
+            .unwrap_or((None, None, Worn::default(), Appearance::default(), None));
         draw_figure(
             &mut p,
             x,
@@ -250,6 +252,7 @@ pub(crate) fn render_world(
             weapon,
             armor,
             worn,
+            appearance,
             work.map(|kind| (kind, time_secs)),
         );
     }

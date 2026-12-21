@@ -2,6 +2,8 @@ use barrow_proto::anim;
 use std::time::Instant;
 
 use barrow_proto::gear::Worn;
+use barrow_proto::look::{BodyKind, FaceStyle, HairStyle};
+use barrow_proto::proto::Appearance;
 use barrow_proto::proto::{Gear, ItemKind, ResourceKind, ResourceView};
 
 use crate::camera::Camera;
@@ -341,7 +343,60 @@ fn sheet_models() -> Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> {
                     weapon,
                     armor,
                     worn,
+                    Appearance::default(),
                     work,
+                )
+            }),
+        ));
+    }
+    let tuned = |body, hair, face, skin, hair_color, cloth| Appearance {
+        body,
+        hair,
+        face,
+        skin,
+        hair_color,
+        cloth,
+    };
+    for (name, appearance) in [
+        (
+            "woman",
+            tuned(BodyKind::Female, HairStyle::Long, FaceStyle::Open, 1, 3, 1),
+        ),
+        (
+            "beard",
+            tuned(
+                BodyKind::Male,
+                HairStyle::Short,
+                FaceStyle::FullBeard,
+                4,
+                0,
+                3,
+            ),
+        ),
+        (
+            "broad",
+            tuned(BodyKind::Male, HairStyle::Crop, FaceStyle::Broad, 0, 6, 5),
+        ),
+        (
+            "narrow",
+            tuned(BodyKind::Female, HairStyle::Bun, FaceStyle::Narrow, 5, 5, 7),
+        ),
+    ] {
+        models.push((
+            name.to_string(),
+            Box::new(move |p: &mut Painter, at: P3, pose: &anim::Pose| {
+                draw_figure(
+                    p,
+                    at.0,
+                    at.1,
+                    at.2,
+                    (YOU, 0x1d3f6e, SKIN),
+                    pose,
+                    None,
+                    None,
+                    Worn::default(),
+                    appearance,
+                    None,
                 )
             }),
         ));

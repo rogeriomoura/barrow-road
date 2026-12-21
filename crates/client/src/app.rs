@@ -15,6 +15,7 @@ use winit::window::{Window, WindowId};
 use crate::camera::{focus_point, Camera};
 use crate::frame::paint;
 use crate::hud::buttons::{button_at, toggle_sheet};
+use crate::hud::create::{apply_choice, create_hit};
 use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
 use crate::hud::inventory::{
     bag_menu, filled_bag_slot, release_action, slot_under, ui_action, BagDrag, UiAction,
@@ -203,6 +204,19 @@ impl App {
             return;
         }
         let layout = layout(size.width, size.height);
+        if self.view.you.as_ref().is_some_and(|you| !you.shaped) {
+            let look = self
+                .view
+                .you
+                .as_ref()
+                .map(|you| you.appearance)
+                .unwrap_or_default();
+            if let Some(choice) = create_hit(&layout, position, look) {
+                let (appearance, done) = apply_choice(look, &choice);
+                self.send(Cmd::Appear { appearance, done });
+            }
+            return;
+        }
         let now = Instant::now();
         let focus = focus_point(&self.view, now);
         let view = scene_viewport(&layout);

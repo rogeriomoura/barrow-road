@@ -6,6 +6,7 @@ pub(crate) mod forge;
 pub(crate) mod gathering;
 pub(crate) mod gear;
 pub(crate) mod items;
+pub(crate) mod look;
 pub(crate) mod mobs;
 pub(crate) mod players;
 pub(crate) mod quests;

@@ -6,6 +6,7 @@ use crate::camera::{focus_point, Camera};
 use crate::hud::bars::paint_bars;
 use crate::hud::buttons::paint_buttons;
 use crate::hud::chat::{paint_log, paint_say_bar};
+use crate::hud::create::paint_create;
 use crate::hud::dialogue::paint_dialogue;
 use crate::hud::hover::paint_hover;
 use crate::hud::menus::{paint_menu, ActionMenu};
@@ -73,7 +74,8 @@ pub(crate) fn paint(
     paint_popups(
         buffer, width, height, &layout, view, camera, focus, viewport, now,
     );
-    if drag.is_none() && !over_menu {
+    let shaping = view.you.as_ref().is_some_and(|you| !you.shaped);
+    if drag.is_none() && !over_menu && !shaping {
         paint_hover(
             buffer, width, height, &layout, view, camera, focus, viewport, cursor, now, sheet,
         );
@@ -109,6 +111,11 @@ pub(crate) fn paint(
                     h: side,
                 },
             );
+        }
+    }
+    if shaping {
+        if let Some(you) = view.you.as_ref() {
+            paint_create(buffer, width, height, &layout, you, cursor);
         }
     }
     paint_say_bar(buffer, width, height, say);

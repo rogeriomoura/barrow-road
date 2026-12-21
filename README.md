@@ -65,7 +65,7 @@ Start a client in another terminal, with a player name and the server address:
 cargo run --release --bin client -- Ada 127.0.0.1:7070
 ```
 
-Run more clients with different names to play together. A name is 1-12 letters, digits, or underscores, and starts with a letter.
+Run more clients with different names to play together. A name is 1-12 letters, digits, or underscores, and starts with a letter. A new name opens a creator: male or female, five hairs, five faces, and colours for skin, hair, and cloth. An existing save keeps the look it already has.
 
 ### Server settings
 

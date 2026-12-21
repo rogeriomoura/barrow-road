@@ -118,6 +118,18 @@ pub(crate) fn take_shot(name: String, addr: String, password: String, plan: Shot
         }
     };
     pump(&mut view, Instant::now() + Duration::from_millis(400));
+    if view.you.as_ref().is_some_and(|you| !you.shaped) {
+        let appearance = view
+            .you
+            .as_ref()
+            .map(|you| you.appearance)
+            .unwrap_or_default();
+        let _ = cmds.send(Cmd::Appear {
+            appearance,
+            done: true,
+        });
+        pump(&mut view, Instant::now() + Duration::from_millis(400));
+    }
     for text in &plan.says {
         let _ = cmds.send(Cmd::Say { text: text.clone() });
         pump(&mut view, Instant::now() + Duration::from_millis(700));
