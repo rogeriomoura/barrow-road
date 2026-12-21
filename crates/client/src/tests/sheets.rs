@@ -2,10 +2,9 @@ use barrow_proto::proto::{Gear, ItemKind, SlotState};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::{button_at, hud_buttons, toggle_sheet};
+use crate::hud::equipment::equipment_chrome;
 use crate::hud::inventory::{bag_cell, ui_action, UiAction};
-use crate::hud::sheets::{
-    bag_chrome, equipment_chrome, quests_popup, sheet_frame, worn_line_box, worn_text, Sheet,
-};
+use crate::hud::sheets::{bag_chrome, quests_popup, sheet_frame, worn_line_box, worn_text, Sheet};
 use crate::hud::shop::shop_window;
 use crate::layout::{layout, message_panel, HUD_INSET};
 use crate::tests::{bag_slot, center, ned_dialogue, shopper};

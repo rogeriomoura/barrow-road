@@ -1,3 +1,4 @@
+pub(crate) mod hud;
 pub(crate) mod items;
 
 use std::collections::HashMap;
@@ -6,6 +7,7 @@ use barrow_proto::proto::ItemKind;
 
 use crate::hud::quest_marks::QuestMark;
 use crate::hud::widgets::{blend_rect, stroke_rect};
+use crate::icons::hud::{hud_layers, HudIcon, GHOST};
 use crate::icons::items::{icon_layers, tint, ICON_OUTLINE};
 use crate::layout::{FrameSize, HitBox};
 use crate::text::{draw_runs, TextRun};
@@ -118,6 +120,8 @@ pub(crate) struct IconBitmap {
 pub(crate) enum Picture {
     Item(ItemKind, u8),
     Mark(QuestMark),
+    Hud(HudIcon),
+    Ghost(HudIcon),
 }
 
 impl Picture {
@@ -125,6 +129,8 @@ impl Picture {
         match self {
             Picture::Item(kind, tier) => (0, kind as u8, tier),
             Picture::Mark(mark) => (1, mark as u8, 0),
+            Picture::Hud(icon) => (2, icon as u8, 0),
+            Picture::Ghost(icon) => (3, icon as u8, 0),
         }
     }
 }
@@ -149,6 +155,32 @@ pub(crate) fn rasterize_picture(picture: Picture, side: usize) -> IconBitmap {
                 glow: (mark == QuestMark::TurnIn).then_some(0xffd84a),
             },
         ),
+        Picture::Hud(icon) => rasterize_layers(
+            &hud_layers(icon),
+            side,
+            &Ink {
+                outline: 0.035,
+                edge: ICON_OUTLINE,
+                shadow: 0.04,
+                glow: None,
+            },
+        ),
+        Picture::Ghost(icon) => {
+            let layers: Vec<(Shape, u32)> = hud_layers(icon)
+                .into_iter()
+                .map(|(shape, _)| (shape, GHOST))
+                .collect();
+            rasterize_layers(
+                &layers,
+                side,
+                &Ink {
+                    outline: 0.0,
+                    edge: GHOST,
+                    shadow: 0.0,
+                    glow: None,
+                },
+            )
+        }
     }
 }
 
@@ -308,7 +340,7 @@ pub(crate) fn flush_icons(screen: &mut [u32], size: FrameSize) {
     let scale = size.scale.max(1) as i32;
     ICONS.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if cache.len() > 64 {
+        if cache.len() > 512 {
             cache.clear();
         }
         for run in &runs {

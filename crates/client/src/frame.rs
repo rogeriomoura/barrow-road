@@ -3,9 +3,9 @@ use std::time::Instant;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::{focus_point, Camera};
-use crate::hud::bars::{paint_bars, paint_vitals};
+use crate::hud::bars::paint_bars;
 use crate::hud::buttons::paint_buttons;
-use crate::hud::chat::paint_log;
+use crate::hud::chat::{paint_log, paint_say_bar};
 use crate::hud::dialogue::paint_dialogue;
 use crate::hud::hover::paint_hover;
 use crate::hud::menus::{paint_menu, ActionMenu};
@@ -13,15 +13,15 @@ use crate::hud::minimap::paint_map;
 use crate::hud::popups::paint_popups;
 use crate::hud::quest_marks::paint_quest_marks;
 use crate::hud::sheets::{blocks_ground, paint_sheet, Sheet};
-use crate::hud::widgets::fill_rect;
+use crate::hud::status::paint_vitals;
 use crate::icons::{paint_icon, Picture};
-use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, MARGIN, SAY_BAND, SLOT_PX};
+use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, MARGIN, SLOT_PX};
 use crate::pick::ground_tile;
 use crate::render::composite::blit_scene;
 use crate::render::raster::SceneBuffer;
 use crate::render::render_world;
-use crate::text::{clear_text, draw_text, hide_text_under, LINE};
-use crate::theme::{BG, DIM, INK, SAY_BG};
+use crate::text::{clear_text, draw_text, LINE};
+use crate::theme::{BG, DIM, INK};
 use crate::view::View;
 
 pub(crate) fn paint(
@@ -110,16 +110,5 @@ pub(crate) fn paint(
             );
         }
     }
-    let band = HitBox {
-        x: 0,
-        y: height as i32 - SAY_BAND,
-        w: width as i32,
-        h: SAY_BAND,
-    };
-    hide_text_under(band);
-    fill_rect(
-        buffer, width, height, band.x, band.y, band.w, band.h, SAY_BG,
-    );
-    let prompt = format!("say: {say}_");
-    draw_text(MARGIN, height as i32 - SAY_BAND / 2 - 5, &prompt, INK);
+    paint_say_bar(buffer, width, height, say);
 }
