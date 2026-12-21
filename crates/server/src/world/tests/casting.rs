@@ -613,7 +613,7 @@ fn a_ward_turns_its_mix_on_whatever_strikes_you() {
 fn a_ward_fades() {
     let mut world = world("shape-fade");
     quiet_mobs(&mut world);
-    let id = caster(&mut world, "Ada", 1);
+    let id = caster(&mut world, "Ada", 30);
     shape(&mut world, id, &[Element::Frost], Shape::Ward);
     for _ in 0..20 {
         world.step();
@@ -670,7 +670,7 @@ fn an_imbue_needs_a_weapon_and_rides_the_next_landed_blow() {
 fn an_unused_imbue_fades() {
     let mut world = world("shape-imbue-fade");
     quiet_mobs(&mut world);
-    let id = caster(&mut world, "Ada", 1);
+    let id = caster(&mut world, "Ada", 30);
     world.players.get_mut(&id).unwrap().weapon = Some(Gear {
         kind: ItemKind::Bow,
         tier: 0,
@@ -688,7 +688,7 @@ fn an_unused_imbue_fades() {
 fn a_shape_waits_for_the_hands_to_be_free() {
     let mut world = world("shape-wait");
     quiet_mobs(&mut world);
-    let id = caster(&mut world, "Ada", 1);
+    let id = caster(&mut world, "Ada", 30);
     world.queue(id, Element::Tide);
     world.players.get_mut(&id).unwrap().attack_cooldown = 3;
     world.loose(id, Shape::Ward);
@@ -774,4 +774,27 @@ fn a_held_queue_answers_a_blow() {
     assert_eq!(world.players[&id].intent, Intent::Cast(ID_RAT));
     world.step();
     assert!(rat_has(&world, Status::Soaked));
+}
+
+#[test]
+fn stones_slots_and_shapes_wait_for_casting_levels() {
+    let mut world = world("stones-levels");
+    quiet_mobs(&mut world);
+    let id = caster(&mut world, "Ada", 1);
+    world.queue(id, Element::Frost);
+    assert!(world.players[&id].stones.is_empty());
+    assert!(heard(&world, id, "frost stone needs Casting 10"));
+    for _ in 0..3 {
+        world.queue(id, Element::Flame);
+    }
+    assert_eq!(world.players[&id].stones.len(), 2);
+    assert!(heard(&world, id, "At Casting 20"));
+    world.loose(id, Shape::Ward);
+    assert!(heard(&world, id, "Ward needs Casting 15"));
+    assert!(world.players[&id].pending.is_none());
+    assert_eq!(world.players[&id].stones.len(), 2);
+
+    world.players.get_mut(&id).unwrap().xp[CASTING] = xp_for_level(20);
+    world.queue(id, Element::Flame);
+    assert_eq!(world.players[&id].stones.len(), 3);
 }

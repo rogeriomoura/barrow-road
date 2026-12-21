@@ -56,7 +56,7 @@ impl World {
                 id,
                 npc_id,
                 "Oss",
-                "Flame burns. Tide soaks and puts a burn out. A spark hits the soaked twice as hard.",
+                "Flame burns. Tide soaks and puts a burn out. A spark hits the soaked twice as hard. Frost and the rest come with practice.",
                 &["Goodbye."],
             ),
             (DONE, SideStage::Accepted) => {
