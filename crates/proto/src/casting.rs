@@ -117,6 +117,45 @@ impl Shape {
     }
 }
 
+/// How a kind of foe takes the elements: a bolt carrying what it is weak to
+/// hits half again as hard, and one carrying what it shrugs off hits half as
+/// hard and leaves none of that element's mark.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Affinity {
+    pub weak: Option<Element>,
+    pub shrugs: Option<Element>,
+}
+
+/// Affinities by the kind string NPCs carry on the wire. People have none.
+pub fn affinity(kind: &str) -> Affinity {
+    use Element::{Flame, Frost, Spark, Tide};
+    let (weak, shrugs) = match kind {
+        "wolf" | "fox" => (Some(Flame), Some(Frost)),
+        "dire wolf" => (None, Some(Frost)),
+        "bear" => (Some(Spark), Some(Frost)),
+        "boar" => (Some(Frost), None),
+        "rat" => (Some(Flame), None),
+        "skeleton" | "barrow wight" => (Some(Flame), Some(Frost)),
+        "barrow spider" => (Some(Flame), Some(Tide)),
+        _ => (None, None),
+    };
+    Affinity { weak, shrugs }
+}
+
+impl Affinity {
+    /// "Weak to flame. Shrugs off frost." or empty.
+    pub fn describe(self) -> String {
+        let mut parts = Vec::new();
+        if let Some(weak) = self.weak {
+            parts.push(format!("Weak to {}.", weak.name().to_lowercase()));
+        }
+        if let Some(shrugs) = self.shrugs {
+            parts.push(format!("Shrugs off {}.", shrugs.name().to_lowercase()));
+        }
+        parts.join(" ")
+    }
+}
+
 pub const QUEUE_MAX: usize = 3;
 pub const SPRAY_REACH: i32 = 1;
 pub const WARD_TICKS: u32 = 10;

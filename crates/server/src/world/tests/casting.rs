@@ -813,3 +813,39 @@ fn a_remembered_mix_waits_for_its_level_too() {
     assert!(heard(&world, id, "Crackfrost needs Casting 20"));
     assert!(heard(&world, id, "Blaze needs Casting 20"));
 }
+
+#[test]
+fn a_foe_weak_to_an_element_takes_more_and_one_that_shrugs_it_off_keeps_no_mark() {
+    use crate::casting::affinity;
+    let mut world = world("stones-affinity");
+    let id = caster(&mut world, "Ada", 40);
+    rat_on_dry_ground(&mut world, id);
+    sturdy_rat(&mut world);
+    assert_eq!(affinity("rat").weak, Some(Element::Flame));
+    loose(&mut world, id, &[Element::Flame], ID_RAT);
+    assert!(heard(&world, id, "weak to flame"));
+
+    let kind = world.npcs.iter().find(|npc| npc.id == ID_RAT).unwrap().kind;
+    world
+        .npcs
+        .iter_mut()
+        .find(|npc| npc.id == ID_RAT)
+        .unwrap()
+        .kind = NpcKind::Skeleton;
+    world
+        .npcs
+        .iter_mut()
+        .find(|npc| npc.id == ID_RAT)
+        .unwrap()
+        .statuses
+        .clear();
+    loose(&mut world, id, &[Element::Frost], ID_RAT);
+    assert!(!rat_has(&world, Status::Chilled));
+    assert!(heard(&world, id, "shrugs off the frost"));
+    world
+        .npcs
+        .iter_mut()
+        .find(|npc| npc.id == ID_RAT)
+        .unwrap()
+        .kind = kind;
+}

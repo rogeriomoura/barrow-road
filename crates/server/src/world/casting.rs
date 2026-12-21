@@ -1,8 +1,8 @@
 use crate::casting::{
-    bolt_bonus, canonical, count, mix_level, mix_name, queue_room, queue_stone_within, requeue,
-    stone_level, Element, Queued, Shape, Status, ARC_REACH, BURN_TICKS, CAST_REACH, CAST_SPEED,
-    CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS, MELT_TICKS, MIX_COUNT, QUEUE_MAX, SOAK_TICKS,
-    THIRD_SLOT_LEVEL,
+    affinity, bolt_bonus, canonical, count, mix_level, mix_name, queue_room, queue_stone_within,
+    requeue, stone_level, Element, Queued, Shape, Status, ARC_REACH, BURN_TICKS, CAST_REACH,
+    CAST_SPEED, CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS, MELT_TICKS, MIX_COUNT, QUEUE_MAX,
+    SOAK_TICKS, THIRD_SLOT_LEVEL,
 };
 use crate::map;
 use crate::proto::{CastView, Channel, Hitsplat, QuestId, SideStage};
@@ -284,11 +284,34 @@ impl World {
             };
         };
         let noun = kind.noun();
+        let leaning = affinity(noun);
         let mut damage = damage;
-        let flame = count(stones, Element::Flame);
-        let tide = count(stones, Element::Tide);
-        let spark = count(stones, Element::Spark);
-        let frost = count(stones, Element::Frost);
+        let mut leaning_note = String::new();
+        if leaning.weak.is_some_and(|weak| stones.contains(&weak)) {
+            damage = damage * 3 / 2 + 1;
+            if let Some(weak) = leaning.weak {
+                leaning_note = format!(" The {noun} is weak to {}.", weak.name().to_lowercase());
+            }
+        }
+        let shrugged = leaning.shrugs.filter(|shrugs| stones.contains(shrugs));
+        if let Some(shrugs) = shrugged {
+            damage = (damage / 2).max(1);
+            leaning_note.push_str(&format!(
+                " The {noun} shrugs off the {}.",
+                shrugs.name().to_lowercase()
+            ));
+        }
+        let marks = |element: Element| {
+            if shrugged == Some(element) {
+                0
+            } else {
+                count(stones, element)
+            }
+        };
+        let flame = marks(Element::Flame);
+        let tide = marks(Element::Tide);
+        let spark = marks(Element::Spark);
+        let frost = marks(Element::Frost);
         let soaked = self.npc_has(npc_id, Status::Soaked);
         let charged = self.npc_has(npc_id, Status::Charged);
         let iced = self.npc_has(npc_id, Status::Chilled) || self.npc_has(npc_id, Status::Frozen);
@@ -353,6 +376,7 @@ impl World {
             }
             Vec::new()
         };
+        line.push_str(&leaning_note);
         Mixed {
             damage,
             line,
