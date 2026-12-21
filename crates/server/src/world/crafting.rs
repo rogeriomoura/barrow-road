@@ -1,6 +1,6 @@
 use crate::ground;
 use crate::map::{self};
-use crate::proto::{Channel, Gear, ItemKind, QuestId, Recipe};
+use crate::proto::{Channel, Gear, ItemKind, QuestId, Recipe, SideStage};
 
 use crate::world::items::{
     add_stack, can_hold, can_hold_piece, gear_phrase, item_name, item_phrase, take_items,
@@ -11,6 +11,7 @@ use crate::world::skills::{grade_for, tier_level, BLACKSMITHING, COOKING, CRAFTI
 use crate::world::{Intent, World};
 
 const FIRE_LIFE: u32 = 50;
+const SMOKE_XP: u32 = 12;
 
 pub(crate) struct Campfire {
     pub(crate) x: i32,
@@ -44,6 +45,7 @@ impl World {
         match recipe {
             Recipe::Fire => self.light_fire(id),
             Recipe::Cook => self.cook_fish(id),
+            Recipe::Smoke => self.smoke_eel(id),
             Recipe::Smelt => self.smelt_bar(id, tier),
             Recipe::Blade | Recipe::Mail | Recipe::Helm | Recipe::Greaves | Recipe::Shield => {
                 self.smith(id, recipe, tier)
@@ -190,7 +192,7 @@ impl World {
             self.log(id, Channel::System, "You have no fish to cook.");
             return;
         }
-        if !self.can_fit(id, ItemKind::CookedFish, 1, 0, 0) {
+        if !self.trade_fits(id, ItemKind::Fish, ItemKind::CookedFish) {
             self.log(id, Channel::System, "Your pack is full.");
             return;
         }
@@ -205,6 +207,40 @@ impl World {
         self.grant_quiet(id, ItemKind::CookedFish, 1, 0, 0);
         self.grant_xp(id, COOKING, 8, None);
         self.log(id, Channel::System, "You cook a fish.");
+    }
+
+    /// Whether one of `made` fits once one of `used` has left the pack.
+    fn trade_fits(&self, id: u64, used: ItemKind, made: ItemKind) -> bool {
+        self.players.get(&id).is_some_and(|player| {
+            let mut slots = player.slots;
+            take_items(&mut slots, used, 1);
+            can_hold(&slots, made, 1)
+        })
+    }
+
+    fn smoke_eel(&mut self, id: u64) {
+        let Some((x, y)) = self.players.get(&id).map(|player| (player.x, player.y)) else {
+            return;
+        };
+        let refusal = if self.side(id, QuestId::Smokerack) != SideStage::Done {
+            Some("You don't know how to smoke an eel. Someone at the pond might.")
+        } else if self.items(id, ItemKind::Eel) == 0 {
+            Some("You have no eel to smoke.")
+        } else if !self.fire_beside(x, y) {
+            Some("You need a fire beside you.")
+        } else if !self.trade_fits(id, ItemKind::Eel, ItemKind::SmokedEel) {
+            Some("Your pack is full.")
+        } else {
+            None
+        };
+        if let Some(line) = refusal {
+            self.log(id, Channel::System, line);
+            return;
+        }
+        self.take_kind(id, ItemKind::Eel, 1);
+        self.grant_quiet(id, ItemKind::SmokedEel, 1, 0, 0);
+        self.grant_xp(id, COOKING, SMOKE_XP, None);
+        self.log(id, Channel::System, "You smoke an eel.");
     }
 
     fn smelt_bar(&mut self, id: u64, tier: u8) {
@@ -532,7 +568,8 @@ fn station_for(recipe: Recipe) -> Option<Station> {
         | Recipe::Arrows
         | Recipe::HideCap
         | Recipe::HideBody
-        | Recipe::HideChaps => None,
+        | Recipe::HideChaps
+        | Recipe::Smoke => None,
     }
 }
 

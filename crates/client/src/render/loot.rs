@@ -485,6 +485,49 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 cloth(0x4e7480),
             );
         }
+        ItemKind::Bread => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.04),
+                axes,
+                k3((0.11, 0.075, 0.055)),
+                (9, 4),
+                FULL_TURN,
+                cloth(0xc8863a),
+            );
+            for slash in [-0.045, 0.0, 0.045] {
+                draw_ellipsoid(
+                    p,
+                    at(slash, 0.0, 0.084),
+                    axes,
+                    k3((0.01, 0.035, 0.012)),
+                    (5, 2),
+                    FULL_TURN,
+                    cloth(0xf2d49a),
+                );
+            }
+        }
+        ItemKind::Eel | ItemKind::SmokedEel => {
+            let skin = cloth(if spot.kind == ItemKind::Eel {
+                0x3c5142
+            } else {
+                0x8a4a20
+            });
+            for step in 0..17 {
+                let along = step as f32 / 16.0;
+                let bend = (along * std::f32::consts::TAU).sin() * 0.05;
+                let thick = 0.014 + along * 0.014;
+                draw_ellipsoid(
+                    p,
+                    at(along * 0.26 - 0.13, bend, 0.026),
+                    axes,
+                    k3((0.026, thick, thick)),
+                    (6, 3),
+                    FULL_TURN,
+                    skin,
+                );
+            }
+        }
         ItemKind::CookedFish => {
             draw_ellipsoid(
                 p,

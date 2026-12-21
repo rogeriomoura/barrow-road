@@ -1,5 +1,5 @@
 use crate::proto::{Channel, ItemKind, QuestId, SideStage};
-use crate::quests::{ROPE_HIDES, ROPE_LOGS, WOLVES_TO_CULL};
+use crate::quests::{RATS_TO_CLEAR, ROPE_HIDES, ROPE_LOGS, WOLVES_TO_CULL};
 
 use crate::world::npcs::NpcKind;
 use crate::world::quests::Line;
@@ -9,9 +9,10 @@ const ROPE_COINS: u32 = 20;
 const WOLVES_COINS: u32 = 30;
 
 /// The foe a quest counts, and how many of them it asks for.
-fn quarry(quest: QuestId) -> Option<(NpcKind, u32)> {
+pub(crate) fn quarry(quest: QuestId) -> Option<(NpcKind, u32)> {
     match quest {
         QuestId::Wolves => Some((NpcKind::Wolf, WOLVES_TO_CULL)),
+        QuestId::Millrace => Some((NpcKind::Rat, RATS_TO_CLEAR)),
         _ => None,
     }
 }

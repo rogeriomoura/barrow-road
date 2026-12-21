@@ -515,3 +515,106 @@ fn the_barrow_givers_mark_each_step_in_turn() {
         .iter()
         .any(|line| line.text == "bring the Thane's ring to Oss"));
 }
+
+#[test]
+fn hob_marks_the_race_once_the_gate_is_braced() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        vec![side(QuestId::Hides, SideStage::Done)],
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.journal.push(side(QuestId::Catch, SideStage::Done));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::Available));
+    let tracks = |you: &SelfView, text: &str| {
+        quest_tracker(you, 400)
+            .iter()
+            .any(|line| line.text.contains(text))
+    };
+    let mut race = side(QuestId::Millrace, SideStage::Accepted);
+    race.count = 1;
+    you.journal.push(race.clone());
+    assert!(tracks(&you, "kill rats by the mill (1/3)"));
+    you.journal.pop();
+    race.count = 3;
+    you.journal.push(race.clone());
+    assert!(tracks(&you, "with four logs"));
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.journal.pop();
+    race.step = 1;
+    you.journal.push(race);
+    assert!(tracks(&you, "tell Hob"));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn nim_marks_the_eels_only_at_fishing_fifteen() {
+    let done = [
+        QuestId::Hides,
+        QuestId::Catch,
+        QuestId::Supper,
+        QuestId::Millrace,
+    ];
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        done.map(|id| side(id, SideStage::Done)).to_vec(),
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "fisher"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Fishing,
+        level: 15,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "fisher"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Eels, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "fisher"), None);
+    you.slots = vec![stack(ItemKind::Eel, 4)];
+    assert_eq!(quest_mark(&you, "fisher"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn dorr_marks_the_rack_when_the_logs_and_hide_are_carried() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        vec![side(QuestId::Eels, SideStage::Done)],
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "pondhand"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Woodworking,
+        level: 10,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "pondhand"), Some(QuestMark::Available));
+    you.journal
+        .push(side(QuestId::Smokerack, SideStage::Accepted));
+    you.slots = vec![stack(ItemKind::Log, 5)];
+    assert_eq!(quest_mark(&you, "pondhand"), None);
+    you.slots.push(stack(ItemKind::Hide, 1));
+    assert_eq!(quest_mark(&you, "pondhand"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn hob_marks_the_supper_when_all_of_it_is_carried() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        [QuestId::Hides, QuestId::Millrace, QuestId::Smokerack]
+            .map(|id| side(id, SideStage::Done))
+            .to_vec(),
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Cooking,
+        level: 15,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::Available));
+    you.journal
+        .push(side(QuestId::Harvest, SideStage::Accepted));
+    you.slots = vec![stack(ItemKind::SmokedEel, 3)];
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.slots.push(stack(ItemKind::CookedFish, 2));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::TurnIn));
+}

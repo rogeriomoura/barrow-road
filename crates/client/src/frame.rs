@@ -118,7 +118,7 @@ pub(crate) fn paint(
         paint_stones(canvas, &layout, you, cursor, book_open);
         paint_fight(canvas, &layout, you, cursor);
         paint_bank(canvas, &layout, you, view.bank_desk);
-        paint_sheet(canvas, &layout, you, sheet);
+        paint_sheet(canvas, &layout, you, sheet, view.journal_scroll);
     }
     paint_buttons(canvas, &layout, sheet);
     if let Some(menu) = menu {

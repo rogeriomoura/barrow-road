@@ -376,6 +376,30 @@ triggered by a quest (F6). This arc needs the most new engine work, so it goes l
 
 ### Arc D: Wheel and Water (fishing, cooking, the mill)
 
+**Status: implemented** in `crates/server/src/world/quests/water.rs`, with tests in
+`crates/server/src/world/tests/water.rs`. Deviations from the plan below:
+
+- D1 `millrace`: the sluice takes the logs only once the three rats are dead. A wooden gate
+  stands at (17,33) for everyone, and the four logs show on it once laid
+  (`WorldChange::Sluice`).
+- D2 `eels`: the first spot is at (66,30), not (66,31), which has water on all eight sides
+  and could not be fished. Eel spots are `Fishing` nodes of tier 1 and need Fishing 15 from
+  anyone. Nim lends a rod to a player with none in the pack or the bank, at any time during
+  the quest. A raw eel cannot be eaten.
+- D3 `smokerack` also pays 100 Woodworking and 100 Cooking xp. Smoking an eel gives 12
+  Cooking xp. The server refuses `Recipe::Smoke` until the quest is done, so the "unlock" is
+  the quest itself and needs no flag.
+- D4 `harvest`: bread costs 5. Hob pays 1 for a fish, 2 for a cooked fish or an eel, and 4
+  for a smoked eel. The hall gets lit windows, two lanterns and sheaves by the wall.
+- Shops are a table now: `SHOPKEEPERS` in `world/shop.rs`. Ansel's stall in Arc C is one
+  more row and an `open_shop` call. A test fails if anyone buys a thing for as much as
+  anyone sells it.
+- Option strings: Hob "What would fix it?" / "I'll see to it." / "Where is the sluice?" /
+  "The gate is braced." / "What should I bring?" / "I'll bring the supper." / "Take it for
+  the table."; Nim "How many do you want?" / "I'll catch four." / "Where is the east pond?"
+  / "Lend me a rod." / "Take the eels."; Dorr "What would help?" / "I'll bring them." /
+  "Take the logs and the hide." / "How do I smoke an eel?"
+
 Prologue: `hides` (Hob), `catch` → `supper` (Nim).
 
 **Depends on:** visit tile (F4), kill counter (F3), a new fishing node and item, and one
@@ -399,7 +423,7 @@ new cooking recipe. It needs nothing from the concurrent branches.
 - **Giver:** Nim (34,62).
 - **Prereqs:** `supper` done, `millrace` done, Fishing 15.
 - **Steps:**
-  1. Catch 4 `Eel` at two new fishing nodes in the unused east pond: (66,31) and (65,32).
+  1. Catch 4 `Eel` at two new fishing nodes in the unused east pond: (66,30) and (65,32).
      **[new system: new `ItemKind` plus a level-gated node.]** Today's nodes have no
      level gate.
   2. Bring them to Nim. Uses `lend` for the rod. **[works today]**
@@ -511,11 +535,11 @@ givers and the client quest marks.
 | F4 | **Done (Arc B): `VISITS` in `quests/mod.rs`.** **Visit-tile objective.** Generalize `note_waystones` into a table of (quest, tile, optional item consumed). | one hardcoded `WAYSTONE` | B3, C4, D1 |
 | F5 | **Multi-NPC talk steps.** One flag bit per NPC spoken to, checked by the giver. | none | C1, C3, `letter` |
 | F6 | **Visibility done (Arc B): `shown_to` in `npcs.rs`. Triggered spawns are not.** **Per-player spawns and visibility.** Generalize `captain_shown` into a per-NPC predicate on quest state. Add a triggered spawn that despawns when the player leaves. | `captain_shown` only | B4, C4, C5 |
-| F7 | **Unlock flags.** Persistent per-player bits that gate recipes, stations, teleports, and dialogue. They could live in F2's `flags` or in a separate `unlocks: u64`. | none | A1, A4, B4, C5, D3 |
+| F7 | **D3 needed none: a finished quest is the gate.** **Unlock flags.** Persistent per-player bits that gate recipes, stations, teleports, and dialogue. They could live in F2's `flags` or in a separate `unlocks: u64`. | none | A1, A4, B4, C5, D3 |
 | F8 | **Per-player ground item** that stays until taken (a quest item spawned on a tile). | loot ownership expires | C2 |
 | F9 | **Done (Arc A): `reward_xp`, granted by `complete_quest`.** **Quest xp rewards.** Call `grant_xp` inside `finish_side`/`finish_piece`. | coins only | every arc |
 | F10 | New `ItemKind`s: `WardPaste`, `ThaneRing`, `Rubbing`, `Ledger`, `Orders`, `Eel`, `SmokedEel`, `Bread`, `Letter`. Each needs `item_name`, `stack_limit`, a client icon, and Ned's refusal list when it is a quest item. | — | B2, B4, C1, C2, C4, D2–D4, `letter` |
-| F11 | **Level-gated resource nodes.** | no gate | D2, A2 (the furnace branch may already add this for ores) |
+| F11 | **Done for eels (Arc D): a tier 1 fishing node.** **Level-gated resource nodes.** | no gate | D2, A2 (the furnace branch may already add this for ores) |
 | F12 | **Done for A4 (`warden_steel` in `forge.rs`).** **Grade-gated delivery.** Add a `min_grade` to `best_gear`. | tier only | A4 |
 
 Doing F1, F2, F9 and a small F7 first unblocks most of the plan. F3 to F5 are each about
@@ -583,8 +607,8 @@ Paths are in the Cargo workspace: the server is `crates/server`, the client is
       option of the same NPC, or guard the arm with a stage check.
 - [ ] Add quest-gated drops in `on_kill`, with an `owns_on_ground`/`locket_out`-style
       guard so a second kill does not drop a duplicate.
-- [ ] Add new `ItemKind`s to `item_name`, `stack_limit`, `use_slot`, and Ned's
-      `ned_buys`/refusal rules. Foods also need `meal_of`, `food_name`, `food_slot`, and
+- [ ] Add new `ItemKind`s to `item_name`, `stack_limit`, `use_slot`, and, if
+      someone should buy it, that keeper's `buys` list in `SHOPKEEPERS` (`world/shop.rs`). Foods also need `meal_of`, `food_name`, `food_slot`, and
       the eat arm in `use_slot`. A new `Recipe` needs an arm in `World::make` and a client
       menu entry.
 - [ ] Add tests in `tests/` (see `tests/forge.rs`: a playthrough, prerequisite gating, a

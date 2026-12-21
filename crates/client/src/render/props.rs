@@ -1,18 +1,24 @@
 use barrow_proto::proto::{QuestId, QuestStage, SelfView, SideStage};
+use barrow_proto::quests::{progress_in, WOKEN};
 
 use crate::hud::tracker::side_stage;
 use crate::math::{round, P3};
 use crate::render::painter::{draw_box, draw_prism, Painter};
 use crate::render::raster::{Material, Paint, UP};
-use crate::render::terrain::surface_at;
-use crate::view::chebyshev;
+use crate::render::scenery::light_windows;
+use crate::render::terrain::{corner_z, surface_at};
+use crate::view::{chebyshev, View};
 
 pub(crate) const LAMP_AT: (f32, f32) = (30.86, 6.82);
 pub(crate) const MILL_WHEEL_AT: (f32, f32) = (13.76, 42.55);
 pub(crate) const DRAUGHT_AT: (f32, f32) = (5.74, 9.72);
 pub(crate) const LOCKET_AT: (f32, f32) = (59.4, 22.62);
 pub(crate) const WAYSTONE_AT: (f32, f32) = (58.5, 24.22);
+pub(crate) const SLUICE_AT: (f32, f32) = (17.5, 33.9);
 const BANNER_AT: (f32, f32) = (5.62, 4.32);
+/// The mill hall's step, under the lanterns, and the tiles the hall stands on.
+pub(crate) const HARVEST_AT: (f32, f32) = (14.5, 44.2);
+pub(crate) const MILL_HALL: ((i32, i32), (i32, i32)) = ((14, 42), (15, 43));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorldChange {
@@ -22,6 +28,8 @@ pub(crate) enum WorldChange {
     Locket,
     Waymark,
     Ward,
+    Sluice,
+    Harvest,
     Banner,
 }
 
@@ -46,6 +54,14 @@ pub(crate) fn world_changes(you: &SelfView) -> Vec<WorldChange> {
     if done(QuestId::Wake) {
         changes.push(WorldChange::Ward);
     }
+    if done(QuestId::Millrace)
+        || progress_in(&you.journal, QuestId::Millrace).is_some_and(|race| race.step >= WOKEN)
+    {
+        changes.push(WorldChange::Sluice);
+    }
+    if done(QuestId::Harvest) {
+        changes.push(WorldChange::Harvest);
+    }
     if you.quest == QuestStage::Done {
         changes.push(WorldChange::Banner);
     }
@@ -56,7 +72,10 @@ pub(crate) fn within_reach(px: i32, py: i32, at: (f32, f32), reach: i32) -> bool
     chebyshev(px, py, at.0.floor() as i32, at.1.floor() as i32) <= reach
 }
 
-pub(crate) fn draw_quest_changes(p: &mut Painter, you: &SelfView, player: (i32, i32), reach: i32) {
+pub(crate) fn draw_quest_changes(p: &mut Painter, view: &View, player: (i32, i32), reach: i32) {
+    let Some(you) = view.you.as_ref() else {
+        return;
+    };
     for change in world_changes(you) {
         let at = change_tile_f(change);
         if !within_reach(player.0, player.1, at, reach) {
@@ -69,6 +88,8 @@ pub(crate) fn draw_quest_changes(p: &mut Painter, you: &SelfView, player: (i32, 
             WorldChange::Locket => draw_locket_home(p, at.0, at.1),
             WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
             WorldChange::Ward => draw_waking_stone(p, at.0, at.1),
+            WorldChange::Sluice => draw_sluice_braces(p, at.0, at.1),
+            WorldChange::Harvest => draw_harvest_hall(p, view),
             WorldChange::Banner => draw_town_banner(p, at.0, at.1),
         }
     }
@@ -81,6 +102,8 @@ pub(crate) fn change_tile_f(change: WorldChange) -> (f32, f32) {
         WorldChange::Draught => DRAUGHT_AT,
         WorldChange::Locket => LOCKET_AT,
         WorldChange::Waymark | WorldChange::Ward => WAYSTONE_AT,
+        WorldChange::Sluice => SLUICE_AT,
+        WorldChange::Harvest => HARVEST_AT,
         WorldChange::Banner => BANNER_AT,
     }
 }
@@ -353,6 +376,132 @@ fn draw_waking_stone(p: &mut Painter, x: f32, y: f32) {
             (px - 0.035, py - 0.035, z),
             (px + 0.035, py + 0.035, z + 0.02),
             glow,
+        );
+    }
+}
+
+/// The gate that lets the mill pond into the race, on its south bank.
+pub(crate) fn draw_sluice(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y + 0.6);
+    let wood = Paint::of(Material::Timber);
+    let iron = Paint::of(Material::Flat(0x3a342c));
+    for side in [-0.46_f32, 0.46] {
+        draw_span(
+            p,
+            (x + side - 0.055, y - 0.055, z - 0.4),
+            (x + side + 0.055, y + 0.055, z + 0.78),
+            wood,
+        );
+    }
+    draw_span(
+        p,
+        (x - 0.52, y - 0.045, z + 0.68),
+        (x + 0.52, y + 0.045, z + 0.76),
+        wood,
+    );
+    for step in 0..3 {
+        let low = z - 0.3 + step as f32 * 0.22;
+        draw_span(
+            p,
+            (x - 0.41, y - 0.025, low),
+            (x + 0.41, y + 0.025, low + 0.2),
+            wood,
+        );
+    }
+    draw_span(
+        p,
+        (x - 0.025, y - 0.04, z + 0.3),
+        (x + 0.025, y + 0.04, z + 0.92),
+        iron,
+    );
+}
+
+/// Hob's four logs: two laid across the gate, two propping it from the bank.
+fn draw_sluice_braces(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y + 0.6);
+    let bark = Paint::of(Material::Timber);
+    for low in [0.08, 0.26] {
+        draw_prism(
+            p,
+            ((x - 0.56, y + 0.1, z + low), (x + 0.56, y + 0.1, z + low)),
+            (round(0.07), round(0.07)),
+            UP,
+            7,
+            bark,
+            true,
+        );
+    }
+    for side in [-0.34_f32, 0.34] {
+        draw_prism(
+            p,
+            (
+                (x + side, y + 0.62, z + 0.02),
+                (x + side, y + 0.14, z + 0.44),
+            ),
+            (round(0.06), round(0.06)),
+            (1.0, 0.0, 0.0),
+            7,
+            bark,
+            true,
+        );
+    }
+}
+
+/// The mill hall on a harvest night: lamplight in every window, lanterns by
+/// the door and sheaves against the wall.
+fn draw_harvest_hall(p: &mut Painter, view: &View) {
+    let ((x0, y0), (x1, y1)) = MILL_HALL;
+    let mut z = f32::MIN;
+    for x in x0..=x1 + 1 {
+        for y in y0..=y1 + 1 {
+            z = z.max(corner_z(x, y));
+        }
+    }
+    light_windows(p, view, (x0, y0));
+    let wall = y1 as f32 + 1.0;
+    let wood = Paint::of(Material::Timber);
+    for x in [x0 as f32 + 0.14, x0 as f32 + 0.86] {
+        draw_span(
+            p,
+            (x - 0.02, wall, z + 1.03),
+            (x + 0.02, wall + 0.22, z + 1.07),
+            wood,
+        );
+        draw_hanging_lantern(p, (x, wall + 0.17, z + 0.82));
+    }
+    let straw = Paint::of(Material::Cloth(0xd9b04c));
+    let band = Paint::of(Material::Cloth(0x8a5a32));
+    for (x, lean) in [(15.2, -0.05), (15.5, 0.02), (15.8, 0.07)] {
+        let y = wall + 0.2;
+        let foot = surface_at(x, y);
+        let along = (1.0, 0.0, 0.0);
+        let at = |h: f32| (x + lean * h, y - 0.12 * h, foot + h);
+        draw_prism(
+            p,
+            (at(0.0), at(0.3)),
+            (round(0.1), round(0.045)),
+            along,
+            8,
+            straw,
+            true,
+        );
+        draw_prism(
+            p,
+            (at(0.27), at(0.33)),
+            (round(0.055), round(0.055)),
+            along,
+            8,
+            band,
+            true,
+        );
+        draw_prism(
+            p,
+            (at(0.32), at(0.56)),
+            (round(0.045), round(0.12)),
+            along,
+            8,
+            straw,
+            true,
         );
     }
 }

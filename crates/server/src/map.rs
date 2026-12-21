@@ -1193,7 +1193,7 @@ mod tests {
             assert!(seen[cell(x, y).unwrap()], "{x},{y}");
         }
         assert_eq!(tile_at(32, 22), 'c');
-        for (x, y) in [(66, 31), (65, 32)] {
+        for (x, y) in [(66, 30), (65, 32)] {
             assert_eq!(tile_at(x, y), '~', "{x},{y}");
         }
         let mut open = 0;

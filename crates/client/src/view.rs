@@ -142,6 +142,8 @@ pub(crate) struct View {
     pub(crate) doors: Vec<DoorView>,
     pub(crate) folk: Vec<Whereabouts>,
     pub(crate) bank_desk: BankDesk,
+    /// How far down the quest list is scrolled, in rows.
+    pub(crate) journal_scroll: f32,
     pub(crate) chat: ChatDesk,
 }
 
@@ -187,6 +189,7 @@ impl View {
             doors: Vec::new(),
             folk: Vec::new(),
             bank_desk: BankDesk::default(),
+            journal_scroll: 0.0,
             chat: ChatDesk::default(),
         }
     }
