@@ -9,7 +9,7 @@ use crate::math::{add, scale, P3};
 use crate::render::composite::{blit_scene, composite, upscale};
 use crate::render::horizon::Backdrop;
 use crate::render::materials::{sample, tile_of, GroundCache, GROUND_TEXELS};
-use crate::render::painter::Painter;
+use crate::render::painter::{Facet, Painter};
 use crate::render::props::{
     draw_lamp_post, within_reach, world_changes, WorldChange, DRAUGHT_AT, LAMP_AT, LOCKET_AT,
     MILL_WHEEL_AT, WAYSTONE_AT,
@@ -19,7 +19,8 @@ use crate::render::raster::{
     Sky,
 };
 use crate::render::render_world;
-use crate::render::terrain::surface_at;
+use crate::render::scenery::house_tones;
+use crate::render::terrain::{draw_tile, surface_at};
 use crate::tests::{field_with_a_wall, render_tiny, shopper, side, tiny_world};
 use crate::theme::BG;
 use crate::view::View;
@@ -189,15 +190,16 @@ fn a_still_frame_restores_strips_a_marker_has_left() {
 
 #[test]
 fn a_baked_ground_tile_matches_the_procedural_texture_at_texel_centers() {
-    let view = tiny_world();
     let mut ground = GroundCache::default();
-    ground.prepare(&view, (6, 3), 6);
-    for (material, (x, y)) in [
-        (Material::Meadow, (1, 1)),
-        (Material::Path, (8, 1)),
-        (Material::Cobble, (8, 2)),
-        (Material::Crypt, (9, 5)),
+    for (ch, material) in [
+        ('g', Material::Meadow),
+        ('=', Material::Path),
+        ('+', Material::Cobble),
+        ('c', Material::Crypt),
     ] {
+        let view = open_ground(|_, _| ch);
+        ground.prepare(&view, (4, 4), 6);
+        let (x, y) = (4, 4);
         for (u, v) in [(0, 0), (17, 40), (63, 63)] {
             let wx = x as f32 + (u as f32 + 0.5) / GROUND_TEXELS as f32;
             let wy = y as f32 + (v as f32 + 0.5) / GROUND_TEXELS as f32;
@@ -207,8 +209,71 @@ fn a_baked_ground_tile_matches_the_procedural_texture_at_texel_centers() {
             );
         }
     }
-    assert_eq!(ground.lookup(Material::Grass, 8.5, 1.5), None);
-    assert_eq!(ground.lookup(Material::Path, 3.5, 3.5), None);
+    assert_eq!(ground.lookup(Material::Grass, 4.5, 4.5), None);
+}
+
+fn open_ground(tile: impl Fn(i32, i32) -> char) -> View {
+    let mut view = View::new("Ada", "test");
+    view.width = 9;
+    view.height = 9;
+    view.tiles = (0..81).map(|i| tile(i % 9, i / 9)).collect();
+    view
+}
+
+/// The tiles beside x = 4, counting the texels along a row that show path.
+fn path_reach(ground: &GroundCache, row: i32) -> (usize, Vec<bool>) {
+    let wy = (row as f32 + 0.5) / GROUND_TEXELS as f32;
+    let shows: Vec<bool> = (0..2 * GROUND_TEXELS)
+        .map(|k| {
+            let wx = 3.0 + (k as f32 + 0.5) / GROUND_TEXELS as f32;
+            let kind = if wx < 4.0 {
+                Material::Path
+            } else {
+                Material::Grass
+            };
+            let held = ground.lookup(kind, wx, wy).expect("baked");
+            held == sample(Material::Path, wx, wy, 0.0)
+        })
+        .collect();
+    (shows.iter().filter(|&&path| path).count(), shows)
+}
+
+#[test]
+fn a_path_wanders_over_the_tile_line_without_a_break() {
+    let view = open_ground(|x, _| if x < 4 { '=' } else { '.' });
+    let mut ground = GroundCache::default();
+    ground.prepare(&view, (4, 4), 6);
+    let mut reaches = Vec::new();
+    for texel in 0..3 * GROUND_TEXELS as i32 {
+        let row = 3 * GROUND_TEXELS as i32 + texel;
+        let wy = (row as f32 + 0.5) / GROUND_TEXELS as f32;
+        let (reach, shows) = path_reach(&ground, row);
+        let last = shows.iter().rposition(|&path| path).unwrap_or(0);
+        assert!(shows[..reach].iter().all(|&path| path), "holed at {wy}");
+        assert_eq!(last + 1, reach, "scattered at {wy}");
+        reaches.push(reach);
+    }
+    let (low, high) = (reaches.iter().min(), reaches.iter().max());
+    assert!(low < Some(&(GROUND_TEXELS - 6)) || high > Some(&(GROUND_TEXELS + 6)));
+    assert!(low > Some(&(GROUND_TEXELS / 2)) && high < Some(&(GROUND_TEXELS * 3 / 2)));
+    for pair in reaches.windows(2) {
+        assert!(pair[0].abs_diff(pair[1]) < 8, "the edge jumps: {pair:?}");
+    }
+}
+
+#[test]
+fn a_wall_shades_the_ground_away_from_the_sun() {
+    let view = open_ground(|x, _| if x == 5 { 'K' } else { '.' });
+    let mut ground = GroundCache::default();
+    ground.prepare(&view, (4, 4), 6);
+    let bright = |x: f32| {
+        let texel = ground.lookup(Material::Grass, x, 4.5).expect("baked");
+        let open = sample(Material::Grass, x, 4.5, 0.0);
+        ((texel >> 8) & 0xff) as f32 / ((open >> 8) & 0xff) as f32
+    };
+    assert!(bright(4.51) < 0.75);
+    assert!(bright(6.9) > 0.95);
+    assert!(bright(2.01) > 0.95);
 }
 
 #[test]
@@ -495,4 +560,109 @@ fn a_finished_quest_relic_can_be_examined_on_its_tile() {
     let banner = tile_menu(&view, 5, 4, now);
     assert_eq!(banner[0].parts[1].0, "Banner");
     assert!(tile_menu(&view, 58, 24, now).is_empty());
+}
+
+/// The static triangles a tile draws, as they are kept in the mesh.
+fn tile_facets(view: &View, x: i32, y: i32) -> Vec<Facet> {
+    let viewport = Viewport {
+        x: 0.0,
+        y: 0.0,
+        w: 200.0,
+        h: 150.0,
+    };
+    let mut p = Painter {
+        lens: Camera::new().lens((x as f32, y as f32, 0.0), viewport),
+        width: 200,
+        height: 150,
+        tris: Vec::new(),
+        dynamic: Vec::new(),
+        live: false,
+        record: Some(Vec::new()),
+    };
+    draw_tile(&mut p, view, x, y, false);
+    p.record.take().unwrap_or_default()
+}
+
+fn covers(facet: &Facet, x: f32, y: f32) -> bool {
+    let [a, b, c] = facet.points;
+    let side = |p: P3, q: P3| (q.0 - p.0) * (y - p.1) - (q.1 - p.1) * (x - p.0);
+    let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+    area > 1e-6 && side(a, b) >= 0.0 && side(b, c) >= 0.0 && side(c, a) >= 0.0
+}
+
+#[test]
+fn no_solid_tile_leaves_a_hole_in_the_ground() {
+    let rows = [
+        "############",
+        "#....KKKK..#",
+        "#.RR.K..K..#",
+        "#.RR.....W.#",
+        "#....R...W.#",
+        "#.f..R.Q...#",
+        "#.S..RRQQ..#",
+        "#.##.HH.#..#",
+        "#....HH....#",
+        "#.#........#",
+        "#.BBBBBBB..#",
+        "#.BcccccB..#",
+        "#.BccBccB..#",
+        "#.BcccccB..#",
+        "#.BBBBBBB..#",
+        "############",
+    ];
+    let mut view = View::new("Ada", "test");
+    view.width = 12;
+    view.height = rows.len() as i32;
+    view.tiles = rows.concat().chars().collect();
+    let facets: Vec<Facet> = (1..view.height - 1)
+        .flat_map(|y| (1..view.width - 1).map(move |x| (x, y)))
+        .flat_map(|(x, y)| tile_facets(&view, x, y))
+        .collect();
+    for y in 1..view.height - 1 {
+        for x in 1..view.width - 1 {
+            for (u, v) in [
+                (0.03, 0.04),
+                (0.96, 0.05),
+                (0.51, 0.53),
+                (0.04, 0.97),
+                (0.95, 0.96),
+            ] {
+                let (px, py) = (x as f32 + u, y as f32 + v);
+                assert!(
+                    facets.iter().any(|facet| covers(facet, px, py)),
+                    "{} at {x},{y} is open at {u},{v}",
+                    view.tile_at(x, y)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_house_is_drawn_once_from_its_first_tile() {
+    let view = open_ground(|x, y| match (x, y) {
+        (3..=4, 3..=4) => 'H',
+        (6, 3..=4) => '~',
+        _ => '.',
+    });
+    assert!(tile_facets(&view, 3, 3).len() > 100);
+    for (x, y) in [(4, 3), (3, 4), (4, 4)] {
+        assert!(tile_facets(&view, x, y).is_empty(), "{x},{y}");
+    }
+}
+
+#[test]
+fn a_far_house_wears_the_roof_of_its_near_model() {
+    let beside = |other: char| {
+        open_ground(move |x, y| match (x, y) {
+            (3..=4, 3..=4) => 'H',
+            (5, 3..=4) => other,
+            _ => '.',
+        })
+    };
+    let roof = |other: char| house_tones(&beside(other), 4, 4).1;
+    let looks = [roof('.'), roof('W'), roof('K')];
+    assert_ne!(looks[0], looks[1]);
+    assert_ne!(looks[1], looks[2]);
+    assert_ne!(looks[0], looks[2]);
 }

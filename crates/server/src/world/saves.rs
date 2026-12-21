@@ -1,13 +1,14 @@
-use std::fs;
-use std::io;
-use std::path::Path;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::Arc;
 
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 
 use crate::casting::Element;
+use crate::command::Session;
 use crate::gear::Worn;
 use barrow_proto::look::already_shaped;
 
@@ -16,7 +17,10 @@ use crate::settings::Settings;
 
 use crate::world::items::{add_stack, empty_slots, Stack, SLOTS};
 use crate::world::skills::starting_xp;
-use crate::world::World;
+#[cfg(test)]
+use crate::world::store::Note;
+use crate::world::store::{total_xp, unanswered, Found, Job, Row};
+use crate::world::{World, MAX_PLAYERS};
 
 const AUTOSAVE_TICKS: u64 = 100;
 const RESERVED_NAMES: &[&str] = &[
@@ -96,9 +100,21 @@ impl World {
     }
 
     pub(crate) fn save_player(&mut self, id: u64) {
-        let Some(player) = self.players.get(&id) else {
+        let Some(row) = self.row_of(id) else {
             return;
         };
+        if self.saved.get(&id) == Some(&row) {
+            return;
+        }
+        self.saved.insert(id, Arc::clone(&row));
+        self.store.write(Job {
+            rows: vec![row],
+            note: None,
+        });
+    }
+
+    fn row_of(&self, id: u64) -> Option<Arc<Row>> {
+        let player = self.players.get(&id)?;
         let save = SaveFile {
             v: 2,
             x: player.x,
@@ -118,29 +134,133 @@ impl World {
             armor: player.armor,
             settings: player.settings,
             worn: player.worn,
-            password_hash: player.password_hash.clone(),
+            password_hash: String::new(),
             appearance: player.appearance,
             shaped: player.shaped,
             mixes: player.mixes.clone(),
             bank: player.bank.iter().map(slot_save).collect(),
         };
-        let body = match serde_json::to_string_pretty(&save) {
-            Ok(body) => body,
+        match serde_json::to_string(&save) {
+            Ok(body) => Some(Arc::new(Row {
+                name: player.name.clone(),
+                hash: player.password_hash.clone(),
+                body,
+                total_xp: total_xp(&player.xp),
+            })),
             Err(err) => {
                 eprintln!("save {} failed: {err}", player.name);
-                return;
+                None
             }
-        };
-        if self.saved.get(&id) == Some(&body) {
-            return;
-        }
-        match write_save(&self.saves_dir, &player.name, &body) {
-            Ok(()) => {
-                self.saved.insert(id, body);
-            }
-            Err(err) => eprintln!("save {} failed: {err}", player.name),
         }
     }
+
+    /// Writes two players in one transaction, with an audit line that says
+    /// what moved. After a crash both have the trade or neither does. False,
+    /// and nothing is written, unless both are here. Trading is the first
+    /// caller outside the tests.
+    #[cfg(test)]
+    pub(crate) fn save_together(&mut self, pair: (u64, u64), moved: &[Moved]) -> bool {
+        let (Some(one), Some(other)) = (self.row_of(pair.0), self.row_of(pair.1)) else {
+            return false;
+        };
+        let Ok(detail) = serde_json::to_string(moved) else {
+            return false;
+        };
+        if one.name == other.name {
+            return false;
+        }
+        self.saved.insert(pair.0, Arc::clone(&one));
+        self.saved.insert(pair.1, Arc::clone(&other));
+        let note = Note {
+            kind: "trade",
+            who: one.name.clone(),
+            other: Some(other.name.clone()),
+            detail,
+        };
+        self.store.write(Job {
+            rows: vec![one, other],
+            note: Some(note),
+        });
+        true
+    }
+
+    /// Starts a join. The save is read off this thread, and `settle_joins`
+    /// lets the player in once it has come back.
+    pub(crate) fn begin_join(&mut self, name: &str, password: String, reply: Reply) {
+        match self.may_join(name, &password) {
+            Ok(name) => self.joins.push(Joining {
+                found: self.store.load(&name),
+                name,
+                password,
+                reply,
+            }),
+            Err(text) => {
+                let _ = reply.send(Err(text));
+            }
+        }
+    }
+
+    pub fn settle_joins(&mut self) {
+        for join in std::mem::take(&mut self.joins) {
+            let found = match join.found.try_recv() {
+                Ok(found) => found,
+                Err(TryRecvError::Disconnected) => unanswered(),
+                Err(TryRecvError::Empty) => {
+                    self.joins.push(join);
+                    continue;
+                }
+            };
+            let answer = self.admit(&join.name, &join.password, found);
+            if let Err(Ok(session)) = join.reply.send(answer) {
+                self.disconnect(session.id);
+            }
+        }
+    }
+
+    pub(crate) fn may_join(&self, name: &str, password: &str) -> Result<String, String> {
+        let name = name.trim();
+        if !valid_name(name) {
+            return Err(
+                "Name must be 1-12 letters, digits, or underscores, and start with a letter."
+                    .into(),
+            );
+        }
+        if !password_allowed(password) {
+            return Err("Password must be 4-64 characters.".into());
+        }
+        let joining = self.joins.iter().map(|join| &join.name);
+        if joining
+            .chain(self.players.values().map(|player| &player.name))
+            .any(|taken| taken.eq_ignore_ascii_case(name))
+        {
+            return Err("That name is already in this world.".into());
+        }
+        if self.players.len() >= MAX_PLAYERS {
+            return Err("This world is full.".into());
+        }
+        Ok(name.to_string())
+    }
+}
+
+pub(crate) type Reply = oneshot::Sender<Result<Session, String>>;
+
+/// A join that waits for its save. The name counts as taken until then: a
+/// second load could otherwise come back older than what the first one plays.
+pub(crate) struct Joining {
+    name: String,
+    password: String,
+    reply: Reply,
+    found: Receiver<Found>,
+}
+
+#[cfg(test)]
+#[derive(Serialize)]
+pub(crate) struct Moved {
+    pub(crate) from: String,
+    pub(crate) to: String,
+    #[serde(flatten)]
+    pub(crate) item: Gear,
+    pub(crate) count: u32,
 }
 
 fn slot_save(stack: &Stack) -> SlotSave {
@@ -196,7 +316,7 @@ pub(crate) fn skills_from_save(save: &SaveFile) -> [u32; SKILL_COUNT] {
     xp
 }
 
-pub(crate) fn valid_name(name: &str) -> bool {
+fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -213,7 +333,7 @@ pub(crate) fn valid_name(name: &str) -> bool {
     !RESERVED_NAMES.contains(&name.to_ascii_uppercase().as_str())
 }
 
-pub(crate) fn password_allowed(password: &str) -> bool {
+fn password_allowed(password: &str) -> bool {
     password.is_empty()
         || ((4..=64).contains(&password.len()) && password.chars().all(|ch| !ch.is_control()))
 }
@@ -233,28 +353,4 @@ pub(crate) fn password_matches(password: &str, phc: &str) -> bool {
     Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
         .is_ok()
-}
-
-pub(crate) fn read_save(dir: &Path, name: &str) -> Option<SaveFile> {
-    let path = dir.join(format!("{name}.json"));
-    let text = fs::read_to_string(path).ok()?;
-    match serde_json::from_str::<SaveFile>(&text) {
-        Ok(save) if save.v == 1 || save.v == 2 => Some(save),
-        Ok(_) => {
-            eprintln!("save for {name} is a different version; starting fresh");
-            None
-        }
-        Err(err) => {
-            eprintln!("could not read save for {name}: {err}");
-            None
-        }
-    }
-}
-
-fn write_save(dir: &Path, name: &str, body: &str) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    let path = dir.join(format!("{name}.json"));
-    let tmp = dir.join(format!("{name}.json.tmp"));
-    fs::write(&tmp, body)?;
-    fs::rename(&tmp, &path)
 }

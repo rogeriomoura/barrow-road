@@ -73,6 +73,7 @@ fn world_loop(rx: Receiver<Command>, saves: PathBuf, running: Arc<AtomicBool>) {
                     return;
                 }
             }
+            world.settle_joins();
         }
         if !running.load(Ordering::SeqCst) {
             break;

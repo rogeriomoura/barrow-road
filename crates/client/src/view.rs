@@ -192,9 +192,16 @@ impl View {
         }
     }
 
+    /// The server hangs up on a join it refuses, so its reason stays on
+    /// screen in place of the news that the connection closed.
+    pub(crate) fn lose(&mut self, text: String) {
+        let refusal = self.log.last().filter(|_| self.width == 0);
+        self.status = refusal.map_or(text, |line| line.text.clone());
+    }
+
     pub(crate) fn apply(&mut self, incoming: Incoming, now: Instant) {
         match incoming {
-            Incoming::Lost(text) => self.status = text,
+            Incoming::Lost(text) => self.lose(text),
             Incoming::Packet(ServerMsg::Error { text }) => self.push_log(Message {
                 channel: Channel::System,
                 text,
