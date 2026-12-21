@@ -267,6 +267,13 @@ Shapes lock in their stones when clicked and go off on the next tick the hands a
 free. **Friendly fire is out:** there is no player-versus-player anywhere, so a
 spray never harms players; only its puddles touch them.
 
+**Done (remembered mixes, step 4):** every mix a player looses (any shape) is
+written, order-free, into a mix book saved with the player (`mixes` on the save,
+serde default). The stone bar's book button opens it as a sheet (`hud/mixbook.rs`)
+showing how many of the 21 mixes are found; clicking a row sends `recall`, which
+loads that mix into the queue if it was cast before. Mixes not yet found still work
+when queued by hand.
+
 **Decided:** friendly fire stays out (see shapes, below).
 
 ### 10. Crafting, and the Firemaking question

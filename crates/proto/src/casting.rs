@@ -152,6 +152,28 @@ pub fn queue_stone(queue: &mut Vec<Element>, stone: Element) -> Queued {
     Queued::Added
 }
 
+/// A mix as it is remembered: the same stones in a fixed order, so two
+/// queues that differ only in order are one mix.
+pub fn canonical(queue: &[Element]) -> Vec<Element> {
+    let mut mix = queue.to_vec();
+    mix.sort_by_key(|element| Element::ALL.iter().position(|each| each == element));
+    mix
+}
+
+/// Builds a queue from a remembered mix by the usual rules; `None` if the
+/// stones would not sit together.
+pub fn requeue(mix: &[Element]) -> Option<Vec<Element>> {
+    let mut queue = Vec::new();
+    for stone in mix {
+        if queue_stone(&mut queue, *stone) != Queued::Added {
+            return None;
+        }
+    }
+    Some(queue)
+}
+
+pub const MIX_COUNT: usize = 21;
+
 pub fn count(queue: &[Element], element: Element) -> u32 {
     queue.iter().filter(|queued| **queued == element).count() as u32
 }
@@ -298,7 +320,7 @@ mod tests {
             }
         }
         assert!(seen > 0);
-        assert_eq!(names.len(), 21);
+        assert_eq!(names.len(), MIX_COUNT);
     }
 
     #[test]
@@ -316,6 +338,16 @@ mod tests {
         assert_eq!(mix_name(&queue), "Glint");
         assert_eq!(queue_stone(&mut queue, Element::Frost), Queued::Added);
         assert_eq!(mix_name(&queue), "Icefork");
+    }
+
+    #[test]
+    fn a_mix_is_its_stones_in_any_order() {
+        let a = canonical(&[Element::Frost, Element::Spark, Element::Spark]);
+        let b = canonical(&[Element::Spark, Element::Frost, Element::Spark]);
+        assert_eq!(a, b);
+        assert_eq!(requeue(&a).as_deref(), Some(a.as_slice()));
+        assert_eq!(requeue(&[Element::Tide, Element::Spark]), None);
+        assert_eq!(requeue(&[Element::Flame; 4]), None);
     }
 
     #[test]

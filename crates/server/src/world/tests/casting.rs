@@ -700,6 +700,9 @@ fn a_shape_waits_for_the_hands_to_be_free() {
     world.step();
     assert!(world.players[&id].ward.is_none());
     world.step();
+    world.loose(id, Shape::Spray);
+    assert!(heard(&world, id, "ward has not gone off"));
+    assert_eq!(world.players[&id].stones, vec![Element::Flame]);
     world.step();
     let ward = world.players[&id].ward.clone().expect("warded");
     assert_eq!(
@@ -708,4 +711,51 @@ fn a_shape_waits_for_the_hands_to_be_free() {
         "the flame queued after did not touch it"
     );
     assert_eq!(world.players[&id].stones, vec![Element::Flame]);
+}
+
+#[test]
+fn a_loosed_mix_is_remembered_once_and_recalled_in_one_go() {
+    let mut world = world("mix-book");
+    let id = caster(&mut world, "Ada", 40);
+    rat_on_dry_ground(&mut world, id);
+    sturdy_rat(&mut world);
+    world.recall(id, vec![Element::Spark, Element::Frost]);
+    assert!(world.players[&id].stones.is_empty());
+    assert!(heard(&world, id, "not cast that mix"));
+
+    loose(&mut world, id, &[Element::Frost, Element::Spark], ID_RAT);
+    loose(&mut world, id, &[Element::Spark, Element::Frost], ID_RAT);
+    assert_eq!(
+        world.players[&id].mixes,
+        vec![vec![Element::Spark, Element::Frost]]
+    );
+    assert!(heard(&world, id, "New mix: Glint"));
+    assert_eq!(
+        world.snapshot_for(id).unwrap().you.mixes,
+        vec![vec![Element::Spark, Element::Frost]]
+    );
+
+    world.queue(id, Element::Flame);
+    world.recall(id, vec![Element::Frost, Element::Spark]);
+    assert_eq!(
+        world.players[&id].stones,
+        vec![Element::Spark, Element::Frost]
+    );
+
+    world.unqueue(id);
+    shape(&mut world, id, &[Element::Tide], Shape::Ward);
+    assert_eq!(world.players[&id].mixes.len(), 2);
+}
+
+#[test]
+fn the_mix_book_survives_a_save() {
+    let mut world = world("mix-save");
+    let id = caster(&mut world, "Ada", 40);
+    world.players.get_mut(&id).unwrap().mixes = vec![vec![Element::Flame, Element::Spark]];
+    world.disconnect(id);
+    let id = world.connect("Ada", "").unwrap().id;
+    assert_eq!(
+        world.players[&id].mixes,
+        vec![vec![Element::Flame, Element::Spark]]
+    );
 }

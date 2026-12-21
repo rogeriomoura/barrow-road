@@ -175,6 +175,16 @@ impl App {
             UiAction::Drop(slot) => self.send(Cmd::Drop { slot }),
             UiAction::Setting(key, on) => self.send(Cmd::Setting { key, on }),
             UiAction::Close => self.send(Cmd::Close),
+            UiAction::Recall(index) => {
+                let mix = self
+                    .view
+                    .you
+                    .as_ref()
+                    .and_then(|you| you.mixes.get(index as usize).cloned());
+                if let Some(mix) = mix {
+                    self.send(Cmd::Recall { mix });
+                }
+            }
             UiAction::Unequip(slot) => self.send(Cmd::Unequip { slot }),
             UiAction::Refuse(kind) => {
                 let shopkeeper = self
@@ -268,6 +278,10 @@ impl App {
             }
             Some(StoneHit::Shape(shape)) => {
                 self.send(Cmd::Loose { shape });
+                return;
+            }
+            Some(StoneHit::Book) => {
+                self.sheet = toggle_sheet(self.sheet, Sheet::Mixes);
                 return;
             }
             Some(StoneHit::Clear) => {

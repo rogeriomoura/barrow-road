@@ -116,6 +116,7 @@ pub(crate) struct Player {
     pub(crate) ward: Option<Charm>,
     pub(crate) imbue: Option<Charm>,
     pub(crate) pending: Option<(Shape, Vec<Element>)>,
+    pub(crate) mixes: Vec<Vec<Element>>,
     pub(crate) inbox: Vec<Message>,
     pub(crate) held_messages: Vec<Message>,
     pub(crate) outbound: mpsc::Sender<Snapshot>,
@@ -240,6 +241,7 @@ impl World {
             Command::Unqueue { player } => self.unqueue(player),
             Command::Cast { player, npc } => self.cast(player, npc),
             Command::Loose { player, shape } => self.loose(player, shape),
+            Command::Recall { player, mix } => self.recall(player, mix),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -280,6 +282,7 @@ impl World {
         let mut worn = Worn::default();
         let mut appearance = Appearance::default();
         let mut shaped = false;
+        let mut mixes = Vec::new();
         let mut password_hash = String::new();
         let mut loaded = false;
         let mut fresh_password = false;
@@ -310,6 +313,7 @@ impl World {
             worn = save.worn;
             appearance = save.appearance;
             shaped = save.shaped;
+            mixes = save.mixes.clone();
             let max_hp = level_for_xp(xp[3]) as i32;
             if save.hp <= 0 {
                 x = SPAWN_TILE.0;
@@ -363,6 +367,7 @@ impl World {
                 ward: None,
                 imbue: None,
                 pending: None,
+                mixes,
                 inbox: Vec::new(),
                 held_messages: Vec::new(),
                 outbound,
@@ -466,6 +471,7 @@ impl World {
                 statuses: shown(&player.statuses),
                 ward: charm_of(&player.ward),
                 imbue: charm_of(&player.imbue),
+                mixes: player.mixes.clone(),
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)

@@ -88,6 +88,7 @@ pub(crate) fn tiny_world() -> View {
         statuses: vec![],
         ward: vec![],
         imbue: vec![],
+        mixes: vec![],
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Snapshot {
@@ -213,6 +214,7 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         statuses: vec![],
         ward: vec![],
         imbue: vec![],
+        mixes: vec![],
     }
 }
 
@@ -266,6 +268,7 @@ pub(crate) fn traveler(
         statuses: vec![],
         ward: vec![],
         imbue: vec![],
+        mixes: vec![],
     }
 }
 

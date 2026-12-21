@@ -328,6 +328,8 @@ pub enum ClientMsg {
     Cast { npc: u64 },
     #[serde(rename = "loose")]
     Loose { shape: Shape },
+    #[serde(rename = "recall")]
+    Recall { mix: Vec<Element> },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -503,6 +505,9 @@ pub struct SelfView {
     pub ward: Vec<Element>,
     #[serde(default)]
     pub imbue: Vec<Element>,
+    /// Every mix this player has cast, in the order they first cast it.
+    #[serde(default)]
+    pub mixes: Vec<Vec<Element>>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -615,6 +620,7 @@ mod tests {
                 statuses: vec![],
                 ward: vec![],
                 imbue: vec![],
+                mixes: vec![],
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -831,6 +837,7 @@ mod tests {
                 statuses: vec![],
                 ward: vec![],
                 imbue: vec![],
+                mixes: vec![],
             },
             others: vec![],
             npcs: vec![],

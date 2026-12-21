@@ -7,6 +7,7 @@ use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, Salt
 use argon2::Argon2;
 use serde::{Deserialize, Serialize};
 
+use crate::casting::Element;
 use crate::gear::Worn;
 use barrow_proto::look::already_shaped;
 
@@ -64,6 +65,8 @@ pub(crate) struct SaveFile {
     pub(crate) appearance: Appearance,
     #[serde(default = "already_shaped")]
     pub(crate) shaped: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) mixes: Vec<Vec<Element>>,
 }
 
 impl World {
@@ -122,6 +125,7 @@ impl World {
             password_hash: player.password_hash.clone(),
             appearance: player.appearance,
             shaped: player.shaped,
+            mixes: player.mixes.clone(),
         };
         let body = match serde_json::to_string_pretty(&save) {
             Ok(body) => body,

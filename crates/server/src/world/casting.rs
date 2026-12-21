@@ -1,7 +1,7 @@
 use crate::casting::{
-    bolt_bonus, count, mix_name, queue_stone, Element, Queued, Shape, Status, ARC_REACH,
-    BURN_TICKS, CAST_REACH, CAST_SPEED, CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS, MELT_TICKS,
-    SOAK_TICKS,
+    bolt_bonus, canonical, count, mix_name, queue_stone, requeue, Element, Queued, Shape, Status,
+    ARC_REACH, BURN_TICKS, CAST_REACH, CAST_SPEED, CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS,
+    MELT_TICKS, MIX_COUNT, SOAK_TICKS,
 };
 use crate::map;
 use crate::proto::{CastView, Channel, Hitsplat, QuestId, SideStage};
@@ -55,6 +55,43 @@ impl World {
             ),
             Queued::Fizzled(_) => self.fizzle(id, held, element),
         }
+    }
+
+    /// Loads a remembered mix into the queue in one go, in place of what
+    /// was held.
+    pub fn recall(&mut self, id: u64, mix: Vec<Element>) {
+        let mix = canonical(&mix);
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        if !player.mixes.contains(&mix) {
+            self.log(id, Channel::System, "You have not cast that mix yet.");
+            return;
+        }
+        if let (Some(queue), Some(player)) = (requeue(&mix), self.players.get_mut(&id)) {
+            player.stones = queue;
+        }
+    }
+
+    /// A mix loosed for the first time goes into the player's mix book.
+    pub(crate) fn remember_mix(&mut self, id: u64, stones: &[Element]) {
+        let mix = canonical(stones);
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if mix.is_empty() || player.mixes.contains(&mix) {
+            return;
+        }
+        player.mixes.push(mix);
+        let known = player.mixes.len();
+        self.log(
+            id,
+            Channel::System,
+            format!(
+                "New mix: {}. It is in your mix book ({known} of {MIX_COUNT}).",
+                mix_name(stones)
+            ),
+        );
     }
 
     pub fn unqueue(&mut self, id: u64) {
@@ -148,6 +185,7 @@ impl World {
         if let Some(player) = self.players.get_mut(&id) {
             player.intent = Intent::None;
         }
+        self.remember_mix(id, &stones);
         let name = mix_name(&stones);
         let noun = kind.noun();
         let landed = self.lands(self.cast_aim(id, &stones), kind.defence());

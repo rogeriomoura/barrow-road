@@ -34,6 +34,7 @@ pub(crate) enum Cmd {
     Unqueue,
     Cast { npc: u64 },
     Loose { shape: Shape },
+    Recall { mix: Vec<Element> },
 }
 
 pub(crate) enum Incoming {
@@ -147,6 +148,7 @@ async fn net_loop(
                     Cmd::Unqueue => ClientMsg::Unqueue,
                     Cmd::Cast { npc } => ClientMsg::Cast { npc },
                     Cmd::Loose { shape } => ClientMsg::Loose { shape },
+                    Cmd::Recall { mix } => ClientMsg::Recall { mix },
                 };
                 if write_msg(&mut write, &message).await.is_err() {
                     let _ = incoming.send(Incoming::Lost("Disconnected.".into()));

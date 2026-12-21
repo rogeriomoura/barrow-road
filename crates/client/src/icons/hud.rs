@@ -29,10 +29,11 @@ pub(crate) enum HudIcon {
     Spray,
     Ward,
     Imbue,
+    Book,
 }
 
 #[cfg(test)]
-pub(crate) const ALL_HUD_ICONS: [HudIcon; 24] = [
+pub(crate) const ALL_HUD_ICONS: [HudIcon; 25] = [
     HudIcon::Bag,
     HudIcon::Helm,
     HudIcon::Skills,
@@ -57,6 +58,7 @@ pub(crate) const ALL_HUD_ICONS: [HudIcon; 24] = [
     HudIcon::Spray,
     HudIcon::Ward,
     HudIcon::Imbue,
+    HudIcon::Book,
 ];
 
 pub(crate) const GHOST: u32 = 0x40382d;
@@ -239,6 +241,16 @@ pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
             (Circle((0.66, 0.5), 0.07), 0xff8a2a),
             (Circle((0.5, 0.36), 0.05), 0x6ec0ff),
             (Circle((0.8, 0.34), 0.05), 0xffe24a),
+        ],
+        HudIcon::Book => vec![
+            (Rect((0.53, 0.52), (0.3, 0.36), 0.04), 0xece0c0),
+            (Rect((0.47, 0.5), (0.3, 0.36), 0.05), 0x6a3a5a),
+            (Rect((0.2, 0.5), (0.04, 0.36), 0.02), 0x4a2440),
+            (Ring((0.5, 0.5), 0.12, 0.025), 0xd2aa52),
+            (Circle((0.44, 0.44), 0.035), 0xff8a2a),
+            (Circle((0.56, 0.44), 0.035), 0x6ec0ff),
+            (Circle((0.44, 0.56), 0.035), 0xffe24a),
+            (Circle((0.56, 0.56), 0.035), 0xdff4ff),
         ],
         HudIcon::Weather => {
             let mut layers = vec![(Circle((0.5, 0.5), 0.42), 0x2e2a36)];

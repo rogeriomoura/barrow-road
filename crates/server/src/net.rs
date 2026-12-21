@@ -318,6 +318,10 @@ async fn apply_line(
             let _ = commands.send(Command::Loose { player, shape });
             Ok(())
         }
+        Ok(ClientMsg::Recall { mix }) => {
+            let _ = commands.send(Command::Recall { player, mix });
+            Ok(())
+        }
         Ok(ClientMsg::Appear { appearance, done }) => {
             let _ = commands.send(Command::Appear {
                 player,

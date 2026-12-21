@@ -32,6 +32,14 @@ impl World {
             self.log(id, Channel::System, "Queue a stone first.");
             return;
         }
+        if let Some((waiting, _)) = &player.pending {
+            let line = format!(
+                "Your {} has not gone off yet.",
+                waiting.name().to_lowercase()
+            );
+            self.log(id, Channel::System, line);
+            return;
+        }
         if shape == Shape::Imbue && !self.armed(id) {
             self.log(
                 id,
@@ -65,6 +73,9 @@ impl World {
             return;
         };
         player.attack_cooldown = CAST_SPEED;
+        if shape != Shape::Imbue || self.armed(id) {
+            self.remember_mix(id, &stones);
+        }
         match shape {
             Shape::Spray => self.spray(id, stones),
             Shape::Ward => self.ward(id, stones),

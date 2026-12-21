@@ -1,4 +1,4 @@
-use barrow_proto::casting::{mix_hint, mix_name, Element, Shape, QUEUE_MAX};
+use barrow_proto::casting::{mix_hint, mix_name, Element, Shape, MIX_COUNT, QUEUE_MAX};
 use barrow_proto::proto::{QuestId, SelfView, SideStage};
 use barrow_proto::quests::stage_in;
 use winit::dpi::PhysicalPosition;
@@ -17,15 +17,23 @@ const STONE: i32 = 34;
 const SOCKET: i32 = 22;
 const GAP: i32 = 4;
 const PAD: i32 = 6;
-const DIVIDE: i32 = 12;
+const DIVIDE: i32 = 10;
 const SOCKETS_W: i32 = SOCKET * QUEUE_MAX as i32 + 3 * (QUEUE_MAX as i32 - 1);
-const QUEUE_W: i32 = 84;
+const QUEUE_W: i32 = 80;
 const STONES: i32 = 4;
 const SHAPE_W: i32 = 30;
 const SHAPES: i32 = 3;
 const SHAPES_W: i32 = SHAPE_W * SHAPES + GAP * (SHAPES - 1);
-const BAR_W: i32 =
-    PAD * 2 + STONE * STONES + GAP * (STONES - 1) + DIVIDE + QUEUE_W + DIVIDE + SHAPES_W;
+const BOOK_W: i32 = 28;
+const BAR_W: i32 = PAD * 2
+    + STONE * STONES
+    + GAP * (STONES - 1)
+    + DIVIDE
+    + QUEUE_W
+    + DIVIDE
+    + SHAPES_W
+    + GAP * 2
+    + BOOK_W;
 
 pub(crate) const SHAPE_KEYS: [(&str, Shape); SHAPES as usize] =
     [("6", Shape::Spray), ("7", Shape::Ward), ("8", Shape::Imbue)];
@@ -44,12 +52,14 @@ pub(crate) struct StoneBar {
     pub(crate) queue: HitBox,
     pub(crate) sockets: [HitBox; QUEUE_MAX],
     pub(crate) shapes: [(HitBox, Shape); SHAPES as usize],
+    pub(crate) book: HitBox,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StoneHit {
     Stone(Element),
     Shape(Shape),
+    Book,
     Clear,
     Frame,
 }
@@ -156,6 +166,12 @@ pub(crate) fn stone_bar(layout: &Layout, you: &SelfView) -> Option<StoneBar> {
         queue,
         sockets,
         shapes,
+        book: HitBox {
+            x: shapes_x + SHAPES_W + GAP * 2,
+            y: y + PAD,
+            w: BOOK_W,
+            h: STONE,
+        },
     })
 }
 
@@ -169,6 +185,9 @@ impl StoneBar {
         }
         if let Some((_, shape)) = self.shapes.iter().find(|(cell, _)| cell.contains(position)) {
             return Some(StoneHit::Shape(*shape));
+        }
+        if self.book.contains(position) {
+            return Some(StoneHit::Book);
         }
         if self.queue.contains(position) {
             return Some(StoneHit::Clear);
@@ -270,6 +289,18 @@ pub(crate) fn paint_stones(
             .map_or("", |(key, _)| *key);
         draw_text(cell.x + cell.w - 8, cell.y + cell.h - 11, key, DIM);
     }
+    let lit = cursor.is_some_and(|position| bar.book.contains(position));
+    paint_raised(buffer, width, height, bar.book, lit);
+    let side = bar.book.w - 4;
+    paint_icon(
+        Picture::Hud(HudIcon::Book),
+        HitBox {
+            x: bar.book.x + 2,
+            y: bar.book.y + (bar.book.h - side) / 2,
+            w: side,
+            h: side,
+        },
+    );
 }
 
 fn mix_color(stones: &[Element]) -> u32 {
@@ -332,6 +363,19 @@ pub(crate) fn stones_hover(
             }
             ItemHover::Label { parts, cell }
         }
+        Some(StoneHit::Book) => ItemHover::Label {
+            parts: vec![
+                ("Mix book".into(), PARCHMENT),
+                (
+                    format!(
+                        "  {} of {MIX_COUNT} mixes found. Click one to queue it.",
+                        you.mixes.len()
+                    ),
+                    DIM,
+                ),
+            ],
+            cell: bar.book,
+        },
         Some(StoneHit::Clear) if you.stones.is_empty() => ItemHover::Label {
             parts: vec![("Click stones to queue a mix, then click a foe.".into(), DIM)],
             cell: bar.queue,

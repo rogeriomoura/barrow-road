@@ -108,6 +108,10 @@ pub enum Command {
         player: u64,
         shape: Shape,
     },
+    Recall {
+        player: u64,
+        mix: Vec<Element>,
+    },
     Disconnect {
         player: u64,
     },
@@ -140,7 +144,8 @@ impl Command {
             | Command::Stone { player, .. }
             | Command::Unqueue { player }
             | Command::Cast { player, .. }
-            | Command::Loose { player, .. } => Some(*player),
+            | Command::Loose { player, .. }
+            | Command::Recall { player, .. } => Some(*player),
         }
     }
 }

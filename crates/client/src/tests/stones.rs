@@ -172,3 +172,41 @@ fn cast_sheet() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/cast_sheet.png");
     std::fs::write(path, encode_png(&sheet, w as u32, h as u32)).unwrap();
 }
+
+#[test]
+fn a_mix_book_row_recalls_that_mix_and_the_bar_opens_the_book() {
+    use crate::hud::inventory::{ui_action, UiAction};
+    use crate::hud::mixbook::mixbook_chrome;
+    use crate::hud::sheets::Sheet;
+    let layout = layout(1100, 760);
+    let mut you = traveler(
+        QuestStage::Accepted,
+        vec![side(QuestId::Stones, SideStage::Done)],
+        vec![],
+    );
+    you.mixes = vec![
+        vec![Element::Flame],
+        vec![Element::Tide, Element::Frost],
+        vec![Element::Spark, Element::Spark],
+    ];
+    let book = mixbook_chrome(&layout, Some(&you));
+    assert_eq!(book.rows.len(), 3);
+    for (index, (hit, _)) in book.rows.iter().enumerate() {
+        assert!(book.frame.contains(center(*hit)));
+        assert_eq!(
+            ui_action(&layout, &you, Some(Sheet::Mixes), center(*hit)),
+            Some(UiAction::Recall(index as u8))
+        );
+    }
+    let bar = stone_bar(&layout, &you).unwrap();
+    assert_eq!(
+        stone_hit(&layout, Some(&you), center(bar.book)),
+        Some(StoneHit::Book)
+    );
+    for (cell, shape) in bar.shapes {
+        assert_eq!(
+            stone_hit(&layout, Some(&you), center(cell)),
+            Some(StoneHit::Shape(shape))
+        );
+    }
+}

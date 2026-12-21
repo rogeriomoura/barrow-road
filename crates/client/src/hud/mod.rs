@@ -10,6 +10,7 @@ pub(crate) mod inventory;
 pub(crate) mod journal;
 pub(crate) mod menus;
 pub(crate) mod minimap;
+pub(crate) mod mixbook;
 pub(crate) mod popups;
 pub(crate) mod quest_marks;
 pub(crate) mod settings;
