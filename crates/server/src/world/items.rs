@@ -144,6 +144,16 @@ impl World {
         if count == 0 {
             return;
         }
+        self.lay_loot(owner, tile, kind, count);
+        self.log(
+            owner,
+            Channel::Loot,
+            format!("The {noun} drops {}.", item_phrase(kind, count)),
+        );
+    }
+
+    /// Puts something on the ground that only its owner sees at first.
+    pub(crate) fn lay_loot(&mut self, owner: u64, tile: (i32, i32), kind: ItemKind, count: u32) {
         let id = self.next_item_id;
         self.next_item_id += 1;
         self.ground.push(GroundItem {
@@ -158,11 +168,6 @@ impl World {
             private_ticks: LOOT_PRIVATE_TICKS,
             despawn_ticks: LOOT_DESPAWN_TICKS,
         });
-        self.log(
-            owner,
-            Channel::Loot,
-            format!("The {noun} drops {}.", item_phrase(kind, count)),
-        );
     }
 
     pub fn drop_slot(&mut self, id: u64, slot: u8) {

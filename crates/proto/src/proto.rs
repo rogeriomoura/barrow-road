@@ -86,6 +86,8 @@ pub enum QuestId {
     WatchMail,
     WardenBlade,
     Stones,
+    Rope,
+    Wolves,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -7,7 +7,7 @@ use barrow_proto::proto::{
 };
 
 use crate::camera::Camera;
-use crate::hud::quest_marks::{paint_quest_marks, quest_mark, quest_mark_box, QuestMark};
+use crate::hud::quest_marks::{giver, paint_quest_marks, quest_mark, quest_mark_box, QuestMark};
 use crate::hud::sheets::quests_popup;
 use crate::hud::tracker::{quest_tracker, tracker_lines_that_fit};
 use crate::layout::{layout, scene_to_window, scene_viewport, INV_ROWS, SLOT_PX};
@@ -441,4 +441,28 @@ fn forge_turn_ins_show_a_question_mark_and_the_tracker_follows_the_steps() {
     assert!(lines
         .iter()
         .any(|line| line.text.starts_with("done: ") && line.text.contains("deep cut")));
+}
+
+#[test]
+fn townsfolk_carry_marks_by_name_and_wolves_are_counted() {
+    let mut you = traveler(QuestStage::Done, vec![], vec![]);
+    let mark = |you: &SelfView, name: &str| quest_mark(you, &giver("townsfolk", name));
+    assert_eq!(mark(&you, "Nell"), Some(QuestMark::Available));
+    assert_eq!(mark(&you, "Rowan"), Some(QuestMark::Available));
+    assert_eq!(giver("miller", "Hob"), "miller");
+
+    let mut wolves = side(QuestId::Wolves, SideStage::Accepted);
+    wolves.count = 4;
+    you.journal = vec![side(QuestId::Rope, SideStage::Accepted), wolves];
+    assert_eq!(mark(&you, "Nell"), None);
+    assert_eq!(mark(&you, "Rowan"), None);
+    let has =
+        |you: &SelfView, text: &str| quest_tracker(you, 400).iter().any(|line| line.text == text);
+    assert!(has(&you, "kill wolves east of the square (4/5)"));
+
+    you.journal[1].count = 5;
+    you.slots = vec![stack(ItemKind::Hide, 2), stack(ItemKind::Log, 1)];
+    assert_eq!(mark(&you, "Nell"), Some(QuestMark::TurnIn));
+    assert_eq!(mark(&you, "Rowan"), Some(QuestMark::TurnIn));
+    assert!(has(&you, "tell Rowan it is quiet"));
 }

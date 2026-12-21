@@ -349,8 +349,8 @@ sink, and it is the payoff of Arc B (`thane` sets the "rites" flag).
 - Keep it to 4–5 wards. Do not mirror any specific Jagex prayer list.
 
 ### 12. Road Warden contracts (slayer-like)
-**Why:** This gives repeatable combat goals with almost no new systems, once the kill
-counter (storyline F3) exists.
+**Why:** This gives repeatable combat goals with almost no new systems: the kill
+counter it needs is in `quests/square.rs` (`quarry`, `note_kill`).
 
 **Scope:**
 - Bram, or the Marshal after Arc A's "warden" flag, assigns "kill N of kind" from a table
