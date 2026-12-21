@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::math::P3;
 use crate::render::raster::{run_parallel, Material};
-use crate::render::scenery::tree_shade;
+use crate::render::scenery::round_shade;
 use crate::render::terrain::{floor_material, is_water, shadow_height};
 use crate::theme::{hash2, lerp_rgb, mix_color, shift_color};
 use crate::view::{chebyshev, View};
@@ -170,7 +170,7 @@ impl Surround {
         for dy in 0..3 {
             for dx in 0..4 {
                 let (tx, ty) = (x + dx as i32 - 1, y + dy as i32 - 1);
-                for shade in tree_shade(view, tx, ty).into_iter().flatten() {
+                for shade in round_shade(view, tx, ty).into_iter().flatten() {
                     let (cx, cy) = shade.at;
                     crowns.push(Shade {
                         at: (cx - x as f32, cy - y as f32),

@@ -785,10 +785,26 @@ impl Growth {
     }
 }
 
-/// The shade a standing tree lays on the ground: its crown's, thrown away
-/// from the sun, and a small dark one round its foot.
-pub(crate) fn tree_shade(view: &View, x: i32, y: i32) -> Option<[Shade; 2]> {
-    let tier = ground::tree_tier(view.tile_at(x, y))?;
+/// The shade a standing tree or stone lays on the ground: its own, thrown
+/// away from the sun, and a small dark one round its foot.
+pub(crate) fn round_shade(view: &View, x: i32, y: i32) -> Option<[Shade; 2]> {
+    let ch = view.tile_at(x, y);
+    if ch == 'S' {
+        let at = |away: f32| {
+            (
+                x as f32 + 0.5 - SHADOW_DRIFT.0 * away,
+                y as f32 + 0.5 - SHADOW_DRIFT.1 * away,
+            )
+        };
+        return Some(
+            [(0.9, 0.5, 0.4), (0.15, 0.48, 0.5)].map(|(away, radius, depth)| Shade {
+                at: at(away),
+                radius,
+                depth,
+            }),
+        );
+    }
+    let tier = ground::tree_tier(ch)?;
     if felled(view, x, y) {
         return None;
     }
