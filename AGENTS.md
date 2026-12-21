@@ -81,7 +81,7 @@ cargo fmt --all -- --check             # must pass
 cargo run --release                    # starts the server
 ```
 
-All of these must pass with no new warnings before you commit. The client has four known dead-code warnings (`Unequip`, `coin_total`, `Held`, `held`); do not add more. The repo is rustfmt-clean: run `cargo fmt --all` before committing and keep it clean. Add tests for new rules in the matching `world/tests/` file and for pure client helpers in the matching `crates/client/src/tests/` file.
+All of these must pass with no new warnings before you commit. The client has two known dead-code warnings (`Unequip`, `coin_total`); do not add more. The repo is rustfmt-clean: run `cargo fmt --all` before committing and keep it clean. Add tests for new rules in the matching `world/tests/` file and for pure client helpers in the matching `crates/client/src/tests/` file.
 
 Functions, types, and constants are `pub(crate)` only when another module uses them; struct fields shared across modules are `pub(crate)`. Import what you use by name (`use crate::render::painter::Painter;`), not with globs.
 
@@ -103,6 +103,8 @@ kill $SERVER_PID
 - Dev chat commands (only when the server runs with `BARROW_DEV` set): `::tp x y`, `::give kind [count] [tier] [grade]` with a snake_case `ItemKind` (e.g. `tin_ore`, `iron_bar`), `::level skill n` (e.g. `::level blacksmithing 30`), `::fell x y` (fells the tree or empties the rock on that tile, to see stumps). Gear (blade, mail, bow) needs tier and grade. Bag slot 0 holds the starting coins, so the first given item usually lands in slot 1.
 - NPC ids for `--talk` are the `ID_*` constants in `crates/server/src/world/npcs.rs` (the marshal is 1). `--talk` waits until that NPC's dialogue is open, so `--choose` after it works.
 - `cargo test --release -p barrow-client icon_sheet -- --ignored` writes `target/icon_sheet.png`: every item icon at 24/48/96px plus metal tiers. Check it after touching icons.
+- `cargo test --release -p barrow-client actor_sheet -- --ignored --nocapture` writes `target/actor_sheet/*.png` without a server: the player (bare, each metal tier, a fine blade, a bow, chopping, mining, fishing), every NPC and every mob, from the front, three-quarter, side and back, mid-walk, mid-swing, and at roughly default zoom. It also prints each model's triangle count. Set `ACTORS=wolf,boar` to render only some, `ACTOR_SHEET_DIR=...` to write elsewhere. Check it after touching `render/actors.rs` or `anim.rs`. `models_stay_within_their_triangle_budget` caps each model.
+- People are data: `npc_look` in `render/actors.rs` gives each kind a `Dress` (hat, beard, mask, garb, cloak, mail, trinket, prop). A new townsperson usually needs only a new arm there.
 - A player name can join a server only once at a time: use a new name per shot.
 - Quest marks, icons and text are drawn at screen resolution after the HUD. A HUD box painted into the frame must call `hide_text_under(rect)`, or they draw on top of it.
 - New `ItemKind` variants must be added to the test-only `ALL_ITEMS` list and given a picture in `icon_layers` (both in `crates/client/src/icons/items.rs`); use the `METAL`/`WOOD` placeholder colours to get tier tinting.

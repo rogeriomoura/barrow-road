@@ -21,6 +21,18 @@ pub(crate) struct ResourceNode {
 }
 
 impl World {
+    pub(crate) fn work_of(&self, id: u64) -> Option<ResourceKind> {
+        let player = self.players.get(&id)?;
+        let Intent::Gather(node_id) = player.intent else {
+            return None;
+        };
+        let node = self
+            .resources
+            .iter()
+            .find(|node| node.id == node_id && node.down == 0)?;
+        (map::chebyshev((player.x, player.y), (node.x, node.y)) <= 1).then_some(node.kind)
+    }
+
     pub fn gather(&mut self, id: u64, node: u64) {
         self.clear_dialogue(id);
         if !self.players.contains_key(&id) {

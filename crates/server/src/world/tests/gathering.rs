@@ -26,15 +26,19 @@ fn chopping_needs_an_axe_then_yields_a_log() {
 
     world.give(id, ItemKind::Axe, 1);
     world.gather(id, node);
-    for _ in 0..GATHER_TICKS {
+    for _ in 0..GATHER_TICKS - 1 {
         world.step();
     }
+    let snap = world.snapshot_for(id).unwrap();
+    assert_eq!(snap.you.work, Some(ResourceKind::Tree));
+    world.step();
     assert_eq!(count(&world, id, ItemKind::Log), 1);
     assert_eq!(world.players[&id].xp[4], GATHER_XP);
     assert!(GATHER_XP * 30 >= xp_for_level(2));
     let spot = world.resources.iter().find(|spot| spot.id == node).unwrap();
     assert_eq!(spot.down, NODE_DOWN);
     let snap = world.snapshot_for(id).unwrap();
+    assert_eq!(snap.you.work, None);
     assert!(snap.resources.iter().all(|spot| spot.id != node));
     assert!(snap
         .messages

@@ -75,6 +75,7 @@ pub(crate) fn tiny_world() -> View {
 
         weapon: None,
         armor: None,
+        work: None,
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Snapshot {
@@ -182,6 +183,7 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         level: 4,
         weapon: None,
         armor: None,
+        work: None,
     }
 }
 
@@ -225,6 +227,7 @@ pub(crate) fn traveler(
         level: 1,
         weapon: None,
         armor: None,
+        work: None,
     }
 }
 

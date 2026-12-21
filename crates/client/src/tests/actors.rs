@@ -1,5 +1,5 @@
 use barrow_proto::anim;
-use barrow_proto::proto::{Gear, ItemKind};
+use barrow_proto::proto::{Gear, ItemKind, ResourceKind};
 
 use crate::camera::Camera;
 use crate::layout::Viewport;
@@ -7,7 +7,8 @@ use crate::math::P3;
 use crate::net::Cmd;
 use crate::pick::{interact, peaceful};
 use crate::render::actors::{
-    draw_figure, draw_look, gear_color, held, mail_color, npc_look, Held, Look,
+    bend, draw_figure, draw_look, gear_color, grade_trim, held, mail_color, mail_tones, npc_look,
+    Breed, Garb, Hat, Held, Look, Prop, Trinket,
 };
 use crate::render::materials::GroundCache;
 use crate::render::painter::Painter;
@@ -83,7 +84,13 @@ fn beasts_walk_on_four_legs_and_a_rat_is_smaller_than_a_boar() {
     };
     assert!(size("rat") < size("wolf"));
     assert!(size("wolf") < size("boar"));
-    assert!(matches!(npc_look("boar"), Look::Beast { tusks: true, .. }));
+    assert!(matches!(
+        npc_look("boar"),
+        Look::Beast {
+            breed: Breed::Boar,
+            ..
+        }
+    ));
     assert!(matches!(
         npc_look("skeleton"),
         Look::Human { skin, .. } if skin != SKIN
@@ -220,12 +227,37 @@ fn sheet_models() -> Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> {
         })
     };
     let mut models: Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> = Vec::new();
-    for (name, weapon, armor) in [
-        ("player", None, None),
-        ("bronze", gear(ItemKind::Blade, 0), gear(ItemKind::Mail, 0)),
-        ("iron", gear(ItemKind::Blade, 1), gear(ItemKind::Mail, 1)),
-        ("steel", gear(ItemKind::Blade, 2), gear(ItemKind::Mail, 2)),
-        ("bow", gear(ItemKind::Bow, 1), None),
+    let fine = Some(Gear {
+        kind: ItemKind::Blade,
+        tier: 2,
+        grade: 4,
+    });
+    let work = |kind, time| Some((kind, time));
+    for (name, weapon, armor, work) in [
+        ("player", None, None, None),
+        (
+            "bronze",
+            gear(ItemKind::Blade, 0),
+            gear(ItemKind::Mail, 0),
+            None,
+        ),
+        (
+            "iron",
+            gear(ItemKind::Blade, 1),
+            gear(ItemKind::Mail, 1),
+            None,
+        ),
+        (
+            "steel",
+            gear(ItemKind::Blade, 2),
+            gear(ItemKind::Mail, 2),
+            None,
+        ),
+        ("fine", fine, None, None),
+        ("bow", gear(ItemKind::Bow, 1), None, None),
+        ("chop", None, None, work(ResourceKind::Tree, 0.27)),
+        ("mine", None, None, work(ResourceKind::Rock, 0.5)),
+        ("fish", None, None, work(ResourceKind::Fishing, 0.0)),
     ] {
         models.push((
             name.to_string(),
@@ -239,6 +271,7 @@ fn sheet_models() -> Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> {
                     pose,
                     weapon,
                     armor,
+                    work,
                 )
             }),
         ));
@@ -309,5 +342,89 @@ fn actor_sheet() {
             encode_png(&sheet, w as u32, h as u32),
         )
         .unwrap();
+    }
+}
+
+#[test]
+fn a_bent_limb_keeps_its_lengths_and_bends_toward_the_hint() {
+    let root = (0.0, 0.0, 1.0);
+    let tip = (0.1, 0.0, 0.7);
+    let joint = bend(root, tip, 0.2, 0.18, (1.0, 0.0, 0.0));
+    let dist =
+        |a: P3, b: P3| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)).sqrt();
+    assert!((dist(root, joint) - 0.2).abs() < 1e-3, "{joint:?}");
+    assert!((dist(joint, tip) - 0.18).abs() < 1e-3, "{joint:?}");
+    assert!(joint.0 > 0.1, "bends forward, got {joint:?}");
+    let far = bend(root, (0.0, 0.0, 0.0), 0.2, 0.18, (1.0, 0.0, 0.0));
+    assert!(
+        far.0.abs() < 0.01 && (far.2 - 0.8).abs() < 1e-3,
+        "straightens, got {far:?}"
+    );
+    let same = bend(root, root, 0.2, 0.18, (0.0, 1.0, 0.0));
+    assert!(same.1 > 0.19);
+}
+
+#[test]
+fn finer_grades_get_brighter_fittings() {
+    let light = |color: u32| (color >> 16) + ((color >> 8) & 0xff) + (color & 0xff);
+    for grade in 0..4u8 {
+        assert!(
+            light(grade_trim(grade)) < light(grade_trim(grade + 1)),
+            "{grade}"
+        );
+    }
+    assert_eq!(grade_trim(9), grade_trim(4));
+    let mail = Gear {
+        kind: ItemKind::Mail,
+        tier: 1,
+        grade: 3,
+    };
+    assert_eq!(
+        mail_tones(Some(mail)),
+        Some((gear_color(&mail), grade_trim(3)))
+    );
+    assert_eq!(mail_tones(None), None);
+}
+
+#[test]
+fn every_villager_has_a_mark_of_their_trade() {
+    let mut marks = Vec::new();
+    for kind in NPC_KINDS.iter().filter(|kind| peaceful(kind)) {
+        let Look::Human { dress, .. } = npc_look(kind) else {
+            panic!("{kind} should be a person");
+        };
+        let plain = dress.hat == Hat::Hair
+            && dress.garb == Garb::Tunic
+            && dress.prop == Prop::None
+            && dress.trinket == Trinket::None;
+        assert!(!plain, "{kind} looks like anyone else");
+        marks.push((kind, dress.hat, dress.garb, dress.prop, dress.trinket));
+    }
+    for (i, a) in marks.iter().enumerate() {
+        for b in &marks[i + 1..] {
+            assert!(
+                (a.1, a.2, a.3, a.4) != (b.1, b.2, b.3, b.4),
+                "{} and {} dress alike",
+                a.0,
+                b.0
+            );
+        }
+    }
+    for kind in ["bandit", "captain", "skeleton"] {
+        let Look::Human { dress, .. } = npc_look(kind) else {
+            panic!("{kind} should be a person");
+        };
+        assert!(matches!(dress.prop, Prop::Blade(..)), "{kind} goes armed");
+    }
+    assert!(matches!(npc_look("skeleton"), Look::Human { dress, .. } if dress.bones));
+}
+
+#[test]
+fn models_stay_within_their_triangle_budget() {
+    let still = anim::Pose::compose(0.0, 0.0, 0.0, 1.0, (0.0, 1.0));
+    for (name, draw) in sheet_models() {
+        let count = front_triangles(&|p, at| draw(p, at, &still));
+        let budget = if name == "rat" { 400 } else { 600 };
+        assert!(count <= budget, "{name} draws {count} front triangles");
     }
 }
