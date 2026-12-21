@@ -64,6 +64,8 @@ pub fn slot_of(kind: ItemKind) -> Option<GearSlot> {
         | ItemKind::Hide
         | ItemKind::Herb
         | ItemKind::Locket
+        | ItemKind::WardPaste
+        | ItemKind::ThaneRing
         | ItemKind::Lantern
         | ItemKind::Bone
         | ItemKind::Axe

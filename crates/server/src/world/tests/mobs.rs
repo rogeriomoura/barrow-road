@@ -72,7 +72,7 @@ fn wild_mobs_roam_inside_their_zones() {
 }
 
 #[test]
-fn a_dire_wolf_outranks_a_wolf_and_the_barrow_wight_tops_the_valley() {
+fn a_dire_wolf_outranks_a_wolf_and_the_thane_tops_the_valley() {
     assert!(NpcKind::DireWolf.level() > NpcKind::Wolf.level() + 8);
     assert!(NpcKind::DireWolf.max_hp() > NpcKind::Wolf.max_hp());
     assert!(NpcKind::DireWolf.accuracy() > NpcKind::Wolf.accuracy());
@@ -85,6 +85,7 @@ fn a_dire_wolf_outranks_a_wolf_and_the_barrow_wight_tops_the_valley() {
         NpcKind::Bear,
         NpcKind::Spider,
         NpcKind::Wight,
+        NpcKind::Thane,
     ];
     assert!(ladder
         .windows(2)

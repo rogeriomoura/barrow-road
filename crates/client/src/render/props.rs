@@ -21,6 +21,7 @@ pub(crate) enum WorldChange {
     Draught,
     Locket,
     Waymark,
+    Ward,
     Banner,
 }
 
@@ -41,6 +42,9 @@ pub(crate) fn world_changes(you: &SelfView) -> Vec<WorldChange> {
     }
     if done(QuestId::Waystone) {
         changes.push(WorldChange::Waymark);
+    }
+    if done(QuestId::Wake) {
+        changes.push(WorldChange::Ward);
     }
     if you.quest == QuestStage::Done {
         changes.push(WorldChange::Banner);
@@ -64,6 +68,7 @@ pub(crate) fn draw_quest_changes(p: &mut Painter, you: &SelfView, player: (i32, 
             WorldChange::Draught => draw_draught(p, at.0, at.1),
             WorldChange::Locket => draw_locket_home(p, at.0, at.1),
             WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
+            WorldChange::Ward => draw_waking_stone(p, at.0, at.1),
             WorldChange::Banner => draw_town_banner(p, at.0, at.1),
         }
     }
@@ -75,7 +80,7 @@ pub(crate) fn change_tile_f(change: WorldChange) -> (f32, f32) {
         WorldChange::Mill => MILL_WHEEL_AT,
         WorldChange::Draught => DRAUGHT_AT,
         WorldChange::Locket => LOCKET_AT,
-        WorldChange::Waymark => WAYSTONE_AT,
+        WorldChange::Waymark | WorldChange::Ward => WAYSTONE_AT,
         WorldChange::Banner => BANNER_AT,
     }
 }
@@ -311,6 +316,43 @@ pub(crate) fn draw_waystone(p: &mut Painter, x: f32, y: f32, lit: bool) {
             (x - 0.13, y - 0.028, z + 0.52),
             (x - 0.108, y + 0.028, z + 0.86),
             Paint::of(Material::Flat(0xe4d2a1)),
+        );
+    }
+}
+
+/// The woken waystone: runes alight on every face and a ring of pale chalk
+/// around its foot.
+fn draw_waking_stone(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    let glow = Paint::of(Material::Flat(0x9af0d8));
+    for (low, high, half) in [(0.3, 0.38, 0.05), (0.52, 0.72, 0.022), (0.86, 0.96, 0.06)] {
+        draw_span(
+            p,
+            (x - half, y - 0.078, z + low),
+            (x + half, y + 0.078, z + high),
+            glow,
+        );
+        draw_span(
+            p,
+            (x - 0.108, y - half * 0.7, z + low),
+            (x + 0.108, y + half * 0.7, z + high),
+            glow,
+        );
+    }
+    draw_span(
+        p,
+        (x - 0.106, y - 0.076, z + 1.15),
+        (x + 0.106, y + 0.076, z + 1.17),
+        glow,
+    );
+    for step in 0..12 {
+        let (sin, cos) = (step as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+        let (px, py) = (x + cos * 0.36, y + sin * 0.36);
+        draw_span(
+            p,
+            (px - 0.035, py - 0.035, z),
+            (px + 0.035, py + 0.035, z + 0.02),
+            glow,
         );
     }
 }

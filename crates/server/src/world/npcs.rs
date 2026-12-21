@@ -1,6 +1,7 @@
 use crate::casting::Status;
 use crate::map::{self};
-use crate::proto::{ItemKind, QuestStage};
+use crate::proto::{ItemKind, QuestId, QuestProgress, QuestStage, SideStage};
+use crate::quests::stage_in;
 
 use crate::world::combat::MELEE;
 use crate::world::statuses::has;
@@ -34,6 +35,7 @@ pub(crate) const ID_WREN: u64 = 25;
 pub(crate) const ID_TAM: u64 = 26;
 pub(crate) const ID_DORR: u64 = 27;
 pub(crate) const ID_MAREN: u64 = 28;
+pub(crate) const ID_THANE: u64 = 29;
 pub(crate) const ID_FOX: u64 = 100;
 pub(crate) const ID_FOX_TWO: u64 = 101;
 pub(crate) const ID_DIRE_WOLF: u64 = 102;
@@ -82,6 +84,7 @@ pub(crate) enum NpcKind {
     Bear,
     Spider,
     Wight,
+    Thane,
 }
 
 /// The wild mobs, apart from the town's first foes. Each kind keeps to the
@@ -136,6 +139,7 @@ pub(crate) const fn loot_table(kind: NpcKind) -> Loot {
             ],
         ),
         NpcKind::Spider => ((3, 8), &[(ItemKind::Coal, 1, 35)]),
+        NpcKind::Thane => ((10, 20), &[(ItemKind::Bone, 2, 100)]),
         NpcKind::Wight => (
             (6, 14),
             &[
@@ -179,6 +183,7 @@ impl NpcKind {
             Self::Bear => "bear",
             Self::Spider => "barrow spider",
             Self::Wight => "barrow wight",
+            Self::Thane => "hollow thane",
         }
     }
 
@@ -199,6 +204,7 @@ impl NpcKind {
             Self::Brute => mob(13, 22, 3, 5, 5),
             Self::DireWolf => mob(14, 18, 2, 7, 5),
             Self::Bear => shy(mob(18, 28, 3, 7, 5)),
+            Self::Thane => mob(30, 90, 5, 16, 10),
             Self::Spider => mob(21, 24, 3, 10, 6),
             Self::Wight => mob(27, 34, 4, 12, 9),
             Self::Townsfolk
@@ -367,7 +373,7 @@ impl World {
                 .get(&player_id)
                 .map(|player| {
                     player.hp > 0
-                        && captain_shown(player.quest, kind)
+                        && shown_to(player.quest, &player.journal, kind)
                         && map::chebyshev(home, (player.x, player.y)) <= LEASH
                 })
                 .unwrap_or(false);
@@ -456,7 +462,7 @@ impl World {
             return;
         };
         if let Some(step) = self.first_step(pos, goal, 0) {
-            if !self.passable(step.0, step.1) {
+            if !in_zone(kind, step.0, step.1) || !self.passable(step.0, step.1) {
                 self.npcs[index].wander = None;
             } else {
                 self.npcs[index].x = step.0;
@@ -533,7 +539,7 @@ impl World {
     ) -> Option<u64> {
         let mut best: Option<(i32, u64)> = None;
         for player in self.players.values() {
-            if kind == NpcKind::Captain && player.quest != QuestStage::KeepAccepted {
+            if !shown_to(player.quest, &player.journal, kind) {
                 continue;
             }
             let dist = map::chebyshev(pos, (player.x, player.y));
@@ -588,6 +594,12 @@ impl World {
         }
     }
 
+    pub(crate) fn may_meet(&self, id: u64, kind: NpcKind) -> bool {
+        self.players
+            .get(&id)
+            .is_some_and(|player| shown_to(player.quest, &player.journal, kind))
+    }
+
     pub(crate) fn npc_brief(&self, id: u64) -> Option<(NpcKind, bool, (i32, i32))> {
         self.npcs
             .iter()
@@ -604,8 +616,13 @@ impl World {
     }
 }
 
-pub(crate) fn captain_shown(quest: QuestStage, kind: NpcKind) -> bool {
-    kind != NpcKind::Captain || quest == QuestStage::KeepAccepted
+/// Quest foes are there only for players on the quest that wants them.
+pub(crate) fn shown_to(quest: QuestStage, journal: &[QuestProgress], kind: NpcKind) -> bool {
+    match kind {
+        NpcKind::Captain => quest == QuestStage::KeepAccepted,
+        NpcKind::Thane => stage_in(journal, QuestId::Thane) == SideStage::Accepted,
+        _ => true,
+    }
 }
 
 fn zone(kind: NpcKind) -> (i32, i32, i32, i32) {
@@ -617,7 +634,7 @@ fn zone(kind: NpcKind) -> (i32, i32, i32, i32) {
         | NpcKind::Banker
         | NpcKind::Priest => (2, 2, 9, 12),
         NpcKind::Wolf => (13, 11, 20, 18),
-        NpcKind::Bandit => (23, 21, 33, 31),
+        NpcKind::Bandit | NpcKind::Thane => (23, 21, 33, 31),
         NpcKind::Captain | NpcKind::Scout => (29, 4, 35, 12),
         NpcKind::Miller | NpcKind::Rat => (14, 38, 24, 48),
         NpcKind::Boar => (18, 42, 28, 52),

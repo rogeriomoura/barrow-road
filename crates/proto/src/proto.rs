@@ -54,6 +54,8 @@ pub enum ItemKind {
     HideCap,
     HideBody,
     HideChaps,
+    WardPaste,
+    ThaneRing,
 }
 
 impl ItemKind {
@@ -61,7 +63,12 @@ impl ItemKind {
     pub fn droppable(self) -> bool {
         !matches!(
             self,
-            ItemKind::Seal | ItemKind::Axe | ItemKind::Pickaxe | ItemKind::Rod
+            ItemKind::Seal
+                | ItemKind::Axe
+                | ItemKind::Pickaxe
+                | ItemKind::Rod
+                | ItemKind::WardPaste
+                | ItemKind::ThaneRing
         )
     }
 }
@@ -88,6 +95,10 @@ pub enum QuestId {
     Stones,
     Rope,
     Wolves,
+    Bones,
+    Ward,
+    Wake,
+    Thane,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

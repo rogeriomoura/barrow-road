@@ -8,7 +8,7 @@ use crate::proto::{
 
 use crate::world::bank::stow;
 use crate::world::gathering::NODE_DOWN;
-use crate::world::{Intent, World};
+use crate::world::World;
 
 impl World {
     pub(crate) fn dev_command(&mut self, id: u64, line: &str) {
@@ -22,12 +22,7 @@ impl World {
                     self.log(id, Channel::System, "That tile is blocked.");
                     return;
                 }
-                if let Some(player) = self.players.get_mut(&id) {
-                    player.x = x;
-                    player.y = y;
-                    player.path.clear();
-                    player.intent = Intent::None;
-                }
+                self.set_down(id, (x, y));
             }
             ["give", kind, rest @ ..] => {
                 let number = |at: usize, default: u32| {

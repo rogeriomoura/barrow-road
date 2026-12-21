@@ -152,6 +152,11 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
     ));
     let mut settled = with(QuestId::Locket, SideStage::Done, ItemKind::Locket, 1);
     settled.journal.push(side(QuestId::Stones, SideStage::Done));
+    assert!(
+        offers_quest(&settled, "hermit"),
+        "the bones follow the locket"
+    );
+    settled.journal.push(side(QuestId::Bones, SideStage::Done));
     assert!(!offers_quest(&settled, "hermit"));
 
     assert!(!offers_quest(
@@ -465,4 +470,48 @@ fn townsfolk_carry_marks_by_name_and_wolves_are_counted() {
     assert_eq!(mark(&you, "Nell"), Some(QuestMark::TurnIn));
     assert_eq!(mark(&you, "Rowan"), Some(QuestMark::TurnIn));
     assert!(has(&you, "tell Rowan it is quiet"));
+}
+
+#[test]
+fn the_barrow_givers_mark_each_step_in_turn() {
+    let done =
+        |ids: &[QuestId]| -> Vec<_> { ids.iter().map(|id| side(*id, SideStage::Done)).collect() };
+    let mut you = traveler(
+        QuestStage::Done,
+        done(&[QuestId::Locket, QuestId::Stones]),
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "hermit"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Bones, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "hermit"), None);
+    you.slots = vec![stack(ItemKind::Bone, 5)];
+    assert_eq!(quest_mark(&you, "hermit"), Some(QuestMark::TurnIn));
+    you.journal.retain(|entry| entry.id != QuestId::Stones);
+    assert_eq!(quest_mark(&you, "hermit"), Some(QuestMark::TurnIn));
+
+    you.journal = done(&[QuestId::Bones, QuestId::Herbs]);
+    assert_eq!(quest_mark(&you, "apothecary"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Ward, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "apothecary"), None);
+    you.slots = vec![stack(ItemKind::Bone, 2), stack(ItemKind::Herb, 3)];
+    assert_eq!(quest_mark(&you, "apothecary"), Some(QuestMark::TurnIn));
+
+    you.journal = done(&[QuestId::Ward, QuestId::Waystone]);
+    assert_eq!(quest_mark(&you, "priest"), None);
+    you.journal.push(side(QuestId::Quarry, SideStage::Done));
+    assert_eq!(quest_mark(&you, "priest"), Some(QuestMark::Available));
+    let mut wake = side(QuestId::Wake, SideStage::Accepted);
+    wake.step = 1;
+    you.journal.push(wake);
+    assert_eq!(quest_mark(&you, "priest"), Some(QuestMark::TurnIn));
+    assert!(quest_tracker(&you, 400)
+        .iter()
+        .any(|line| line.text == "tell Pellin at the chapel"));
+
+    let mut thane = side(QuestId::Thane, SideStage::Accepted);
+    thane.step = 1;
+    you.journal = vec![thane];
+    assert!(quest_tracker(&you, 400)
+        .iter()
+        .any(|line| line.text == "bring the Thane's ring to Oss"));
 }

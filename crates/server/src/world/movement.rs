@@ -7,6 +7,15 @@ use crate::world::npcs::{in_zone, NpcKind};
 use crate::world::{Intent, World};
 
 impl World {
+    /// Puts a player on a tile at once, dropping whatever they were doing.
+    pub(crate) fn set_down(&mut self, id: u64, tile: (i32, i32)) {
+        if let Some(player) = self.players.get_mut(&id) {
+            (player.x, player.y) = tile;
+            player.path.clear();
+            player.intent = Intent::None;
+        }
+    }
+
     pub fn walk(&mut self, id: u64, x: i32, y: i32) {
         self.clear_dialogue(id);
         let Some(pos) = self.players.get(&id).map(|player| (player.x, player.y)) else {

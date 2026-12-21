@@ -58,6 +58,7 @@ fn neighbors_talk_and_monsters_fight() {
         "bear",
         "barrow spider",
         "barrow wight",
+        "hollow thane",
     ] {
         assert!(
             matches!(interact(4, kind), Cmd::Attack { npc: 4 }),
@@ -586,6 +587,7 @@ fn every_villager_has_a_mark_of_their_trade() {
         "skeleton",
         "bandit brute",
         "barrow wight",
+        "hollow thane",
     ] {
         let Look::Human { dress, .. } = npc_look(kind) else {
             panic!("{kind} should be a person");

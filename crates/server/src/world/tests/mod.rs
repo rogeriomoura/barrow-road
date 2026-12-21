@@ -1,5 +1,6 @@
 pub(crate) mod auth;
 pub(crate) mod bank;
+pub(crate) mod barrow;
 pub(crate) mod bench;
 pub(crate) mod casting;
 pub(crate) mod combat;
@@ -177,6 +178,36 @@ pub(crate) fn give(
         tier,
         grade,
     });
+}
+
+pub(crate) fn pick(world: &mut World, id: u64, option: &str) {
+    let options = options(world, id);
+    let index = options
+        .iter()
+        .position(|line| line == option)
+        .unwrap_or_else(|| panic!("no {option:?} in {options:?}"));
+    world.choose(id, index as u8);
+}
+
+pub(crate) fn options(world: &World, id: u64) -> Vec<String> {
+    world.players[&id]
+        .dialogue
+        .as_ref()
+        .map(|dialogue| dialogue.options.clone())
+        .unwrap_or_default()
+}
+
+pub(crate) fn said(world: &World, id: u64) -> String {
+    world.players[&id]
+        .dialogue
+        .as_ref()
+        .map(|dialogue| dialogue.text.clone())
+        .unwrap_or_default()
+}
+
+pub(crate) fn talk_to(world: &mut World, id: u64, npc: u64) {
+    stand(world, id, npc);
+    speak(world, id, npc);
 }
 
 pub(crate) fn heard(world: &World, id: u64, text: &str) -> bool {

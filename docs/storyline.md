@@ -207,6 +207,20 @@ Furnaces, anvils, coal, and T2 (steel) smelting already ship. Everything else us
 
 ### Arc B: The Quiet Stone (barrow and undead)
 
+**Status: implemented** in `crates/server/src/world/quests/barrow.rs`, with tests in
+`crates/server/src/world/tests/barrow.rs`. Deviations from the plan below:
+
+- B2 `ward` also pays 100 Crafting xp, and B3 `wake` 150 Defence and 100 Hitpoints xp.
+- B4 `thane` needs combat level 15, not 12. The Thane is level 30 with 90 hp, 5 damage,
+  16 accuracy and 10 defence: the numbers below were written before the wights (level 27)
+  and would have made him weaker than they are. At combat 15 in iron he takes about half a
+  minute and three cooked fish.
+- How `thane` ended is its `step` once done: `RING_RETURNED` (250 extra Hitpoints xp) or
+  `RING_KEPT` (Ned buys the ring for 150). The "rites" flag is `thane` being done.
+- The ring never changes hands: it cannot be dropped, and it vanishes from the ground
+  instead of becoming anyone's. Killing the Thane again gives another only if yours is gone.
+- The Thane's last line is "Spades. A carter's lamp. They paid him." It points at Ansel (C5).
+
 Prologue: `locket`, `waystone`, `quarry`. These are independent today. This arc is what
 links them.
 
@@ -493,9 +507,9 @@ givers and the client quest marks.
 | F1 | **Done (Arc A).** **Journal generalization.** `[SideStage; 12]` is hardcoded in `Player.journal`, `connect`, `saved_journal`, `shown_journal`, `journal_from_save`, `SIDE_QUESTS`, and `quest_index`. Replace the fixed array with a `Vec`/map keyed by `QuestId`, sized from one `QuestId::ALL` list. | fixed at 12 | every new quest |
 | F2 | **Done (Arc A), as `step: u8` and `count: u32` on `QuestProgress`.** **Quest step state** beyond `SideStage`. For example `QuestState { stage, step: u8, count: u16, flags: u32 }`, saved with `#[serde(default)]` so v2 saves still load. | only `waystone_seen: bool` | A4, B3, C1, C3, D1, `wolves` |
 | F3 | **Done, with `wolves`: `quarry` and `note_kill` in `quests/square.rs`.** **Kill counter.** In `on_kill`, bump `count` for the active quests that want that `NpcKind`. | quest drops only (`Seal`, `Locket`) | D1, `wolves` |
-| F4 | **Visit-tile objective.** Generalize `note_waystones` into a table of (quest, tile, optional item consumed). | one hardcoded `WAYSTONE` | B3, C4, D1 |
+| F4 | **Done (Arc B): `VISITS` in `quests/mod.rs`.** **Visit-tile objective.** Generalize `note_waystones` into a table of (quest, tile, optional item consumed). | one hardcoded `WAYSTONE` | B3, C4, D1 |
 | F5 | **Multi-NPC talk steps.** One flag bit per NPC spoken to, checked by the giver. | none | C1, C3, `letter` |
-| F6 | **Per-player spawns and visibility.** Generalize `captain_shown` into a per-NPC predicate on quest state. Add a triggered spawn that despawns when the player leaves. | `captain_shown` only | B4, C4, C5 |
+| F6 | **Visibility done (Arc B): `shown_to` in `npcs.rs`. Triggered spawns are not.** **Per-player spawns and visibility.** Generalize `captain_shown` into a per-NPC predicate on quest state. Add a triggered spawn that despawns when the player leaves. | `captain_shown` only | B4, C4, C5 |
 | F7 | **Unlock flags.** Persistent per-player bits that gate recipes, stations, teleports, and dialogue. They could live in F2's `flags` or in a separate `unlocks: u64`. | none | A1, A4, B4, C5, D3 |
 | F8 | **Per-player ground item** that stays until taken (a quest item spawned on a tile). | loot ownership expires | C2 |
 | F9 | **Done (Arc A): `reward_xp`, granted by `complete_quest`.** **Quest xp rewards.** Call `grant_xp` inside `finish_side`/`finish_piece`. | coins only | every arc |
@@ -526,7 +540,7 @@ steps run on today's `main` and which wait on a concurrent branch.
      `main`.
    - Ship A2 (`deep_cut`) and A4 (`warden_blade`) once the furnace and anvil branch
      merges with coal and T2 smelting.
-3. **Arc B**, on a parallel track. It depends on no other branch.
+3. **Arc B** (done), on a parallel track. It depends on no other branch.
    - B1 and B2 work today.
    - F4 (for B3) and F6 (for B4) are both generalizations of code that already exists for
      one case (`note_waystones`, `captain_shown`), so they are the cheapest new systems.

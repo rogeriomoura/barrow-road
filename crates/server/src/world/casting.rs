@@ -7,7 +7,7 @@ use crate::casting::{
 use crate::map;
 use crate::proto::{CastView, Channel, Hitsplat, QuestId, SideStage};
 
-use crate::world::npcs::{captain_shown, NpcKind};
+use crate::world::npcs::NpcKind;
 use crate::world::skills::CASTING;
 use crate::world::{Intent, World};
 
@@ -425,7 +425,6 @@ impl World {
     /// Foes near a charged one that a spark jumps to: alive, hostile, and
     /// ones this player may fight.
     fn arc_targets(&self, id: u64, from: u64, tile: (i32, i32)) -> Vec<(u64, NpcKind)> {
-        let quest = self.players.get(&id).map(|player| player.quest);
         let mut found: Vec<(u64, NpcKind)> = self
             .npcs
             .iter()
@@ -433,7 +432,7 @@ impl World {
                 npc.id != from
                     && npc.alive
                     && npc.kind.hostile()
-                    && quest.is_some_and(|quest| captain_shown(quest, npc.kind))
+                    && self.may_meet(id, npc.kind)
                     && map::chebyshev(tile, (npc.x, npc.y)) <= ARC_REACH
             })
             .map(|npc| (npc.id, npc.kind))

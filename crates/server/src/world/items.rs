@@ -232,6 +232,8 @@ impl World {
     }
 
     pub(crate) fn age_ground(&mut self) {
+        self.ground
+            .retain(|item| item.kind != ItemKind::ThaneRing || item.private_ticks > 1);
         for item in &mut self.ground {
             item.despawn_ticks = item.despawn_ticks.saturating_sub(1);
             if item.private_ticks > 0 {
@@ -555,6 +557,8 @@ pub(crate) fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::HideCap => "hide cap",
         ItemKind::HideBody => "hide body",
         ItemKind::HideChaps => "hide chaps",
+        ItemKind::WardPaste => "ward paste",
+        ItemKind::ThaneRing => "thane's ring",
     }
 }
 
@@ -564,6 +568,8 @@ pub(crate) fn item_phrase(kind: ItemKind, count: u32) -> String {
         (ItemKind::Coin, n) => format!("{n} coins"),
         (ItemKind::Meat, 1) => "a piece of meat".into(),
         (ItemKind::Seal, 1) => "the bandit's seal".into(),
+        (ItemKind::WardPaste, 1) => "a pot of ward paste".into(),
+        (ItemKind::ThaneRing, 1) => "the thane's ring".into(),
         (ItemKind::Axe, 1) => "an axe".into(),
         (ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre, 1) => {
             format!("a lump of {}", item_name(kind))
@@ -599,6 +605,8 @@ pub(crate) fn stackable(kind: ItemKind) -> bool {
     match kind {
         ItemKind::Seal
         | ItemKind::Locket
+        | ItemKind::WardPaste
+        | ItemKind::ThaneRing
         | ItemKind::Lantern
         | ItemKind::Axe
         | ItemKind::Pickaxe
