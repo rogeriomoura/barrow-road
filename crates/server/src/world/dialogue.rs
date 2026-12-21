@@ -88,7 +88,9 @@ impl World {
             return;
         }
         if map::chebyshev(pos, npc_pos) <= TALK_RANGE {
+            self.knock(id, npc_id);
             self.resolve_talk(id, npc_id, kind);
+            self.greeting = None;
         } else if let Some(step) = self.first_step(pos, npc_pos, TALK_RANGE) {
             self.move_player(id, step);
         } else {
@@ -206,12 +208,16 @@ impl World {
         shop: Vec<Offer>,
         options: Vec<String>,
     ) {
+        let text = match self.greeting.take() {
+            Some(greeting) => format!("{greeting} {text}"),
+            None => text.to_string(),
+        };
         self.log(id, Channel::Dialogue, format!("{name}: {text}"));
         if let Some(player) = self.players.get_mut(&id) {
             player.dialogue = Some(Dialogue {
                 npc,
                 name: name.to_string(),
-                text: text.to_string(),
+                text,
                 shop,
                 buys: Vec::new(),
                 options,

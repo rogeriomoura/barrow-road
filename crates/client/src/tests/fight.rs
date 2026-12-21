@@ -214,6 +214,8 @@ fn hits_in(view: &mut crate::view::View, hits: Vec<Hitsplat>) {
             casts: vec![],
             marks: vec![],
             time: Default::default(),
+            doors: vec![],
+            folk: vec![],
         }))),
         Instant::now(),
     );
@@ -270,6 +272,8 @@ fn xp_earned_twice_in_a_tick_drops_as_one_sum() {
         casts: vec![],
         marks: vec![],
         time: Default::default(),
+        doors: vec![],
+        folk: vec![],
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Box::new(snapshot))),

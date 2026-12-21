@@ -73,10 +73,11 @@ pub(crate) fn real_ms() -> u64 {
 }
 
 impl World {
-    /// Hands the world a clock and puts everything where that hour has it.
+    /// Hands the world a clock and puts everyone where that hour has them.
     pub(crate) fn wind(&mut self, clock: Clock) {
         self.clock = clock;
         self.tell_time();
+        self.settle();
     }
 
     pub(crate) fn tell_time(&mut self) {

@@ -1,16 +1,21 @@
 use std::time::Instant;
 
+use barrow_proto::folk::Whereabouts;
+use barrow_proto::proto::SelfView;
 use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::minimap::{terrain_ink, BRASS};
+use crate::hud::quest_marks::{giver, quest_mark, QuestMark};
 use crate::hud::widgets::{fill_rect, paint_chrome, paint_title, stroke_rect, Canvas, TITLE_H};
+use crate::icons::{paint_icon, Picture};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold, LINE};
 use crate::theme::{DIM, GOLD, HOVER, OTHER, PARCHMENT};
 use crate::view::{occupied, walk_path, View};
 
 const PAD: i32 = 10;
+const MARK: i32 = 18;
 const YOU: &str = "You";
 const HINT: &str = "Ctrl+M or Esc to close. Click to walk there.";
 
@@ -106,6 +111,39 @@ impl WorldMap {
     }
 }
 
+/// A quest mark over each giver with something for this player, wherever the
+/// hour has them. People who stand together share the stronger mark.
+pub(crate) fn giver_marks(
+    chart: &WorldMap,
+    you: &SelfView,
+    folk: &[Whereabouts],
+) -> Vec<(HitBox, QuestMark)> {
+    let mut spots: Vec<(HitBox, QuestMark)> = Vec::new();
+    for person in folk {
+        let Some(mark) = quest_mark(you, &giver(&person.kind, &person.name)) else {
+            continue;
+        };
+        let (px, py) = chart.spot(person.x as f32 + 0.5, person.y as f32 + 0.5);
+        let near = spots.iter_mut().find(|(spot, _)| {
+            (spot.x + MARK / 2 - px).abs() < MARK / 2 && (spot.y + MARK - py).abs() < MARK / 2
+        });
+        match near {
+            Some((_, shared)) if mark == QuestMark::TurnIn => *shared = mark,
+            Some(_) => {}
+            None => spots.push((
+                HitBox {
+                    x: px - MARK / 2,
+                    y: py - MARK,
+                    w: MARK,
+                    h: MARK,
+                },
+                mark,
+            )),
+        }
+    }
+    spots
+}
+
 pub(crate) fn paint_world_map(canvas: &mut Canvas, layout: &Layout, view: &View, now: Instant) {
     let Some(chart) = world_map(layout, view) else {
         return;
@@ -146,6 +184,11 @@ pub(crate) fn paint_world_map(canvas: &mut Canvas, layout: &Layout, view: &View,
         let (x, y) = sprite.motion.at(now, view.tick());
         let (px, py) = chart.spot(x + 0.5, y + 0.5);
         fill_rect(canvas, px - 2, py - 2, 4, 4, OTHER);
+    }
+    if let Some(you) = view.you.as_ref() {
+        for (spot, mark) in giver_marks(&chart, you, &view.folk) {
+            paint_icon(Picture::Mark(mark), spot);
+        }
     }
     let you_at = view.you_motion.map(|motion| {
         let (x, y) = motion.at(now, view.tick());

@@ -18,6 +18,7 @@ pub(crate) mod players;
 pub(crate) mod quests;
 pub(crate) mod reach;
 pub(crate) mod saves;
+pub(crate) mod schedule;
 pub(crate) mod settings;
 pub(crate) mod shop;
 pub(crate) mod square;

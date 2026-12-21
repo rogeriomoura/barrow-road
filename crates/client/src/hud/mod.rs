@@ -6,6 +6,7 @@ pub(crate) mod clock;
 pub(crate) mod create;
 pub(crate) mod death;
 pub(crate) mod dialogue;
+pub(crate) mod doors;
 pub(crate) mod equipment;
 pub(crate) mod fight;
 pub(crate) mod hover;

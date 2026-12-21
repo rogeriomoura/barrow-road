@@ -24,6 +24,7 @@ use crate::hud::chat::{chat_hit, ChatHit};
 use crate::hud::create::{apply_choice, create_hit};
 use crate::hud::death::death_hit;
 use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
+use crate::hud::doors::door_at;
 use crate::hud::fight::{fight_hit, fight_key, fights, FightHit};
 use crate::hud::inventory::{
     bag_menu, filled_bag_slot, release_action, slot_under, ui_action, BagDrag, UiAction,
@@ -496,6 +497,12 @@ impl App {
             self.use_station(x, y);
             return;
         }
+        if let Some(npc) =
+            door_at(&self.view, &self.camera, focus, view, mouse).map(|door| door.npc)
+        {
+            self.send(Cmd::Talk { npc });
+            return;
+        }
         let Some((x, y)) = ground_tile(&self.camera, focus, view, mouse) else {
             return;
         };
@@ -653,7 +660,10 @@ impl App {
         let mouse = scene_mouse(&layout, position);
         let picked = resource_at(&self.view.resources, &self.camera, focus, scene, mouse)
             .map(|node| (node.x, node.y))
-            .or_else(|| station_at(&self.view, &self.camera, focus, scene, mouse));
+            .or_else(|| station_at(&self.view, &self.camera, focus, scene, mouse))
+            .or_else(|| {
+                door_at(&self.view, &self.camera, focus, scene, mouse).map(|door| (door.x, door.y))
+            });
         let Some((x, y)) = picked.or_else(|| ground_tile(&self.camera, focus, scene, mouse)) else {
             return;
         };

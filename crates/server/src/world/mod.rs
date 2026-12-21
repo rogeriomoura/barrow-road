@@ -16,7 +16,9 @@ mod items;
 mod movement;
 mod npcs;
 mod quests;
+mod routine;
 mod saves;
+mod schedule;
 mod settings;
 mod shapes;
 mod shop;
@@ -66,6 +68,7 @@ use crate::world::npcs::{
 };
 use crate::world::npcs::{wild_spawns, Effect};
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
+use crate::world::routine::Caller;
 use crate::world::saves::{
     bank_from_save, hash_password, password_matches, skills_from_save, slots_from_save, Joining,
 };
@@ -160,6 +163,9 @@ pub struct World {
     pub(crate) dev: bool,
     pub(crate) clock: Clock,
     pub(crate) now: GameTime,
+    /// What the person being knocked for says before their usual words.
+    pub(crate) greeting: Option<&'static str>,
+    pub(crate) callers: Vec<Caller>,
 }
 
 impl World {
@@ -197,7 +203,7 @@ impl World {
             npc(ID_THANE, NpcKind::Thane, (32, 22), "Hollow Thane"),
         ];
         npcs.extend(wild_spawns());
-        Self {
+        let mut world = Self {
             tick: 0,
             next_player_id: 1,
             players: HashMap::new(),
@@ -219,7 +225,11 @@ impl World {
             dev: std::env::var_os("BARROW_DEV").is_some(),
             clock: Clock::Held(GameTime::default()),
             now: GameTime::default(),
-        }
+            greeting: None,
+            callers: Vec::new(),
+        };
+        world.settle();
+        world
     }
 
     pub fn handle(&mut self, command: Command) {
@@ -545,6 +555,7 @@ impl World {
             .iter()
             .filter(|npc| {
                 (npc.alive || corpse_visible(npc))
+                    && !npc.indoors()
                     && map::in_view(x, y, npc.x, npc.y)
                     && shown_to(you.quest, &you.journal, npc.kind)
             })
@@ -633,6 +644,8 @@ impl World {
             casts,
             marks,
             time: self.now,
+            doors: self.doors_in_view(x, y),
+            folk: self.whereabouts(),
         })
     }
 
