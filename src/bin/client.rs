@@ -1304,9 +1304,7 @@ fn paint(
     paint_bars(
         buffer, width, height, &layout, view, camera, focus, viewport, now,
     );
-    paint_quest_marks(
-        buffer, width, height, &layout, view, camera, focus, viewport, now, time_secs,
-    );
+    paint_quest_marks(&layout, view, camera, focus, viewport, now, time_secs);
     paint_popups(
         buffer, width, height, &layout, view, camera, focus, viewport, now,
     );
@@ -7060,9 +7058,6 @@ fn paint_bar(
 }
 
 fn paint_quest_marks(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
     layout: &Layout,
     view: &View,
     camera: &Camera,
@@ -7075,50 +7070,57 @@ fn paint_quest_marks(
         return;
     };
     let tick = view.tick();
-    for sprite in view.npcs.values() {
-        if !offers_quest(you, &sprite.kind) {
-            continue;
-        }
-        let (x, y) = sprite.motion.at(now, tick);
-        paint_quest_glyph(
-            buffer,
-            width,
-            height,
-            layout,
-            camera,
-            focus,
-            viewport,
-            (x + 0.5, y + 0.5, ground::foot_z(x, y) + 1.55),
-            time_secs,
-        );
+    let mut marks: Vec<_> = view
+        .npcs
+        .values()
+        .filter_map(|sprite| {
+            let mark = quest_mark(you, &sprite.kind)?;
+            let (x, y) = sprite.motion.at(now, tick);
+            let phase = sprite.id as f32 * 1.7;
+            quest_mark_box(
+                layout,
+                camera,
+                focus,
+                viewport,
+                (x + 0.5, y + 0.5, ground::foot_z(x, y)),
+                time_secs + phase,
+            )
+            .map(|rect| (rect, mark))
+        })
+        .collect();
+    marks.sort_by_key(|(rect, _)| rect.w);
+    for (rect, mark) in marks {
+        paint_icon(Picture::Mark(mark), rect);
     }
 }
 
-fn paint_quest_glyph(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+fn quest_mark_box(
     layout: &Layout,
     camera: &Camera,
     focus: (f32, f32, f32),
     viewport: Viewport,
-    point: (f32, f32, f32),
+    (x, y, foot): (f32, f32, f32),
     time_secs: f32,
-) {
-    let Some(screen) = camera.project(point, focus, viewport) else {
-        return;
-    };
-    if screen.x < viewport.x
-        || screen.y < viewport.y
-        || screen.x >= viewport.x + viewport.w
-        || screen.y >= viewport.y + viewport.h
+) -> Option<HitBox> {
+    let low = camera.project((x, y, foot + 1.22), focus, viewport)?;
+    let high = camera.project((x, y, foot + 1.82), focus, viewport)?;
+    if low.x < viewport.x
+        || low.y < viewport.y
+        || low.x >= viewport.x + viewport.w
+        || low.y >= viewport.y + viewport.h
     {
-        return;
+        return None;
     }
-    let (wx, wy) = scene_to_window(layout, screen.x, screen.y);
-    let top = wy - 5 + ((time_secs * 3.0).sin() * 2.0).round() as i32;
-    fill_rect(buffer, width, height, wx - 1, top, 2, 7, HOVER);
-    fill_rect(buffer, width, height, wx - 1, top + 9, 2, 2, HOVER);
+    let (wx, wy) = scene_to_window(layout, low.x, low.y);
+    let (_, top) = scene_to_window(layout, high.x, high.y);
+    let side = (((wy - top) as f32 * 1.25).clamp(18.0, 46.0) as i32) & !1;
+    let bob = (time_secs * 2.6).sin() * side as f32 * 0.07;
+    Some(HitBox {
+        x: wx - side / 2,
+        y: wy - side + bob.round() as i32,
+        w: side,
+        h: side,
+    })
 }
 
 fn paint_popups(
@@ -7536,65 +7538,68 @@ fn quest_marks(stage: QuestStage) -> &'static [&'static str] {
     }
 }
 
-fn offers_quest(you: &SelfView, kind: &str) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum QuestMark {
+    Available,
+    TurnIn,
+}
+
+fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
+    let after = |id: QuestId| journal_stage(you, id) == SideStage::Done;
     match kind {
-        "marshal" => matches!(
-            you.quest,
-            QuestStage::NotStarted
-                | QuestStage::SealFound
-                | QuestStage::TurnedIn
-                | QuestStage::CaptainDown
-        ),
-        "miller" => side_offer(you, QuestId::Hides, ItemKind::Hide, 3),
-        "scout" => side_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
-        "apothecary" => side_offer(you, QuestId::Herbs, ItemKind::Herb, 2),
-        "hermit" => side_offer(you, QuestId::Locket, ItemKind::Locket, 1),
-        "priest" => journal_stage(you, QuestId::Waystone) == SideStage::NotStarted,
-        "woodcutter" => {
-            side_offer(you, QuestId::Timber, ItemKind::Log, 6)
-                || (journal_stage(you, QuestId::Timber) == SideStage::Done
-                    && gear_offer(you, QuestId::Watch, ItemKind::Bow, 0))
-        }
-        "mason" => {
-            side_offer(you, QuestId::Quarry, ItemKind::Ore, 4)
-                || (journal_stage(you, QuestId::Quarry) == SideStage::Done
-                    && gear_offer(you, QuestId::Edge, ItemKind::Blade, 0))
-                || (journal_stage(you, QuestId::Edge) == SideStage::Done
-                    && gear_offer(you, QuestId::Redblade, ItemKind::Blade, 1))
-        }
-        "fisher" => {
-            side_offer(you, QuestId::Catch, ItemKind::Fish, 3)
-                || (journal_stage(you, QuestId::Catch) == SideStage::Done
-                    && count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
-        }
-        _ => false,
+        "marshal" => match you.quest {
+            QuestStage::NotStarted | QuestStage::TurnedIn => Some(QuestMark::Available),
+            QuestStage::SealFound | QuestStage::CaptainDown => Some(QuestMark::TurnIn),
+            _ => None,
+        },
+        "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
+        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
+        "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2),
+        "hermit" => count_offer(you, QuestId::Locket, ItemKind::Locket, 1),
+        "priest" => (journal_stage(you, QuestId::Waystone) == SideStage::NotStarted)
+            .then_some(QuestMark::Available),
+        "woodcutter" => count_offer(you, QuestId::Timber, ItemKind::Log, 6).or_else(|| {
+            after(QuestId::Timber)
+                .then(|| gear_offer(you, QuestId::Watch, ItemKind::Bow, 0))
+                .flatten()
+        }),
+        "mason" => count_offer(you, QuestId::Quarry, ItemKind::Ore, 4)
+            .or_else(|| {
+                after(QuestId::Quarry)
+                    .then(|| gear_offer(you, QuestId::Edge, ItemKind::Blade, 0))
+                    .flatten()
+            })
+            .or_else(|| {
+                after(QuestId::Edge)
+                    .then(|| gear_offer(you, QuestId::Redblade, ItemKind::Blade, 1))
+                    .flatten()
+            }),
+        "fisher" => count_offer(you, QuestId::Catch, ItemKind::Fish, 3).or_else(|| {
+            after(QuestId::Catch)
+                .then(|| count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
+                .flatten()
+        }),
+        _ => None,
     }
 }
 
-fn gear_offer(you: &SelfView, id: QuestId, kind: ItemKind, min_tier: u8) -> bool {
+fn gear_offer(you: &SelfView, id: QuestId, kind: ItemKind, min_tier: u8) -> Option<QuestMark> {
     match journal_stage(you, id) {
-        SideStage::NotStarted => true,
+        SideStage::NotStarted => Some(QuestMark::Available),
         SideStage::Accepted => you
             .slots
             .iter()
-            .any(|slot| slot.kind == kind && slot.count > 0 && slot.tier >= min_tier),
-        SideStage::Done => false,
+            .any(|slot| slot.kind == kind && slot.count > 0 && slot.tier >= min_tier)
+            .then_some(QuestMark::TurnIn),
+        SideStage::Done => None,
     }
 }
 
-fn count_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> bool {
+fn count_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> Option<QuestMark> {
     match journal_stage(you, id) {
-        SideStage::NotStarted => true,
-        SideStage::Accepted => carried(you, kind) >= need,
-        SideStage::Done => false,
-    }
-}
-
-fn side_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> bool {
-    match journal_stage(you, id) {
-        SideStage::NotStarted => true,
-        SideStage::Accepted => carried(you, kind) >= need,
-        SideStage::Done => false,
+        SideStage::NotStarted => Some(QuestMark::Available),
+        SideStage::Accepted => (carried(you, kind) >= need).then_some(QuestMark::TurnIn),
+        SideStage::Done => None,
     }
 }
 
@@ -8942,6 +8947,7 @@ enum Shape {
     Ring((f32, f32), f32, f32),
     Rect((f32, f32), (f32, f32), f32),
     Capsule((f32, f32), (f32, f32), f32),
+    Arc((f32, f32), f32, f32, f32, f32),
 }
 
 impl Shape {
@@ -8970,11 +8976,26 @@ impl Shape {
                 let t = ((pax * bax + pay * bay) / (bax * bax + bay * bay)).clamp(0.0, 1.0);
                 ((pax - bax * t).powi(2) + (pay - bay * t).powi(2)).sqrt() - r
             }
+            Shape::Arc((cx, cy), r, w, start, sweep) => {
+                let (dx, dy) = (px - cx, py - cy);
+                let turn = (dy.atan2(dx) - start).rem_euclid(std::f32::consts::TAU);
+                if turn <= sweep {
+                    return ((dx * dx + dy * dy).sqrt() - r).abs() - w * 0.5;
+                }
+                [start, start + sweep]
+                    .into_iter()
+                    .map(|angle| {
+                        let (ex, ey) = (cx + angle.cos() * r, cy + angle.sin() * r);
+                        ((px - ex).powi(2) + (py - ey).powi(2)).sqrt() - w * 0.5
+                    })
+                    .fold(f32::MAX, f32::min)
+            }
         }
     }
 }
 
 const ICON_OUTLINE: u32 = 0x15110d;
+#[cfg(test)]
 const ALL_ITEMS: [ItemKind; 20] = [
     ItemKind::Coin,
     ItemKind::Meat,
@@ -8997,10 +9018,6 @@ const ALL_ITEMS: [ItemKind; 20] = [
     ItemKind::Bow,
     ItemKind::Arrow,
 ];
-
-fn item_index(kind: ItemKind) -> u8 {
-    ALL_ITEMS.iter().position(|item| *item == kind).unwrap_or(0) as u8
-}
 
 fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
     use Shape::*;
@@ -9171,6 +9188,139 @@ struct IconBitmap {
     pixels: Vec<(u32, u8)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Picture {
+    Item(ItemKind, u8),
+    Mark(QuestMark),
+}
+
+impl Picture {
+    fn key(self) -> (u8, u8, u8) {
+        match self {
+            Picture::Item(kind, tier) => (0, kind as u8, tier),
+            Picture::Mark(mark) => (1, mark as u8, 0),
+        }
+    }
+}
+
+struct Ink {
+    outline: f32,
+    edge: u32,
+    shadow: f32,
+    glow: Option<u32>,
+}
+
+fn rasterize_picture(picture: Picture, side: usize) -> IconBitmap {
+    match picture {
+        Picture::Item(kind, _) => rasterize_icon(kind, side),
+        Picture::Mark(mark) => rasterize_layers(
+            &mark_layers(mark),
+            side,
+            &Ink {
+                outline: 0.07,
+                edge: 0x241503,
+                shadow: 0.045,
+                glow: (mark == QuestMark::TurnIn).then_some(0xffd84a),
+            },
+        ),
+    }
+}
+
+const MARK_GOLD: u32 = 0xffcf2e;
+
+fn mark_layers(mark: QuestMark) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    match mark {
+        QuestMark::Available => vec![
+            (Capsule((0.5, 0.17), (0.5, 0.55), 0.115), MARK_GOLD),
+            (Circle((0.5, 0.81), 0.105), MARK_GOLD),
+        ],
+        QuestMark::TurnIn => vec![
+            (
+                Arc((0.5, 0.36), 0.155, 0.175, 160f32.to_radians(), 285f32.to_radians()),
+                MARK_GOLD,
+            ),
+            (Capsule((0.525, 0.52), (0.5, 0.6), 0.088), MARK_GOLD),
+            (Circle((0.5, 0.81), 0.095), MARK_GOLD),
+        ],
+    }
+}
+
+fn over(top: (u32, f32), bottom: (u32, f32)) -> (u32, f32) {
+    let alpha = top.1 + bottom.1 * (1.0 - top.1);
+    if alpha <= 0.0 {
+        return (top.0, 0.0);
+    }
+    (mix_color(bottom.0, top.0, top.1 / alpha), alpha)
+}
+
+fn bevel(shape: Shape, point: (f32, f32), distance: f32, base: u32, texel: f32) -> u32 {
+    let color = shade_by_height(base, point.1);
+    let depth = -distance;
+    let rim = (1.0 - depth / 0.07).clamp(0.0, 1.0);
+    if rim <= 0.0 {
+        return color;
+    }
+    let e = texel * 0.75;
+    let nx = shape.distance((point.0 + e, point.1)) - shape.distance((point.0 - e, point.1));
+    let ny = shape.distance((point.0, point.1 + e)) - shape.distance((point.0, point.1 - e));
+    let length = (nx * nx + ny * ny).sqrt();
+    if length < 1e-6 {
+        return color;
+    }
+    let lit = (-0.55 * nx - 0.83 * ny) / length;
+    if lit > 0.0 {
+        mix_color(color, 0xffffff, rim * lit * 0.5)
+    } else {
+        mix_color(color, 0x000000, rim * -lit * 0.35)
+    }
+}
+
+fn rasterize_layers(layers: &[(Shape, u32)], side: usize, ink: &Ink) -> IconBitmap {
+    let texel = 1.0 / side.max(1) as f32;
+    let outline = ink.outline.max(texel * 1.3);
+    let cover = |distance: f32| (0.5 - distance / texel).clamp(0.0, 1.0);
+    let soft = |distance: f32| (0.5 - distance / (texel * 2.5)).clamp(0.0, 1.0);
+    let silhouette = |point: (f32, f32)| {
+        layers
+            .iter()
+            .map(|(shape, _)| shape.distance(point))
+            .fold(f32::MAX, f32::min)
+    };
+    let mut pixels = Vec::with_capacity(side * side);
+    for y in 0..side {
+        for x in 0..side {
+            let point = ((x as f32 + 0.5) * texel, (y as f32 + 0.5) * texel);
+            let mut nearest = f32::MAX;
+            let mut color = ink.edge;
+            let mut paint = 0.0f32;
+            for &(shape, base) in layers {
+                let distance = shape.distance(point);
+                nearest = nearest.min(distance);
+                let alpha = cover(distance);
+                if alpha > 0.0 {
+                    color = mix_color(color, bevel(shape, point, distance, base, texel), alpha);
+                    paint = paint + alpha * (1.0 - paint);
+                }
+            }
+            let body = (color, cover(nearest - outline).max(paint));
+            let mut under = (0x000000, 0.0);
+            if let Some(glow) = ink.glow {
+                let reach = ((1.0 - (nearest - outline) / 0.12).clamp(0.0, 1.0)).powi(2);
+                let border = point.0.min(1.0 - point.0).min(point.1).min(1.0 - point.1);
+                under = (glow, reach * 0.6 * (border / 0.08).clamp(0.0, 1.0));
+            }
+            if ink.shadow > 0.0 {
+                let cast = silhouette((point.0 - ink.shadow * 0.6, point.1 - ink.shadow));
+                under = over((0x000000, soft(cast - outline) * 0.55), under);
+            }
+            let (color, alpha) = over(body, under);
+            pixels.push((color, (alpha * 255.0).round() as u8));
+        }
+    }
+    IconBitmap { side, pixels }
+}
+
 fn rasterize_icon(kind: ItemKind, side: usize) -> IconBitmap {
     let layers = icon_layers(kind);
     let texel = 1.0 / side.max(1) as f32;
@@ -9200,7 +9350,7 @@ fn rasterize_icon(kind: ItemKind, side: usize) -> IconBitmap {
 }
 
 struct IconRun {
-    kind: ItemKind,
+    picture: Picture,
     rect: HitBox,
 }
 
@@ -9213,11 +9363,15 @@ enum Overlay {
 thread_local! {
     static ICON_RUNS: std::cell::RefCell<Vec<IconRun>> = const { std::cell::RefCell::new(Vec::new()) };
     static OVERLAYS: std::cell::RefCell<Vec<Overlay>> = const { std::cell::RefCell::new(Vec::new()) };
-    static ICONS: std::cell::RefCell<HashMap<(u8, usize), IconBitmap>> = std::cell::RefCell::new(HashMap::new());
+    static ICONS: std::cell::RefCell<HashMap<((u8, u8, u8), usize), IconBitmap>> = std::cell::RefCell::new(HashMap::new());
 }
 
 fn paint_item_icon(kind: ItemKind, rect: HitBox) {
-    ICON_RUNS.with(|runs| runs.borrow_mut().push(IconRun { kind, rect }));
+    paint_icon(Picture::Item(kind, 0), rect);
+}
+
+fn paint_icon(picture: Picture, rect: HitBox) {
+    ICON_RUNS.with(|runs| runs.borrow_mut().push(IconRun { picture, rect }));
 }
 
 fn overlay(item: Overlay) {
@@ -9239,8 +9393,8 @@ fn flush_icons(screen: &mut [u32], size: FrameSize) {
         for run in &runs {
             let side = (run.rect.w.min(run.rect.h) * scale).max(1) as usize;
             let bitmap = cache
-                .entry((item_index(run.kind), side))
-                .or_insert_with(|| rasterize_icon(run.kind, side));
+                .entry((run.picture.key(), side))
+                .or_insert_with(|| rasterize_picture(run.picture, side));
             let x0 = run.rect.x * scale + (run.rect.w * scale - side as i32) / 2;
             let y0 = run.rect.y * scale + (run.rect.h * scale - side as i32) / 2;
             blit_icon(screen, size, (x0, y0), bitmap);
@@ -9968,6 +10122,10 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn offers_quest(you: &SelfView, kind: &str) -> bool {
+        quest_mark(you, kind).is_some()
+    }
 
     #[test]
     fn a_retina_window_draws_at_half_size_and_large_screens_scale_up() {
@@ -11725,48 +11883,20 @@ mod tests {
         }
     }
 
-    fn gold_pixels(buffer: &[u32], width: i32) -> Vec<(i32, i32)> {
-        buffer
-            .iter()
-            .enumerate()
-            .filter(|(_, px)| **px == HOVER)
-            .map(|(index, _)| {
-                let index = index as i32;
-                (index % width, index / width)
-            })
-            .collect()
-    }
-
-    fn assert_bar_and_dot(pixels: &[(i32, i32)]) {
-        let mut ys: Vec<i32> = pixels.iter().map(|(_, y)| *y).collect();
-        ys.sort();
-        ys.dedup();
-        let mut gap = None;
-        for pair in ys.windows(2) {
-            if pair[1] - pair[0] > 1 {
-                assert!(gap.is_none(), "one gap between the bar and the dot");
-                gap = Some((pair[0], pair[1]));
-            }
-        }
-        let (bar_end, dot_start) = gap.expect("a separated dot");
-        let bar: Vec<i32> = ys.iter().copied().filter(|y| *y <= bar_end).collect();
-        let dot: Vec<i32> = ys.iter().copied().filter(|y| *y >= dot_start).collect();
-        assert_eq!(bar.len(), 7);
-        assert_eq!(dot.len(), 2);
-        assert_eq!(dot_start - bar_end, 3);
-        for y in ys {
-            let mut xs: Vec<i32> = pixels
+    fn queued_marks() -> Vec<(QuestMark, HitBox)> {
+        ICON_RUNS.with(|runs| {
+            runs.borrow()
                 .iter()
-                .filter(|(_, py)| *py == y)
-                .map(|(x, _)| *x)
-                .collect();
-            xs.sort();
-            assert_eq!(xs, vec![xs[0], xs[0] + 1]);
-        }
+                .filter_map(|run| match run.picture {
+                    Picture::Mark(mark) => Some((mark, run.rect)),
+                    Picture::Item(..) => None,
+                })
+                .collect()
+        })
     }
 
     #[test]
-    fn a_quest_mark_paints_a_yellow_bar_and_dot() {
+    fn quest_npcs_get_a_big_bobbing_mark_over_their_heads() {
         let now = Instant::now();
         let mut view = View::new("Ada", "test");
         view.you = Some(traveler(QuestStage::NotStarted, vec![], vec![]));
@@ -11776,46 +11906,57 @@ mod tests {
         view.npcs.insert(marshal.id, marshal);
         view.npcs.insert(wolf.id, wolf);
         view.npcs.insert(shop.id, shop);
-        let layout = Layout {
-            view_x: 0,
-            view_y: 0,
-            view_w: 160,
-            view_h: 120,
-        };
+        let layout = layout(1100, 760);
         let viewport = scene_viewport(&layout);
         let camera = Camera::new();
         let focus = (8.5, 8.5, ground::foot_z(8.0, 8.0) + 0.45);
-        let mut buffer = vec![0u32; 160 * 120];
-        paint_quest_marks(
-            &mut buffer,
-            160,
-            120,
-            &layout,
-            &view,
-            &camera,
-            focus,
-            viewport,
-            now,
-            0.0,
-        );
-        let marks = gold_pixels(&buffer, 160);
-        assert_eq!(marks.len(), 18);
-        assert_bar_and_dot(&marks);
-        assert!(buffer.iter().all(|px| *px == 0 || *px == HOVER));
+        clear_text();
+        paint_quest_marks(&layout, &view, &camera, focus, viewport, now, 0.0);
+        let marks = queued_marks();
+        assert_eq!(marks.len(), 1);
+        let (mark, rect) = marks[0];
+        assert_eq!(mark, QuestMark::Available);
+        assert!(rect.h >= 18, "a mark this close is at least 18px, got {}", rect.h);
+        let head = camera
+            .project((8.5, 8.5, ground::foot_z(8.0, 8.0) + 1.0), focus, viewport)
+            .unwrap();
+        let (hx, hy) = scene_to_window(&layout, head.x, head.y);
+        assert!((rect.x + rect.w / 2 - hx).abs() <= 2);
+        assert!(rect.y + rect.h <= hy, "the mark sits above the head");
 
-        let mut hidden = vec![0xabcdu32; 160 * 120];
-        paint_quest_glyph(
-            &mut hidden,
-            160,
-            120,
-            &layout,
-            &camera,
-            focus,
-            viewport,
-            camera.eye(focus),
-            0.0,
-        );
-        assert!(hidden.iter().all(|px| *px == 0xabcd));
+        view.you = Some(traveler(QuestStage::SealFound, vec![], vec![]));
+        clear_text();
+        paint_quest_marks(&layout, &view, &camera, focus, viewport, now, 0.6);
+        let turned = queued_marks();
+        assert_eq!(turned.len(), 1);
+        assert_eq!(turned[0].0, QuestMark::TurnIn);
+        assert_ne!(turned[0].1.y, rect.y, "the mark bobs over time");
+
+        let mut far = camera;
+        far.distance *= 2.5;
+        clear_text();
+        paint_quest_marks(&layout, &view, &far, focus, viewport, now, 0.0);
+        let small = queued_marks();
+        assert!(small[0].1.h <= turned[0].1.h);
+        assert!(small[0].1.h >= 18);
+
+        clear_text();
+        assert!(quest_mark_box(&layout, &camera, focus, viewport, camera.eye(focus), 0.0).is_none());
+        hide_text_under(rect);
+        assert!(queued_marks().is_empty());
+    }
+
+    #[test]
+    fn the_two_quest_marks_are_different_glyphs() {
+        let available = rasterize_picture(Picture::Mark(QuestMark::Available), 40);
+        let turn_in = rasterize_picture(Picture::Mark(QuestMark::TurnIn), 40);
+        assert_ne!(available.pixels, turn_in.pixels);
+        for mark in [&available, &turn_in] {
+            let solid = mark.pixels.iter().filter(|(_, alpha)| *alpha > 200).count();
+            assert!(solid > 40 * 40 / 10);
+            let corner = mark.pixels[0].1;
+            assert!(corner < 40, "the box corner stays clear");
+        }
     }
 
     #[test]
