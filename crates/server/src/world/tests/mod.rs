@@ -3,6 +3,7 @@ pub(crate) mod bank;
 pub(crate) mod barrow;
 pub(crate) mod bench;
 pub(crate) mod casting;
+pub(crate) mod chat;
 pub(crate) mod clock;
 pub(crate) mod combat;
 pub(crate) mod crafting;

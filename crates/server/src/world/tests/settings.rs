@@ -126,7 +126,8 @@ fn a_player_who_walked_somewhere_or_felled_a_tree_strikes_back_once_done() {
     for _ in 0..crate::world::gathering::GATHER_TICKS + 2 {
         world.step();
     }
-    assert_eq!(world.players[&id].intent, Intent::None);
+    assert_eq!(world.players[&id].intent, Intent::Gather(tree));
+    assert!(world.work_of(id).is_none());
     wolf_bites(&mut world, id);
     assert_eq!(world.players[&id].intent, Intent::Attack(ID_WOLF));
 }

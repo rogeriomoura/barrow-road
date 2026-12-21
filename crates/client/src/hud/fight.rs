@@ -56,10 +56,15 @@ pub(crate) fn fight_key(key: &Key, shift: bool, style: FightStyle) -> Option<Fig
     }
 }
 
+/// Whether the player can fight at all, and so sees the bar and has its keys.
+pub(crate) fn fights(you: &SelfView) -> bool {
+    you.shaped && you.hp > 0
+}
+
 /// The bar fills the strip between the message log and the tabs. When the
 /// stone bar is there, it sits on top of it.
 pub(crate) fn fight_bar(layout: &Layout, you: &SelfView) -> Option<FightBar> {
-    if !you.shaped || you.hp <= 0 {
+    if !fights(you) {
         return None;
     }
     let log = message_panel(layout);

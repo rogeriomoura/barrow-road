@@ -1,10 +1,12 @@
 pub(crate) mod actors;
 pub(crate) mod bank;
+pub(crate) mod chat;
 pub(crate) mod create;
 pub(crate) mod dialogue;
 pub(crate) mod fight;
 pub(crate) mod hud;
 pub(crate) mod icons;
+pub(crate) mod keys;
 pub(crate) mod loot;
 pub(crate) mod menus;
 pub(crate) mod minimap;

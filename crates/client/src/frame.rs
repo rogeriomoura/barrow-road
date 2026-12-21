@@ -148,7 +148,7 @@ pub(crate) fn paint(
             paint_death(canvas, &layout, you, cursor);
         }
     }
-    paint_say_bar(canvas, say);
+    paint_say_bar(canvas, view, say);
     if world_map {
         paint_world_map(canvas, &layout, view, now);
     }

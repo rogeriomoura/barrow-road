@@ -5,6 +5,7 @@
 
 mod bank;
 mod casting;
+mod chat;
 mod clock;
 mod combat;
 mod crafting;
@@ -50,6 +51,7 @@ use crate::proto::{
 use crate::gear::Worn;
 use crate::settings::Settings;
 
+use crate::world::chat::Pace;
 use crate::world::combat::{hit_visible, PLAYER_HP};
 use crate::world::crafting::Campfire;
 use crate::world::gathering::{resource_nodes, ResourceNode};
@@ -122,6 +124,7 @@ pub(crate) struct Player {
     pub(crate) vigour: u32,
     pub(crate) primed: bool,
     pub(crate) labor: u32,
+    pub(crate) haul: u32,
     pub(crate) stones: Vec<Element>,
     pub(crate) statuses: Vec<Effect>,
     pub(crate) ward: Option<Charm>,
@@ -131,6 +134,7 @@ pub(crate) struct Player {
     pub(crate) bank: Vec<Stack>,
     pub(crate) inbox: Vec<Message>,
     pub(crate) held_messages: Vec<Message>,
+    pub(crate) pace: Pace,
     pub(crate) outbound: mpsc::Sender<Snapshot>,
 }
 
@@ -276,6 +280,7 @@ impl World {
                 piece,
                 count,
             } => self.withdraw(player, piece, count),
+            Command::Speak { player, to, text } => self.speak(player, to, text),
             Command::Style { player, style } => self.set_style(player, style),
             Command::Special { player } => self.special(player),
             Command::Disconnect { player } => self.disconnect(player),
@@ -389,6 +394,7 @@ impl World {
                 vigour: 0,
                 primed: false,
                 labor: 0,
+                haul: 0,
                 stones: Vec::new(),
                 statuses: Vec::new(),
                 ward: None,
@@ -398,6 +404,7 @@ impl World {
                 bank,
                 inbox: Vec::new(),
                 held_messages: Vec::new(),
+                pace: Pace::default(),
                 outbound,
             },
         );
@@ -722,10 +729,7 @@ impl World {
 
     pub(crate) fn log(&mut self, id: u64, channel: Channel, text: impl Into<String>) {
         if let Some(player) = self.players.get_mut(&id) {
-            player.inbox.push(Message {
-                channel,
-                text: text.into(),
-            });
+            player.inbox.push(Message::new(channel, text));
         }
     }
 

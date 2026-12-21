@@ -9,15 +9,24 @@ use crate::styles::FightStyle;
 pub enum SettingKey {
     AutoRetaliate,
     MinimapColours,
+    LargeChat,
+    ArrowWalk,
 }
 
 impl SettingKey {
-    pub const ALL: [SettingKey; 2] = [SettingKey::AutoRetaliate, SettingKey::MinimapColours];
+    pub const ALL: [SettingKey; 4] = [
+        SettingKey::AutoRetaliate,
+        SettingKey::MinimapColours,
+        SettingKey::LargeChat,
+        SettingKey::ArrowWalk,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             SettingKey::AutoRetaliate => "Auto-retaliate",
             SettingKey::MinimapColours => "Minimap colours",
+            SettingKey::LargeChat => "Large chat text",
+            SettingKey::ArrowWalk => "Arrow keys walk",
         }
     }
 
@@ -25,6 +34,8 @@ impl SettingKey {
         match self {
             SettingKey::AutoRetaliate => "Fight back when attacked while idle or working",
             SettingKey::MinimapColours => "Use blue and orange instead of green and red",
+            SettingKey::LargeChat => "Bigger letters in the messages and the chat line",
+            SettingKey::ArrowWalk => "Arrows walk and Shift+arrows turn the view, not the reverse",
         }
     }
 }
@@ -36,6 +47,10 @@ pub struct Settings {
     #[serde(default)]
     pub minimap_colours: bool,
     #[serde(default)]
+    pub large_chat: bool,
+    #[serde(default)]
+    pub arrow_walk: bool,
+    #[serde(default)]
     pub style: FightStyle,
 }
 
@@ -44,6 +59,8 @@ impl Default for Settings {
         Self {
             auto_retaliate: true,
             minimap_colours: false,
+            large_chat: false,
+            arrow_walk: false,
             style: FightStyle::default(),
         }
     }
@@ -54,6 +71,8 @@ impl Settings {
         match key {
             SettingKey::AutoRetaliate => self.auto_retaliate,
             SettingKey::MinimapColours => self.minimap_colours,
+            SettingKey::LargeChat => self.large_chat,
+            SettingKey::ArrowWalk => self.arrow_walk,
         }
     }
 
@@ -61,6 +80,8 @@ impl Settings {
         match key {
             SettingKey::AutoRetaliate => self.auto_retaliate = on,
             SettingKey::MinimapColours => self.minimap_colours = on,
+            SettingKey::LargeChat => self.large_chat = on,
+            SettingKey::ArrowWalk => self.arrow_walk = on,
         }
     }
 }
@@ -74,6 +95,7 @@ mod tests {
         let settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(settings.auto_retaliate);
         assert!(!settings.minimap_colours);
+        assert!(!settings.large_chat && !settings.arrow_walk);
         assert_eq!(settings.style, FightStyle::Balanced);
         assert_eq!(settings, Settings::default());
     }
