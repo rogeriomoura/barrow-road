@@ -34,6 +34,8 @@ pub(crate) fn item_title(kind: ItemKind) -> &'static str {
         ItemKind::HideCap => "Hide cap",
         ItemKind::HideBody => "Hide body",
         ItemKind::HideChaps => "Hide chaps",
+        ItemKind::WardPaste => "Ward paste",
+        ItemKind::ThaneRing => "Thane's ring",
     }
 }
 

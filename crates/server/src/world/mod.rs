@@ -50,10 +50,10 @@ use crate::world::items::{
     add_stack, empty_slots, slot_states, GroundItem, Stack, SLOTS, STARTING_COINS,
 };
 use crate::world::npcs::{
-    captain_shown, npc, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
+    npc, shown_to, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
     ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_MAREN, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN,
-    ID_RAT, ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA,
-    ID_WOLF_NORTH, ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
+    ID_RAT, ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_THANE,
+    ID_WILLA, ID_WOLF_NORTH, ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
 };
 use crate::world::npcs::{wild_spawns, Effect};
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
@@ -94,7 +94,6 @@ pub(crate) struct Player {
     pub(crate) max_hp: i32,
     pub(crate) quest: QuestStage,
     pub(crate) journal: Vec<QuestProgress>,
-    pub(crate) waystone_seen: bool,
     pub(crate) settings: Settings,
     pub(crate) dialogue: Option<Dialogue>,
     pub(crate) slots: [Option<Stack>; SLOTS],
@@ -175,6 +174,7 @@ impl World {
             npc(ID_TAM, NpcKind::Quarryhand, (88, 33), "Tam"),
             npc(ID_DORR, NpcKind::Pondhand, (32, 61), "Dorr"),
             npc(ID_MAREN, NpcKind::Banker, (6, 10), "Maren"),
+            npc(ID_THANE, NpcKind::Thane, (32, 22), "Hollow Thane"),
         ];
         npcs.extend(wild_spawns());
         Self {
@@ -288,7 +288,6 @@ impl World {
         let mut slots = empty_slots();
         let mut xp = starting_xp();
         let mut journal = fresh_journal();
-        let mut waystone_seen = false;
         let mut settings = Settings::default();
         let mut weapon = None;
         let mut armor = None;
@@ -320,7 +319,6 @@ impl World {
             slots = slots_from_save(&save);
             xp = skills_from_save(&save);
             journal = journal_from_save(&save);
-            waystone_seen = save.waystone_seen;
             settings = save.settings;
             weapon = save.weapon;
             armor = save.armor;
@@ -359,7 +357,6 @@ impl World {
                 max_hp,
                 quest,
                 journal,
-                waystone_seen,
                 settings,
                 dialogue: None,
                 slots,
@@ -439,7 +436,7 @@ impl World {
         self.tick += 1;
         self.regrow();
         self.players_act();
-        self.note_waystones();
+        self.note_visits();
         self.npcs_act();
         self.shut_banks();
         self.weather_statuses();
@@ -524,7 +521,7 @@ impl World {
             .filter(|npc| {
                 (npc.alive || corpse_visible(npc))
                     && map::in_view(x, y, npc.x, npc.y)
-                    && captain_shown(you.quest, npc.kind)
+                    && shown_to(you.quest, &you.journal, npc.kind)
             })
             .map(|npc| ActorView {
                 id: npc.id,

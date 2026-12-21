@@ -2,33 +2,13 @@ use crate::proto::{ItemKind, QuestId, SideStage, Skill};
 
 use crate::world::items::Stack;
 use crate::world::npcs::{NpcKind, ID_NELL, ID_ROWAN, ID_WOLF};
-use crate::world::tests::{boost, count, give, heard, mark, side, speak, stand, world};
+use crate::world::tests::{
+    boost, count, give, heard, mark, options, pick, side, stand, talk_to, world,
+};
 use crate::world::World;
 
-fn pick(world: &mut World, id: u64, option: &str) {
-    let options = world.players[&id]
-        .dialogue
-        .as_ref()
-        .unwrap()
-        .options
-        .clone();
-    let index = options
-        .iter()
-        .position(|line| line == option)
-        .unwrap_or_else(|| panic!("no {option:?} in {options:?}"));
-    world.choose(id, index as u8);
-}
-
 fn offers(world: &World, id: u64, option: &str) -> bool {
-    world.players[&id]
-        .dialogue
-        .as_ref()
-        .is_some_and(|talk| talk.options.iter().any(|line| line == option))
-}
-
-fn talk_to(world: &mut World, id: u64, npc: u64) {
-    stand(world, id, npc);
-    speak(world, id, npc);
+    options(world, id).iter().any(|line| line == option)
 }
 
 fn xp(world: &World, id: u64, skill: Skill) -> u32 {

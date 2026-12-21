@@ -1,4 +1,5 @@
 use crate::proto::{ItemKind, QuestId, SideStage};
+use crate::quests::WOKEN;
 
 use crate::world::quests::Line;
 use crate::world::World;
@@ -137,6 +138,10 @@ impl World {
     }
 
     pub(crate) fn talk_willa(&mut self, id: u64, npc_id: u64) {
+        if let Some((text, options)) = self.willa_ward_menu(id) {
+            self.say_menu(id, npc_id, "Willa", &text, &options);
+            return;
+        }
         let stage = self.side(id, QuestId::Herbs);
         let herbs = self.items(id, ItemKind::Herb);
         let (text, options): (&str, &[&str]) = match stage {
@@ -155,6 +160,9 @@ impl World {
     }
 
     pub(crate) fn choose_willa(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_willa_ward(id, choice) {
+            return;
+        }
         match choice {
             "Which leaves?" => self.say_menu(
                 id,
@@ -204,24 +212,28 @@ impl World {
     pub(crate) fn talk_oss(&mut self, id: u64, npc_id: u64) {
         let stage = self.side(id, QuestId::Locket);
         let locket = self.items(id, ItemKind::Locket) > 0;
-        let (text, options): (&str, &[&str]) = match stage {
+        let (text, mut options) = match stage {
             SideStage::NotStarted => (
-                "The shrine took something of mine.",
-                &["What was it?", "Not now."],
+                "The shrine took something of mine.".to_string(),
+                vec!["What was it?", "Not now."],
             ),
-            SideStage::Accepted if locket => ("Is that my locket?", &["Yes.", "Not now."]),
-            SideStage::Accepted => ("The skeletons still have my locket.", &["Goodbye."]),
-            SideStage::Done => ("The shrine is quiet with the locket home.", &["Goodbye."]),
+            SideStage::Accepted if locket => {
+                ("Is that my locket?".to_string(), vec!["Yes.", "Not now."])
+            }
+            SideStage::Accepted => (
+                "The skeletons still have my locket.".to_string(),
+                vec!["Goodbye."],
+            ),
+            SideStage::Done => self.oss_barrow_menu(id),
         };
-        let mut options = options.to_vec();
         if let Some(stones) = self.stones_option(id) {
             options.insert(options.len() - 1, stones);
         }
-        self.say_menu(id, npc_id, "Oss", text, &options);
+        self.say_menu(id, npc_id, "Oss", &text, &options);
     }
 
     pub(crate) fn choose_oss(&mut self, id: u64, npc_id: u64, choice: &str) {
-        if self.choose_stones(id, npc_id, choice) {
+        if self.choose_stones(id, npc_id, choice) || self.choose_oss_barrow(id, choice) {
             return;
         }
         match choice {
@@ -271,13 +283,15 @@ impl World {
     }
 
     pub(crate) fn talk_pellin(&mut self, id: u64, npc_id: u64) {
-        let stage = self.side(id, QuestId::Waystone);
-        let seen = self
-            .players
-            .get(&id)
-            .map(|player| player.waystone_seen)
-            .unwrap_or(false);
-        let (text, options): (&str, &[&str]) = match stage {
+        let progress = self.progress(id, QuestId::Waystone);
+        let seen = progress.step >= WOKEN;
+        if progress.stage == SideStage::Done {
+            if let Some((text, options)) = self.pellin_wake_menu(id) {
+                self.say_menu(id, npc_id, "Pellin", &text, &options);
+                return;
+            }
+        }
+        let (text, options): (&str, &[&str]) = match progress.stage {
             SideStage::NotStarted => (
                 "The waystone at the shrine has gone quiet.",
                 &["What should I do?", "Not now."],
@@ -296,6 +310,9 @@ impl World {
     }
 
     pub(crate) fn choose_pellin(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_pellin_wake(id, choice) {
+            return;
+        }
         match choice {
             "What should I do?" => self.say_menu(
                 id,
@@ -315,12 +332,7 @@ impl World {
                 );
             }
             "The road is marked, then." => {
-                let seen = self
-                    .players
-                    .get(&id)
-                    .map(|player| player.waystone_seen)
-                    .unwrap_or(false);
-                if !seen {
+                if self.progress(id, QuestId::Waystone).step < WOKEN {
                     self.say_menu(
                         id,
                         npc_id,

@@ -1,6 +1,8 @@
 use barrow_proto::proto::{QuestId, QuestProgress, QuestStage, SelfView, SideStage};
 
-use barrow_proto::quests::{progress_in, DEEP_CUT_COAL, WARDEN_MARKED, WOLVES_TO_CULL};
+use barrow_proto::quests::{
+    progress_in, DEEP_CUT_COAL, THANE_DOWN, WARDEN_MARKED, WOKEN, WOLVES_TO_CULL,
+};
 
 use crate::hud::quest_marks::quest_objective;
 use crate::layout::{INV_ROWS, SLOT_PX};
@@ -13,7 +15,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 19] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 23] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -61,6 +63,18 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 19] = [
     ),
     (QuestId::Rope, "rope", "two hides and a log for Nell's well"),
     (QuestId::Wolves, "wolves", "kill wolves east of the square"),
+    (QuestId::Bones, "bones", "five bones for Oss to lay to rest"),
+    (QuestId::Ward, "ward", "three herbs and two bones for Willa"),
+    (
+        QuestId::Wake,
+        "wake",
+        "stand on the waystone with Willa's paste",
+    ),
+    (
+        QuestId::Thane,
+        "thane",
+        "put down the Hollow Thane in the crypt",
+    ),
 ];
 
 fn objective(progress: &QuestProgress, base: &str) -> String {
@@ -71,6 +85,10 @@ fn objective(progress: &QuestProgress, base: &str) -> String {
         }
         QuestId::Wolves if progress.count >= WOLVES_TO_CULL => "tell Rowan it is quiet".into(),
         QuestId::Wolves => format!("{base} ({}/{WOLVES_TO_CULL})", progress.count),
+        QuestId::Waystone | QuestId::Wake if progress.step >= WOKEN => {
+            "tell Pellin at the chapel".into()
+        }
+        QuestId::Thane if progress.step >= THANE_DOWN => "bring the Thane's ring to Oss".into(),
         QuestId::Stones if progress.step >= 1 => "tell Oss the spark ran through".into(),
         _ => base.into(),
     }

@@ -59,6 +59,7 @@ pub(crate) fn kind_color(kind: &str) -> u32 {
         "bear" => 0xb8743c,
         "barrow spider" => 0xc8506a,
         "barrow wight" => 0xe0608a,
+        "hollow thane" => 0xff5a3c,
         "marshal" => MARSHAL,
         "townsfolk" => 0x8fb35a,
         "miller" => 0xd8cfb8,

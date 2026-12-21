@@ -43,7 +43,8 @@ pub(crate) struct SaveFile {
     pub(crate) quest: QuestStage,
     #[serde(default)]
     pub(crate) journal: Vec<QuestProgress>,
-    #[serde(default)]
+    /// Only in older saves; the visit is now the journal entry's step.
+    #[serde(default, skip_serializing)]
     pub(crate) waystone_seen: bool,
     #[serde(default)]
     pub(crate) inventory: Vec<ItemKind>,
@@ -105,7 +106,7 @@ impl World {
             hp: player.hp,
             quest: player.quest,
             journal: player.journal.clone(),
-            waystone_seen: player.waystone_seen,
+            waystone_seen: false,
             inventory: Vec::new(),
             slots: player
                 .slots

@@ -41,7 +41,7 @@ impl World {
     }
 
     /// Checks a fight a player has picked: the target is there, alive, a
-    /// foe, and (for the captain) theirs to fight. Logs why not and drops
+    /// foe, and (for quest foes) theirs to fight. Logs why not and drops
     /// the intent when it fails.
     pub(crate) fn fight_guard(&mut self, id: u64, npc_id: u64) -> Option<(i32, i32)> {
         let Some((kind, alive, npc_pos)) = self.npc_brief(npc_id) else {
@@ -58,21 +58,14 @@ impl World {
             self.clear_intent(id);
             return None;
         }
-        if kind == NpcKind::Captain {
-            let allowed = self
-                .players
-                .get(&id)
-                .map(|player| player.quest == QuestStage::KeepAccepted)
-                .unwrap_or(false);
-            if !allowed {
-                self.log(
-                    id,
-                    Channel::System,
-                    "The captain is not yours to fight yet.",
-                );
-                self.clear_intent(id);
-                return None;
-            }
+        if !self.may_meet(id, kind) {
+            self.log(
+                id,
+                Channel::System,
+                format!("The {} is not yours to fight yet.", kind.noun()),
+            );
+            self.clear_intent(id);
+            return None;
         }
         if !alive {
             self.log(
@@ -282,9 +275,15 @@ impl World {
             NpcKind::Skeleton => {
                 self.drop_loot(id, tile, noun, ItemKind::Bone, 1);
                 self.drop_coins(id, tile, noun, 2, 6);
-                if self.side(id, QuestId::Locket) == SideStage::Accepted && !self.locket_out(id) {
+                if self.side(id, QuestId::Locket) == SideStage::Accepted
+                    && !self.item_out(id, ItemKind::Locket)
+                {
                     self.drop_loot(id, tile, noun, ItemKind::Locket, 1);
                 }
+            }
+            NpcKind::Thane => {
+                self.drop_mob_loot(id, kind, tile);
+                self.thane_falls(id, tile);
             }
             NpcKind::Marshal
             | NpcKind::Townsfolk

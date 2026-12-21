@@ -7,41 +7,13 @@ use crate::world::items::empty_slots;
 use crate::world::npcs::{ID_MARSHAL, ID_SELA, ID_TAM};
 use crate::world::quests::shown_journal;
 use crate::world::tests::{
-    count, give, heard, mark, node_at, place, quiet_mobs, side, speak, stand, world,
+    count, give, heard, mark, node_at, options, pick, place, quiet_mobs, said, side, speak,
+    talk_to, world,
 };
 use crate::world::World;
 
 const OLD_SAVE: &str = include_str!("fixtures/old_twelve_quests.json");
 const FORGE_SIDE: (i32, i32) = (91, 32);
-
-fn options(world: &World, id: u64) -> Vec<String> {
-    world.players[&id]
-        .dialogue
-        .as_ref()
-        .map(|dialogue| dialogue.options.clone())
-        .unwrap_or_default()
-}
-
-fn text(world: &World, id: u64) -> String {
-    world.players[&id]
-        .dialogue
-        .as_ref()
-        .map(|dialogue| dialogue.text.clone())
-        .unwrap_or_default()
-}
-
-fn pick(world: &mut World, id: u64, option: &str) {
-    let index = options(world, id)
-        .iter()
-        .position(|line| line == option)
-        .unwrap_or_else(|| panic!("no {option:?} in {:?}", options(world, id)));
-    world.choose(id, index as u8);
-}
-
-fn talk_to(world: &mut World, id: u64, npc: u64) {
-    stand(world, id, npc);
-    speak(world, id, npc);
-}
 
 fn set_level(world: &mut World, id: u64, skill: Skill, level: u32) {
     world.players.get_mut(&id).unwrap().xp[skill as usize] = xp_for_level(level);
@@ -83,7 +55,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     let (mut world, id) = forge_ready("forge-arc");
 
     talk_to(&mut world, id, ID_SELA);
-    assert!(text(&world, id).contains("wants a bellows"));
+    assert!(said(&world, id).contains("wants a bellows"));
     pick(&mut world, id, "What does it need?");
     pick(&mut world, id, "I'll bring them.");
     assert_eq!(side(&world, id, QuestId::Bellows), SideStage::Accepted);
@@ -99,7 +71,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     assert_eq!(xp(&world, id, Skill::Blacksmithing), smith_before + 150);
 
     talk_to(&mut world, id, ID_TAM);
-    assert!(text(&world, id).contains("Mining 30"));
+    assert!(said(&world, id).contains("Mining 30"));
     assert!(!options(&world, id).contains(&"How much does she need?".to_string()));
     set_level(&mut world, id, Skill::Mining, 30);
     speak(&mut world, id, ID_TAM);
@@ -121,7 +93,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     talk_to(&mut world, id, ID_TAM);
     pick(&mut world, id, "Take the coal.");
     assert_eq!(world.progress(id, QuestId::DeepCut).count, 1);
-    assert!(text(&world, id).contains("1 of six"));
+    assert!(said(&world, id).contains("1 of six"));
     give(&mut world, id, 3, ItemKind::Coal, 7, 0, 0);
     let mining_before = xp(&world, id, Skill::Mining);
     speak(&mut world, id, ID_TAM);
@@ -149,7 +121,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     assert_eq!(xp(&world, id, Skill::Defence), defence_before + 200);
 
     talk_to(&mut world, id, ID_SELA);
-    assert!(text(&world, id).contains("Blacksmithing 36"));
+    assert!(said(&world, id).contains("Blacksmithing 36"));
     assert_eq!(options(&world, id), vec!["Goodbye.".to_string()]);
     set_level(&mut world, id, Skill::Blacksmithing, 36);
     speak(&mut world, id, ID_SELA);
@@ -189,7 +161,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     );
     assert!(world.players[&id].weapon.is_none());
     speak(&mut world, id, ID_SELA);
-    assert!(text(&world, id).contains("The Marshal has your blade"));
+    assert!(said(&world, id).contains("The Marshal has your blade"));
 
     let attack_before = xp(&world, id, Skill::Attack);
     let smith_before = xp(&world, id, Skill::Blacksmithing);
@@ -200,7 +172,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     assert_eq!(xp(&world, id, Skill::Attack), attack_before + 300);
     assert_eq!(xp(&world, id, Skill::Blacksmithing), smith_before + 300);
     speak(&mut world, id, ID_MARSHAL);
-    assert!(text(&world, id).contains("warden"));
+    assert!(said(&world, id).contains("warden"));
 }
 
 #[test]
@@ -211,12 +183,12 @@ fn each_forge_quest_waits_for_the_one_before_it() {
     mark(&mut world, id, QuestId::Edge, SideStage::Done);
     mark(&mut world, id, QuestId::Redblade, SideStage::Accepted);
     talk_to(&mut world, id, ID_SELA);
-    assert!(!text(&world, id).contains("bellows"));
+    assert!(!said(&world, id).contains("bellows"));
 
     set_level(&mut world, id, Skill::Mining, 50);
     talk_to(&mut world, id, ID_TAM);
     assert!(!options(&world, id).contains(&"How much does she need?".to_string()));
-    assert!(text(&world, id).contains("Sela works the quarry"));
+    assert!(said(&world, id).contains("Sela works the quarry"));
 
     mark(&mut world, id, QuestId::Redblade, SideStage::Done);
     mark(&mut world, id, QuestId::Bellows, SideStage::Done);
@@ -227,11 +199,11 @@ fn each_forge_quest_waits_for_the_one_before_it() {
     assert!(world.can_start(id, QuestId::WatchMail));
     assert!(!world.can_start(id, QuestId::WardenBlade));
     talk_to(&mut world, id, ID_SELA);
-    assert!(text(&world, id).contains("Marshal sent word"));
+    assert!(said(&world, id).contains("Marshal sent word"));
 
     mark(&mut world, id, QuestId::DeepCut, SideStage::NotStarted);
     talk_to(&mut world, id, ID_MARSHAL);
-    assert_eq!(text(&world, id), "Rest while you can.");
+    assert_eq!(said(&world, id), "Rest while you can.");
 
     mark(&mut world, id, QuestId::DeepCut, SideStage::Done);
     mark(&mut world, id, QuestId::WatchMail, SideStage::Done);
@@ -265,7 +237,7 @@ fn sela_refuses_rough_steel_and_the_marshal_keeps_it_until_there_is_room() {
     }
     talk_to(&mut world, id, ID_MARSHAL);
     pick(&mut world, id, "I've come for the blade.");
-    assert!(text(&world, id).contains("pack is full"));
+    assert!(said(&world, id).contains("pack is full"));
     assert_eq!(side(&world, id, QuestId::WardenBlade), SideStage::Accepted);
     world.players.get_mut(&id).unwrap().slots[5] = None;
     speak(&mut world, id, ID_MARSHAL);

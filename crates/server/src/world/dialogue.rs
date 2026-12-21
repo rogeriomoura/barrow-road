@@ -67,7 +67,8 @@ impl World {
             | NpcKind::Brute
             | NpcKind::Bear
             | NpcKind::Spider
-            | NpcKind::Wight => {}
+            | NpcKind::Wight
+            | NpcKind::Thane => {}
         }
     }
 
@@ -160,7 +161,8 @@ impl World {
             | NpcKind::Brute
             | NpcKind::Bear
             | NpcKind::Spider
-            | NpcKind::Wight => {}
+            | NpcKind::Wight
+            | NpcKind::Thane => {}
         }
     }
 
