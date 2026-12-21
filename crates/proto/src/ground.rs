@@ -9,9 +9,29 @@ pub const ANVIL: char = 'A';
 pub const TREES: [char; 3] = ['^', 'T', 'Y'];
 pub const ROCKS: [char; 4] = ['u', 'n', 'e', 'k'];
 
+/// Solid props placed around the points of interest. None of them is a
+/// resource node.
+///
+/// `f` fence, `P` palisade, `S` standing stone, `O` well, `M` market stall,
+/// `X` crates and barrels, `L` log pile, `l` chopping block, `D` training
+/// dummy, `N` tent, `K` keep wall, `G` grave marker, `Z` dead tree, `C` cart,
+/// `I` lamp post, `V` campfire, `o` bush, `Q` quarry face, `E` scaffold,
+/// `R` ruined wall, `U` signpost, `v` lookout tower, `h` hut, `p` chapel,
+/// `s` cut stone, `x` drying rack, `w` boat, `0` stone coffin, `m` haystack,
+/// `@` sealed barrow door, `b` barrow mound.
+pub const PROPS: [char; 31] = [
+    'f', 'P', 'S', 'O', 'M', 'X', 'L', 'l', 'D', 'N', 'K', 'G', 'Z', 'C', 'I', 'V', 'o', 'Q', 'E',
+    'R', 'U', 'v', 'h', 'p', 's', 'x', 'w', '0', 'm', '@', 'b',
+];
+
+/// Walkable floors: `.` grass, `g` meadow, `,` earth, `=` road, `+` cobble,
+/// `c` crypt, `j` jetty planks, `r` crop rows, `q` gravel, `a` grave soil.
+pub const FLOORS: [char; 10] = ['.', 'g', ',', '=', '+', 'c', 'j', 'r', 'q', 'a'];
+
 /// Solid tiles. Everything else in the legend can be walked.
 pub fn blocks(ch: char) -> bool {
     matches!(ch, '#' | 'H' | 'W' | 'B' | '~' | FURNACE | ANVIL)
+        || PROPS.contains(&ch)
         || tree_tier(ch).is_some()
         || rock_ore(ch).is_some()
 }
@@ -77,6 +97,26 @@ mod tests {
         for ch in ['.', ',', '=', '+', 'c', 'g', 'd'] {
             assert!(!blocks(ch), "{ch}");
         }
+    }
+
+    #[test]
+    fn props_block_and_floors_do_not() {
+        for ch in PROPS {
+            assert!(blocks(ch), "{ch}");
+            assert!(tree_tier(ch).is_none() && rock_ore(ch).is_none(), "{ch}");
+            assert!(!FLOORS.contains(&ch), "{ch}");
+        }
+        for ch in FLOORS {
+            assert!(!blocks(ch), "{ch}");
+        }
+        let mut all: Vec<char> = PROPS.iter().chain(FLOORS.iter()).copied().collect();
+        all.extend(TREES);
+        all.extend(ROCKS);
+        all.extend(['#', 'H', 'W', 'B', '~', FURNACE, ANVIL]);
+        let count = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), count);
     }
 
     #[test]

@@ -1,11 +1,13 @@
-//! Fixed tiles for the first chapter: a town on the western flat, the road,
-//! and the barrow on the high ground. South of the ridge is the mill. A road
-//! crosses the river to the waystone.
+//! Fixed tiles for the valley: a town on the western flat, the road, and the
+//! barrow on the high ground. South of the ridge is the mill on its race. A
+//! bridge crosses the river to the waystone and the hamlets past it.
 //!
 //! Cobble fills the square inside the east wall. The street runs through the
 //! gate and widens into the road, which climbs past the wolf range to the
-//! single door in the mound. Inside, the crypt is open except for two pillars.
-//! The captain's tents sit on the plateau north of the barrow.
+//! single door in the mound. Inside, the crypt is open except for two pillars
+//! and the bandits' camp. The captain holds the old keep on the plateau north
+//! of the barrow. Props (fences, stones, tents, carts) are legend tiles, so
+//! the server paths around everything the client draws as solid.
 //!
 //! Paths are computed here so a client cannot offer a route through a wall.
 //! It names a destination. The server walks the tiles itself.
@@ -179,6 +181,9 @@ fn compute_tile(x: i32, y: i32) -> char {
     if timber(x, y) {
         return 'H';
     }
+    if let Some(ch) = feature(x, y) {
+        return ch;
+    }
     if town_wall(x, y) {
         return 'W';
     }
@@ -191,14 +196,23 @@ fn compute_tile(x: i32, y: i32) -> char {
     if on_road(x, y) {
         return '=';
     }
-    if shrine_plaza(x, y) {
+    if shrine_plaza(x, y) || keep_cobble(x, y) {
         return '+';
     }
     if crypt(x, y) {
         return 'c';
     }
+    if grave_soil(x, y) {
+        return 'a';
+    }
+    if gravel(x, y) {
+        return 'q';
+    }
+    if fields(x, y) {
+        return 'r';
+    }
     if camp(x, y) {
-        return camp_floor(x, y);
+        return ',';
     }
     if in_town(x, y) {
         return town_floor(x, y);
@@ -210,8 +224,12 @@ fn compute_tile(x: i32, y: i32) -> char {
         || holt_yard(x, y)
         || quarry_ground(x, y)
         || pond_yard(x, y)
+        || new_yards(x, y)
     {
         return ',';
+    }
+    if border_bush(x, y) {
+        return 'o';
     }
     if meadow(x, y) {
         return 'g';
@@ -346,7 +364,14 @@ fn reconstruct(parent: &[u32], start: usize, end: usize) -> Vec<(i32, i32)> {
 }
 
 fn on_road(x: i32, y: i32) -> bool {
-    town_road(x, y) || shrine_road(x, y) || mill_road(x, y) || country_road(x, y)
+    town_road(x, y) || shrine_road(x, y) || mill_road(x, y) || country_road(x, y) || lane(x, y)
+}
+
+fn lane(x: i32, y: i32) -> bool {
+    let keep = (x == 32 && (13..=17).contains(&y)) || (y == 17 && (19..=32).contains(&x));
+    let ruin = x == 47 && (12..=23).contains(&y);
+    let farm = y == 58 && (33..=50).contains(&x);
+    keep || ruin || farm
 }
 
 fn town_road(x: i32, y: i32) -> bool {
@@ -379,9 +404,10 @@ fn beside_road(x: i32, y: i32) -> bool {
 fn timber(x: i32, y: i32) -> bool {
     in_box(x, y, 2, 2, 3, 3)
         || in_box(x, y, 7, 2, 8, 3)
-        || in_box(x, y, 2, 10, 3, 11)
-        || (in_box(x, y, 30, 5, 31, 6) && (x, y) != (30, 6))
+        || in_box(x, y, 16, 1, 17, 2)
         || in_box(x, y, 34, 10, 35, 11)
+        || in_box(x, y, 52, 55, 53, 56)
+        || in_box(x, y, 56, 55, 58, 56)
         || in_box(x, y, 14, 42, 15, 43)
         || in_box(x, y, 72, 14, 73, 15)
         || in_box(x, y, 78, 14, 79, 15)
@@ -410,16 +436,21 @@ fn barrow_pillar(x: i32, y: i32) -> bool {
 }
 
 fn crypt(x: i32, y: i32) -> bool {
-    let mound = (23..=33).contains(&x) && (21..=31).contains(&y);
-    let bones = (51..=60).contains(&x) && (26..=32).contains(&y);
-    mound || bones
+    (23..=33).contains(&x) && (21..=31).contains(&y)
 }
 
 fn water(x: i32, y: i32) -> bool {
     let pond = (15..=18).contains(&x) && (30..=33).contains(&y);
     let river = (36..=38).contains(&x) && (14..=33).contains(&y) && y != 24;
     let east_pond = (65..=68).contains(&x) && (30..=33).contains(&y);
-    pond || river || east_pond || nim_pond(x, y)
+    pond || river || east_pond || nim_pond(x, y) || millrace(x, y)
+}
+
+fn millrace(x: i32, y: i32) -> bool {
+    let race = x == 13 && (33..=48).contains(&y);
+    let head = (x, y) == (14, 33);
+    let tail = in_box(x, y, 11, 47, 12, 49);
+    race || head || tail
 }
 
 fn nim_pond(x: i32, y: i32) -> bool {
@@ -430,14 +461,6 @@ fn nim_pond(x: i32, y: i32) -> bool {
 
 fn camp(x: i32, y: i32) -> bool {
     (29..=35).contains(&x) && (4..=12).contains(&y)
-}
-
-fn camp_floor(x: i32, y: i32) -> char {
-    if y == 4 || y == 12 || x == 29 || x == 35 {
-        '.'
-    } else {
-        ','
-    }
 }
 
 fn in_town(x: i32, y: i32) -> bool {
@@ -504,9 +527,223 @@ fn pond_yard(x: i32, y: i32) -> bool {
     (25..=34).contains(&x) && (59..=63).contains(&y)
 }
 
+/// Props by place. Each block is one point of interest; lines of fence and
+/// wall leave gaps where a path goes through.
+fn feature(x: i32, y: i32) -> Option<char> {
+    if let Some(&(_, _, ch)) = PROPS.iter().find(|prop| (prop.0, prop.1) == (x, y)) {
+        return Some(ch);
+    }
+    if in_box(x, y, 2, 10, 3, 11) {
+        return Some('p');
+    }
+    if in_box(x, y, 33, 5, 34, 6)
+        || in_box(x, y, 24, 22, 25, 23)
+        || in_box(x, y, 7, 55, 8, 56)
+        || in_box(x, y, 10, 55, 11, 56)
+    {
+        return Some('N');
+    }
+    if keep_wall(x, y) {
+        return Some('K');
+    }
+    if fence(x, y) {
+        return Some('f');
+    }
+    if palisade(x, y) {
+        return Some('P');
+    }
+    if quarry_face(x, y) {
+        return Some('Q');
+    }
+    if ruin_wall(x, y) {
+        return Some('R');
+    }
+    if barrow_mound(x, y) {
+        return Some(if (x, y) == SEALED_DOOR { '@' } else { 'b' });
+    }
+    if JETTY.contains(&(x, y)) {
+        return Some('j');
+    }
+    None
+}
+
+const SEALED_DOOR: (i32, i32) = (55, 35);
+const JETTY: [(i32, i32); 5] = [(36, 64), (36, 65), (36, 66), (37, 66), (38, 66)];
+
+const PROPS: [(i32, i32, char); 82] = [
+    (5, 5, 'O'),
+    (8, 9, 'M'),
+    (9, 5, 'M'),
+    (9, 8, 'X'),
+    (1, 4, 'I'),
+    (9, 3, 'I'),
+    (6, 12, 'I'),
+    (15, 6, 'U'),
+    (13, 2, 'C'),
+    (17, 4, 'C'),
+    (12, 4, 'X'),
+    (15, 1, 'm'),
+    (30, 5, 'v'),
+    (30, 10, 'D'),
+    (30, 12, 'D'),
+    (30, 8, 'V'),
+    (35, 4, 'X'),
+    (35, 8, 'X'),
+    (27, 24, 'V'),
+    (32, 31, 'X'),
+    (33, 28, 'X'),
+    (29, 21, '0'),
+    (24, 30, '0'),
+    (24, 33, 'Z'),
+    (33, 34, 'Z'),
+    (35, 19, 'Z'),
+    (19, 30, 'Z'),
+    (57, 21, 'S'),
+    (59, 21, 'S'),
+    (55, 23, 'S'),
+    (55, 25, 'S'),
+    (61, 23, 'S'),
+    (61, 25, 'S'),
+    (57, 27, 'S'),
+    (59, 27, 'S'),
+    (53, 27, 'G'),
+    (52, 29, 'G'),
+    (53, 31, 'G'),
+    (55, 32, 'G'),
+    (57, 30, 'G'),
+    (59, 29, 'G'),
+    (59, 31, 'G'),
+    (51, 22, 'Z'),
+    (62, 30, 'Z'),
+    (50, 34, 'Z'),
+    (62, 21, 'h'),
+    (63, 20, 'L'),
+    (64, 22, 'x'),
+    (74, 14, 'L'),
+    (75, 14, 'L'),
+    (77, 15, 'l'),
+    (80, 16, 'C'),
+    (100, 33, 'E'),
+    (100, 34, 'E'),
+    (91, 37, 'C'),
+    (88, 38, 's'),
+    (89, 38, 's'),
+    (91, 29, 's'),
+    (35, 66, 'w'),
+    (28, 60, 'x'),
+    (33, 60, 'x'),
+    (32, 59, 'X'),
+    (9, 58, 'V'),
+    (6, 60, 'X'),
+    (7, 60, 'X'),
+    (12, 60, 'X'),
+    (12, 54, 'v'),
+    (4, 55, 'o'),
+    (14, 54, 'o'),
+    (14, 60, 'o'),
+    (15, 59, 'o'),
+    (49, 7, 'Z'),
+    (43, 10, 'o'),
+    (51, 9, 'o'),
+    (46, 10, 'S'),
+    (55, 57, 'O'),
+    (60, 56, 'm'),
+    (61, 56, 'm'),
+    (59, 57, 'C'),
+    (62, 57, 'X'),
+    (64, 31, 'o'),
+    (69, 32, 'o'),
+];
+
+fn keep_wall(x: i32, y: i32) -> bool {
+    let ring = ((x == 28 || x == 36) && (3..=13).contains(&y))
+        || ((y == 3 || y == 13) && (28..=36).contains(&x));
+    let gate = (x, y) == (32, 13);
+    let breach = x == 28 && (8..=9).contains(&y);
+    ring && !gate && !breach
+}
+
+fn keep_cobble(x: i32, y: i32) -> bool {
+    x == 32 && (9..=12).contains(&y)
+}
+
+fn fence(x: i32, y: i32) -> bool {
+    let town = y == 13 && (1..=9).contains(&x) && x != 5;
+    let carter = (y == 5 && (11..=18).contains(&x) && x != 14) || (x == 19 && (1..=5).contains(&y));
+    let grove =
+        (x == 71 && (13..=17).contains(&y) && y != 16) || (y == 13 && (72..=80).contains(&x));
+    let farm_ring = ((x == 49 || x == 63) && (59..=66).contains(&y))
+        || ((y == 59 || y == 66) && (49..=63).contains(&x));
+    let farm_gates = [(51, 59), (60, 59), (56, 66), (49, 62)];
+    town || carter || grove || (farm_ring && !farm_gates.contains(&(x, y)))
+}
+
+fn palisade(x: i32, y: i32) -> bool {
+    let hideout = ((x == 5 || x == 13) && (53..=61).contains(&y))
+        || ((y == 53 || y == 61) && (5..=13).contains(&x));
+    let barricade = (x == 21 && (28..=31).contains(&y)) || (y == 19 && (23..=25).contains(&x));
+    (hideout && (x, y) != (13, 57)) || barricade
+}
+
+fn quarry_face(x: i32, y: i32) -> bool {
+    (y == 30 && (94..=102).contains(&x))
+        || (y == 29 && (96..=102).contains(&x))
+        || (x >= 101 && (29..=40).contains(&y))
+        || (y == 39 && (88..=102).contains(&x))
+        || (y == 40 && (90..=102).contains(&x))
+}
+
+fn ruin_wall(x: i32, y: i32) -> bool {
+    let ring = ((x == 44 || x == 50) && (6..=12).contains(&y))
+        || ((y == 6 || y == 12) && (44..=50).contains(&x));
+    let tower = in_box(x, y, 46, 8, 47, 9) && (x, y) != (47, 9);
+    let graveyard = (x == 50 && [26, 27, 29, 30, 32].contains(&y))
+        || (y == 33 && [51, 52, 53, 55, 56, 58, 59, 60].contains(&x))
+        || (x == 61 && [28, 29, 31, 32].contains(&y));
+    let gaps = [(47, 12), (44, 9), (50, 8), (48, 6), (45, 12)];
+    (ring && !gaps.contains(&(x, y))) || tower || graveyard
+}
+
+fn barrow_mound(x: i32, y: i32) -> bool {
+    let (dx, dy) = ((x - 55) as f32 / 3.5, (y - 37) as f32 / 2.3);
+    dx * dx + dy * dy <= 1.0
+}
+
+fn grave_soil(x: i32, y: i32) -> bool {
+    in_box(x, y, 51, 26, 60, 32)
+}
+
+fn gravel(x: i32, y: i32) -> bool {
+    let quarry = in_box(x, y, 95, 31, 100, 38);
+    let ruin = in_box(x, y, 45, 7, 49, 11);
+    let breach = x == 28 && (8..=9).contains(&y);
+    quarry || ruin || breach
+}
+
+fn fields(x: i32, y: i32) -> bool {
+    let farm = in_box(x, y, 50, 60, 62, 65) && x != 56;
+    let hermit = in_box(x, y, 62, 23, 63, 24);
+    let mill = in_box(x, y, 21, 49, 27, 52);
+    farm || hermit || mill
+}
+
+fn new_yards(x: i32, y: i32) -> bool {
+    let carter = in_box(x, y, 11, 1, 18, 4) || (x, y) == (14, 6);
+    let hideout = in_box(x, y, 6, 54, 12, 60) || (y == 57 && (13..=17).contains(&x));
+    let farm = in_box(x, y, 50, 54, 62, 58);
+    let farm_lane = x == 56 && (60..=66).contains(&y);
+    carter || hideout || farm || farm_lane
+}
+
+fn border_bush(x: i32, y: i32) -> bool {
+    let edge = x == 1 || y == 1 || x == WIDTH - 2 || y == HEIGHT - 2;
+    let seed = (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663)).rem_euclid(97);
+    edge && seed % 3 == 0 && !in_town(x, y)
+}
+
 fn ridge(x: i32, y: i32) -> bool {
     let east = x == 39 && (1..35).contains(&y) && !(22..=26).contains(&y);
-    let south = y == 35 && (1..39).contains(&x) && !(16..=20).contains(&x);
+    let south = y == 35 && (1..39).contains(&x) && !(16..=20).contains(&x) && x != 13;
     east || south || (x, y) == (39, 35)
 }
 
@@ -763,7 +1000,8 @@ mod tests {
         assert_eq!(tile_at(93, 34), ',');
         for x in 36..=40 {
             for y in 64..=67 {
-                assert_eq!(tile_at(x, y), '~', "{x},{y}");
+                let want = if JETTY.contains(&(x, y)) { 'j' } else { '~' };
+                assert_eq!(tile_at(x, y), want, "{x},{y}");
             }
         }
         assert!(DIRS
@@ -822,28 +1060,142 @@ mod tests {
         }
     }
 
+    fn reachable_from_spawn() -> Vec<bool> {
+        let mut seen = vec![false; CELLS];
+        let mut queue = VecDeque::from([SPAWN_TILE]);
+        seen[cell(SPAWN_TILE.0, SPAWN_TILE.1).unwrap()] = true;
+        while let Some((x, y)) = queue.pop_front() {
+            for (dx, dy) in DIRS {
+                let next = (x + dx, y + dy);
+                let Some(index) = cell(next.0, next.1) else {
+                    continue;
+                };
+                if seen[index] || !original_can_step((x, y), next) {
+                    continue;
+                }
+                seen[index] = true;
+                queue.push_back(next);
+            }
+        }
+        seen
+    }
+
     #[test]
-    fn patrol_ranges_stay_walkable() {
-        for x in 18..=28 {
-            for y in 42..=52 {
-                assert!(!is_wall(x, y), "{x},{y}");
+    fn patrol_ranges_stay_open_and_connected() {
+        let seen = reachable_from_spawn();
+        let ranges = [
+            (18, 42, 28, 52),
+            (14, 38, 24, 48),
+            (50, 22, 62, 34),
+            (56, 20, 64, 28),
+            (23, 21, 33, 31),
+            (29, 4, 35, 12),
+            (74, 14, 88, 26),
+            (88, 30, 100, 38),
+            (32, 60, 42, 68),
+            (2, 2, 9, 12),
+        ];
+        for (x0, y0, x1, y1) in ranges {
+            let mut open = 0;
+            let mut total = 0;
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    total += 1;
+                    if is_wall(x, y) {
+                        continue;
+                    }
+                    open += 1;
+                    assert!(seen[cell(x, y).unwrap()], "{x},{y} cut off");
+                }
+            }
+            assert!(open * 10 >= total * 6, "{x0},{y0}: {open}/{total}");
+        }
+    }
+
+    #[test]
+    fn no_walkable_tile_is_sealed_off() {
+        let seen = reachable_from_spawn();
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                if !is_wall(x, y) {
+                    assert!(seen[cell(x, y).unwrap()], "{x},{y} {}", tile_at(x, y));
+                }
             }
         }
-        for x in 14..=24 {
-            for y in 38..=48 {
-                let cottage = (14..=15).contains(&x) && (42..=43).contains(&y);
-                assert_eq!(is_wall(x, y), cottage, "{x},{y}");
+    }
+
+    #[test]
+    fn quest_tiles_stay_walkable() {
+        let seen = reachable_from_spawn();
+        let tiles = [
+            (33, 7),
+            (32, 22),
+            (18, 58),
+            (17, 34),
+            (7, 5),
+            (88, 33),
+            (58, 24),
+            (30, 6),
+            (59, 22),
+            (5, 9),
+            (5, 4),
+            (54, 28),
+            (56, 30),
+            (32, 61),
+            (34, 62),
+        ];
+        for (x, y) in tiles {
+            assert!(!is_wall(x, y), "{x},{y}");
+            assert!(seen[cell(x, y).unwrap()], "{x},{y}");
+        }
+        assert_eq!(tile_at(32, 22), 'c');
+        for (x, y) in [(66, 31), (65, 32)] {
+            assert_eq!(tile_at(x, y), '~', "{x},{y}");
+        }
+        let mut open = 0;
+        for x in 40..=90 {
+            for y in 60..=72 {
+                open += usize::from(!is_wall(x, y));
             }
         }
-        for x in 50..=62 {
-            for y in 22..=34 {
-                assert!(!is_wall(x, y), "{x},{y}");
-            }
+        assert!(open * 10 >= 51 * 13 * 9, "{open}");
+    }
+
+    #[test]
+    fn new_places_are_built_and_reached() {
+        let seen = reachable_from_spawn();
+        let places = [
+            ((14, 4), 'C', (13, 2)),
+            ((32, 14), 'K', (31, 13)),
+            ((9, 57), 'V', (9, 58)),
+            ((47, 11), 'R', (46, 9)),
+            ((55, 58), 'O', (55, 57)),
+            ((55, 34), '@', SEALED_DOOR),
+            ((36, 65), 'w', (35, 66)),
+        ];
+        for (stand, prop, at) in places {
+            assert_eq!(tile_at(at.0, at.1), prop, "{at:?}");
+            assert!(seen[cell(stand.0, stand.1).unwrap()], "{stand:?}");
+            assert!(chebyshev(stand, at) <= 2, "{stand:?}");
         }
-        for x in 56..=64 {
-            for y in 20..=28 {
-                assert!(!is_wall(x, y), "{x},{y}");
-            }
+        for (x, y) in JETTY {
+            assert_eq!(tile_at(x, y), 'j');
+            assert!(seen[cell(x, y).unwrap()], "{x},{y}");
+        }
+        assert_eq!(tile_at(37, 24), '=');
+        assert_eq!(tile_at(37, 23), '~');
+        assert_eq!(tile_at(37, 25), '~');
+    }
+
+    #[test]
+    fn every_tile_is_in_the_legend() {
+        for ch in encoded().chars().filter(|&ch| ch != '\n') {
+            let known = crate::ground::PROPS.contains(&ch)
+                || crate::ground::FLOORS.contains(&ch)
+                || crate::ground::tree_tier(ch).is_some()
+                || crate::ground::rock_ore(ch).is_some()
+                || matches!(ch, '#' | 'H' | 'W' | 'B' | '~' | 'F' | 'A');
+            assert!(known, "{ch}");
         }
     }
 }
