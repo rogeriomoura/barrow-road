@@ -15,7 +15,8 @@ Barrow Road is an original game. It is not affiliated with or endorsed by Jagex 
 - **Quests:** a main quest plus side quests, including the four-part *Sela's Forge* arc where each quest unlocks the next. Every quest pays xp in the skills it exercises. NPCs with a quest show a gold `!`, or a `?` when you can hand one in.
 - **Dialogue:** numbered answers you can click or pick with the number keys.
 - **Combat:**
-  - Hitsplats and hostile mobs that hunt you.
+  - Hitsplats, and mobs from level-3 rats to level-27 barrow wights. Some hunt you; foxes and bears only fight back.
+  - Higher-tier ore is guarded: copper and tin sit in a pit by town, iron by the ruined watchtower among bandit brutes and dire wolves, and coal on the barrow mound among wights and spiders.
   - Worn gear shows on your character, tinted by metal.
   - Kill loot is visible to the killer first.
 - **A hand-built valley:** a walled town with a market, well and chapel, a crenellated keep, the barrow mound and its crypt, a graveyard field, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower and a farmstead.
