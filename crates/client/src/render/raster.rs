@@ -206,30 +206,84 @@ fn worker_count() -> usize {
         std::thread::available_parallelism()
             .map(|count| count.get())
             .unwrap_or(4)
-            .clamp(1, 8)
+            .clamp(1, 16)
     })
 }
 
+type Job = &'static (dyn Fn() + Sync);
+
+struct Pool {
+    workers: Vec<std::sync::mpsc::Sender<(Job, std::sync::mpsc::Sender<bool>)>>,
+}
+
+thread_local! {
+    static IN_POOL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn pool() -> &'static std::sync::Mutex<Pool> {
+    static POOL: std::sync::OnceLock<std::sync::Mutex<Pool>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let workers = (1..worker_count())
+            .map(|index| {
+                let (tx, rx) = std::sync::mpsc::channel::<(Job, std::sync::mpsc::Sender<bool>)>();
+                std::thread::Builder::new()
+                    .name(format!("raster{index}"))
+                    .spawn(move || {
+                        IN_POOL.with(|flag| flag.set(true));
+                        while let Ok((job, done)) = rx.recv() {
+                            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                            let _ = done.send(ok.is_ok());
+                        }
+                    })
+                    .expect("spawn raster worker");
+                tx
+            })
+            .collect();
+        std::sync::Mutex::new(Pool { workers })
+    })
+}
+
+/// Runs `work` over `items` on this thread and the long-lived raster workers,
+/// so a frame does not spawn threads. Returns once every item is done.
 pub(crate) fn run_parallel<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
     let threads = worker_count().min(items.len());
-    if threads <= 1 {
+    if threads <= 1 || IN_POOL.with(|flag| flag.get()) {
         items.into_iter().for_each(work);
         return;
     }
     let queue = std::sync::Mutex::new(items.into_iter());
     let next = || queue.lock().ok().and_then(|mut items| items.next());
-    std::thread::scope(|scope| {
-        for _ in 1..threads {
-            scope.spawn(|| {
-                while let Some(item) = next() {
-                    work(item);
-                }
-            });
-        }
+    let drain = || {
         while let Some(item) = next() {
             work(item);
         }
-    });
+    };
+    let job: &(dyn Fn() + Sync) = &drain;
+    // SAFETY: the job borrows from this frame. It is only reachable through
+    // the workers' channels, and every worker reports back on `done` before
+    // this function returns, panics included, so no worker can call it later.
+    let job: Job = unsafe { std::mem::transmute::<&(dyn Fn() + Sync), Job>(job) };
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let sent = {
+        let pool = pool()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        pool.workers
+            .iter()
+            .take(threads - 1)
+            .filter(|worker| worker.send((job, done_tx.clone())).is_ok())
+            .count()
+    };
+    drop(done_tx);
+    let mine = std::panic::catch_unwind(std::panic::AssertUnwindSafe(drain));
+    let mut ok = mine.is_ok();
+    for _ in 0..sent {
+        ok &= done_rx.recv().unwrap_or(false);
+    }
+    if let Err(panic) = mine {
+        std::panic::resume_unwind(panic);
+    }
+    assert!(ok, "a raster worker panicked");
 }
 
 #[derive(Clone, Copy)]
@@ -487,8 +541,14 @@ pub(crate) struct Sky {
 }
 
 impl Sky {
-    pub(crate) fn fill(&self, color: &mut [u32], width: usize, row0: usize, height: usize) {
-        let ridges = self.backdrop.ridges(width);
+    pub(crate) fn fill(
+        &self,
+        ridges: &[(f32, f32)],
+        color: &mut [u32],
+        width: usize,
+        row0: usize,
+        height: usize,
+    ) {
         let horizon = self.backdrop.horizon;
         let tall = ridges.iter().fold(0.0f32, |high, ridge| high.max(ridge.0));
         let screen = height.max(1) as f32;
@@ -535,18 +595,24 @@ pub(crate) fn rasterize(
 ) {
     let pixels = width * height;
     let strip = SCENE_STRIP * width;
-    let strips: Vec<(usize, &mut [u32], &mut [f32])> = target.0[..pixels]
+    let ridges = match &prefill {
+        Prefill::Sky(sky) => sky.backdrop.ridges(width),
+        Prefill::Copy(..) => Vec::new(),
+    };
+    let bins = bin_strips(height.div_ceil(SCENE_STRIP), layers);
+    let strips: Vec<(usize, &mut [u32], &mut [f32], &[&Tri])> = target.0[..pixels]
         .chunks_mut(strip)
         .zip(target.1[..pixels].chunks_mut(strip))
+        .zip(bins.iter())
         .enumerate()
-        .map(|(index, (color, depth))| (index * SCENE_STRIP, color, depth))
+        .map(|(index, ((color, depth), bin))| (index * SCENE_STRIP, color, depth, &bin[..]))
         .collect();
-    run_parallel(strips, |(row0, color, depth)| {
+    run_parallel(strips, |(row0, color, depth, bin)| {
         let rows = color.len() / width;
         match &prefill {
             Prefill::Sky(sky) => {
                 let start = std::time::Instant::now();
-                sky.fill(color, width, row0, height);
+                sky.fill(&ridges, color, width, row0, height);
                 note(Phase::Sky, start);
                 depth.fill(f32::MAX);
             }
@@ -557,14 +623,26 @@ pub(crate) fn rasterize(
             }
         }
         let (top, bottom) = (row0 as i32, (row0 + rows) as i32);
-        for (solid, glazed) in layers {
-            for tri in solid.iter().chain(glazed.iter()) {
-                if tri.y1 > top && tri.y0 < bottom {
-                    raster_rows(tri, ground, color, depth, width, top, bottom);
-                }
-            }
+        for tri in bin {
+            raster_rows(tri, ground, color, depth, width, top, bottom);
         }
     });
+}
+
+/// Each strip's triangles, in drawing order: equal depths keep the first
+/// triangle drawn, so the order decides pixels.
+fn bin_strips<'a>(strips: usize, layers: &[(&'a [Tri], &'a [Tri])]) -> Vec<Vec<&'a Tri>> {
+    let mut bins: Vec<Vec<&Tri>> = (0..strips).map(|_| Vec::new()).collect();
+    for (solid, glazed) in layers {
+        for tri in solid.iter().chain(glazed.iter()) {
+            let first = tri.y0.max(0) as usize / SCENE_STRIP;
+            let last = ((tri.y1 - 1).max(0) as usize / SCENE_STRIP).min(strips.saturating_sub(1));
+            for bin in bins.iter_mut().take(last + 1).skip(first) {
+                bin.push(tri);
+            }
+        }
+    }
+    bins
 }
 
 pub(crate) fn split_layer(tris: Vec<Tri>) -> (Vec<Tri>, Vec<Tri>) {
