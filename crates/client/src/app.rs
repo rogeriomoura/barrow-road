@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use barrow_proto::chat::Audience;
 use barrow_proto::proto::{Channel, Message};
 use softbuffer::{Context, Surface};
 use tokio::sync::mpsc::UnboundedSender;
@@ -18,6 +19,7 @@ use crate::hud::bank::{
     bank_action, bank_menu, bank_window, banking, counter_frame, trading, BankDesk,
 };
 use crate::hud::buttons::{button_at, toggle_sheet};
+use crate::hud::chat::{chat_hit, ChatHit};
 use crate::hud::create::{apply_choice, create_hit};
 use crate::hud::death::death_hit;
 use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
@@ -102,6 +104,42 @@ pub(crate) struct App {
 }
 
 impl App {
+    pub(crate) fn new(
+        name: String,
+        view: View,
+        cmds: UnboundedSender<Cmd>,
+        incoming: std::sync::mpsc::Receiver<Incoming>,
+    ) -> Self {
+        Self {
+            name,
+            window: None,
+            surface: None,
+            cursor: None,
+            orbiting: false,
+            arrows: HeldArrows::default(),
+            last_frame: Instant::now(),
+            next_frame: Instant::now(),
+            focused: true,
+            occluded: false,
+            zoom: 0,
+            command_held: false,
+            shift_held: false,
+            say: String::new(),
+            sheet: None,
+            saw_shop: false,
+            menu: None,
+            drag: None,
+            world_map: false,
+            camera: Camera::new(),
+            epoch: Instant::now(),
+            frame: Vec::new(),
+            scene: SceneBuffer::new(),
+            cmds,
+            incoming,
+            view,
+        }
+    }
+
     fn command_actor(&mut self, id: u64, kind: &str) {
         let loaded = self
             .view
@@ -216,13 +254,13 @@ impl App {
                     .and_then(|you| you.dialogue.as_ref())
                     .map_or("The shop", |dialogue| dialogue.name.as_str())
                     .to_string();
-                self.view.push_log(Message {
-                    channel: Channel::System,
-                    text: format!(
+                self.view.push_log(Message::new(
+                    Channel::System,
+                    format!(
                         "{shopkeeper} won't buy the {}.",
                         item_title(kind).to_lowercase()
                     ),
-                });
+                ));
             }
             UiAction::Block => {}
         }
@@ -301,6 +339,10 @@ impl App {
             }
             Some(DialogueHit::Frame) => return,
             Some(DialogueHit::Outside) | None => {}
+        }
+        if let Some(hit) = chat_hit(&layout, &self.view, &self.say, position) {
+            self.click_chat(hit);
+            return;
         }
         if let Some(sheet) = button_at(&layout, position) {
             self.sheet = toggle_sheet(self.sheet, sheet);
@@ -618,10 +660,7 @@ impl App {
                 self.view.destination = Some((x, y));
                 self.send(Cmd::Walk { x, y });
             }
-            MenuAct::Examine(text) => self.view.push_log(Message {
-                channel: Channel::System,
-                text,
-            }),
+            MenuAct::Examine(text) => self.view.push_log(Message::new(Channel::System, text)),
             MenuAct::UseSlot(slot) => self.send(Cmd::Use { slot }),
             MenuAct::Split(slot) => self.send(Cmd::Split { slot }),
             MenuAct::Drop(slot) => self.send(Cmd::Drop { slot }),
@@ -631,6 +670,130 @@ impl App {
             MenuAct::Deposit { slot, count } => self.send(Cmd::Deposit { slot, count }),
             MenuAct::Withdraw { piece, count } => self.send(Cmd::Withdraw { piece, count }),
             MenuAct::Cancel => {}
+        }
+    }
+
+    pub(crate) fn key(&mut self, key: &Key, pressed: bool, repeat: bool) {
+        if self.arrows.set(key, pressed) || !pressed {
+            return;
+        }
+        let answer = if self.command_held {
+            None
+        } else {
+            self.view
+                .you
+                .as_ref()
+                .and_then(|you| you.dialogue.as_ref())
+                .and_then(|dialogue| dialogue_key(dialogue, key, self.say.is_empty()))
+        };
+        if let Some(answer) = answer {
+            if !repeat {
+                match answer {
+                    DialogueKey::Choose(option) => self.send(Cmd::Choose { option }),
+                    DialogueKey::Close => self.send(Cmd::Close),
+                    DialogueKey::Swallow => {}
+                }
+            }
+            return;
+        }
+        match key {
+            Key::Character(text) if self.command_held && text.eq_ignore_ascii_case("m") => {
+                if !repeat {
+                    self.world_map = !self.world_map;
+                    self.menu = None;
+                }
+            }
+            Key::Character(text) if self.command_held => {
+                let step = match text.as_str() {
+                    "=" | "+" => 1,
+                    "-" | "_" => -1,
+                    "0" => -self.zoom,
+                    _ => 0,
+                };
+                if let Some(window) = &self.window {
+                    let size = window.inner_size();
+                    self.zoom = settle_zoom(
+                        size.width,
+                        size.height,
+                        window.scale_factor(),
+                        self.zoom + step,
+                    );
+                }
+            }
+            Key::Named(NamedKey::Enter) if !repeat && !self.say.trim().is_empty() => {
+                match self.view.chat.enter(&mut self.say) {
+                    Ok(Some(cmd)) => self.send(cmd),
+                    Ok(None) => {}
+                    Err(help) => self.view.push_log(Message::new(Channel::System, help)),
+                }
+            }
+            Key::Named(NamedKey::Tab) => {
+                if !repeat && !self.command_held {
+                    self.view.chat.next_channel();
+                }
+            }
+            Key::Named(NamedKey::Backspace) => {
+                self.say.pop();
+            }
+            Key::Named(NamedKey::Space) => {
+                if !self.say.is_empty() {
+                    self.view.chat.type_text(&mut self.say, " ");
+                }
+            }
+            Key::Named(NamedKey::Escape) if self.menu.is_some() => {
+                self.menu = None;
+            }
+            Key::Named(NamedKey::Escape) if self.world_map => {
+                self.world_map = false;
+            }
+            Key::Named(NamedKey::Escape) => {
+                let (talking, holding) = self.view.you.as_ref().map_or((false, false), |you| {
+                    (you.dialogue.is_some(), !you.stones.is_empty())
+                });
+                if talking {
+                    self.send(Cmd::Close);
+                } else if self.say.is_empty() && holding {
+                    self.send(Cmd::Unqueue);
+                } else if self.say.is_empty() {
+                    self.view.chat.audience = Audience::Local;
+                }
+                self.say.clear();
+            }
+            Key::Character(text) if self.say.is_empty() && text.as_str() == "1" && !repeat => {
+                self.send(Cmd::Eat);
+            }
+            Key::Character(text)
+                if self.say.is_empty()
+                    && !repeat
+                    && stone_key(text.as_str()).is_some()
+                    && self.view.you.as_ref().is_some_and(knows_stones) =>
+            {
+                if let Some(element) = stone_key(text.as_str()) {
+                    self.send(Cmd::Stone { element });
+                }
+            }
+            Key::Character(text)
+                if self.say.is_empty()
+                    && !repeat
+                    && shape_key(text.as_str()).is_some()
+                    && self.view.you.as_ref().is_some_and(knows_stones) =>
+            {
+                if let Some(shape) = shape_key(text.as_str()) {
+                    self.send(Cmd::Loose { shape });
+                }
+            }
+            Key::Character(text) => {
+                self.view.chat.type_text(&mut self.say, text);
+            }
+            _ => {}
+        }
+    }
+
+    fn click_chat(&mut self, hit: ChatHit) {
+        match hit {
+            ChatHit::Filter(kind) => self.view.chat.toggle(kind),
+            ChatHit::Channel => self.view.chat.next_channel(),
+            ChatHit::Bar => {}
         }
     }
 
@@ -802,124 +965,11 @@ impl ApplicationHandler for App {
                 self.command_held = state.super_key() || state.control_key();
                 self.shift_held = state.shift_key();
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                let pressed = event.state == ElementState::Pressed;
-                if self.arrows.set(&event.logical_key, pressed) || !pressed {
-                    return;
-                }
-                let answer = if self.command_held {
-                    None
-                } else {
-                    self.view
-                        .you
-                        .as_ref()
-                        .and_then(|you| you.dialogue.as_ref())
-                        .and_then(|dialogue| {
-                            dialogue_key(dialogue, &event.logical_key, self.say.is_empty())
-                        })
-                };
-                if let Some(answer) = answer {
-                    if !event.repeat {
-                        match answer {
-                            DialogueKey::Choose(option) => self.send(Cmd::Choose { option }),
-                            DialogueKey::Close => self.send(Cmd::Close),
-                            DialogueKey::Swallow => {}
-                        }
-                    }
-                    return;
-                }
-                match event.logical_key {
-                    Key::Character(text) if self.command_held && text.eq_ignore_ascii_case("m") => {
-                        if !event.repeat {
-                            self.world_map = !self.world_map;
-                            self.menu = None;
-                        }
-                    }
-                    Key::Character(text) if self.command_held => {
-                        let step = match text.as_str() {
-                            "=" | "+" => 1,
-                            "-" | "_" => -1,
-                            "0" => -self.zoom,
-                            _ => 0,
-                        };
-                        if let Some(window) = &self.window {
-                            let size = window.inner_size();
-                            self.zoom = settle_zoom(
-                                size.width,
-                                size.height,
-                                window.scale_factor(),
-                                self.zoom + step,
-                            );
-                        }
-                    }
-                    Key::Named(NamedKey::Enter) if !event.repeat => {
-                        let text = self.say.trim().to_string();
-                        if !text.is_empty() {
-                            self.send(Cmd::Say { text });
-                            self.say.clear();
-                        }
-                    }
-                    Key::Named(NamedKey::Backspace) => {
-                        self.say.pop();
-                    }
-                    Key::Named(NamedKey::Space) => {
-                        if !self.say.is_empty() && self.say.chars().count() < 80 {
-                            self.say.push(' ');
-                        }
-                    }
-                    Key::Named(NamedKey::Escape) if self.menu.is_some() => {
-                        self.menu = None;
-                    }
-                    Key::Named(NamedKey::Escape) if self.world_map => {
-                        self.world_map = false;
-                    }
-                    Key::Named(NamedKey::Escape) => {
-                        let (talking, holding) =
-                            self.view.you.as_ref().map_or((false, false), |you| {
-                                (you.dialogue.is_some(), !you.stones.is_empty())
-                            });
-                        if talking {
-                            self.send(Cmd::Close);
-                        } else if holding && self.say.is_empty() {
-                            self.send(Cmd::Unqueue);
-                        }
-                        self.say.clear();
-                    }
-                    Key::Character(text)
-                        if self.say.is_empty() && text.as_str() == "1" && !event.repeat =>
-                    {
-                        self.send(Cmd::Eat);
-                    }
-                    Key::Character(text)
-                        if self.say.is_empty()
-                            && !event.repeat
-                            && stone_key(text.as_str()).is_some()
-                            && self.view.you.as_ref().is_some_and(knows_stones) =>
-                    {
-                        if let Some(element) = stone_key(text.as_str()) {
-                            self.send(Cmd::Stone { element });
-                        }
-                    }
-                    Key::Character(text)
-                        if self.say.is_empty()
-                            && !event.repeat
-                            && shape_key(text.as_str()).is_some()
-                            && self.view.you.as_ref().is_some_and(knows_stones) =>
-                    {
-                        if let Some(shape) = shape_key(text.as_str()) {
-                            self.send(Cmd::Loose { shape });
-                        }
-                    }
-                    Key::Character(text) => {
-                        for ch in text.chars() {
-                            if !ch.is_control() && self.say.chars().count() < 80 {
-                                self.say.push(ch);
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            WindowEvent::KeyboardInput { event, .. } => self.key(
+                &event.logical_key,
+                event.state == ElementState::Pressed,
+                event.repeat,
+            ),
             _ => {}
         }
     }

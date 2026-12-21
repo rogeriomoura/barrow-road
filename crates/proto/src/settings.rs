@@ -7,15 +7,21 @@ use serde::{Deserialize, Serialize};
 pub enum SettingKey {
     AutoRetaliate,
     MinimapColours,
+    LargeChat,
 }
 
 impl SettingKey {
-    pub const ALL: [SettingKey; 2] = [SettingKey::AutoRetaliate, SettingKey::MinimapColours];
+    pub const ALL: [SettingKey; 3] = [
+        SettingKey::AutoRetaliate,
+        SettingKey::MinimapColours,
+        SettingKey::LargeChat,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             SettingKey::AutoRetaliate => "Auto-retaliate",
             SettingKey::MinimapColours => "Minimap colours",
+            SettingKey::LargeChat => "Large chat text",
         }
     }
 
@@ -23,6 +29,7 @@ impl SettingKey {
         match self {
             SettingKey::AutoRetaliate => "Fight back when attacked while idle or working",
             SettingKey::MinimapColours => "Use blue and orange instead of green and red",
+            SettingKey::LargeChat => "Bigger letters in the messages and the chat line",
         }
     }
 }
@@ -33,6 +40,8 @@ pub struct Settings {
     pub auto_retaliate: bool,
     #[serde(default)]
     pub minimap_colours: bool,
+    #[serde(default)]
+    pub large_chat: bool,
 }
 
 impl Default for Settings {
@@ -40,6 +49,7 @@ impl Default for Settings {
         Self {
             auto_retaliate: true,
             minimap_colours: false,
+            large_chat: false,
         }
     }
 }
@@ -49,6 +59,7 @@ impl Settings {
         match key {
             SettingKey::AutoRetaliate => self.auto_retaliate,
             SettingKey::MinimapColours => self.minimap_colours,
+            SettingKey::LargeChat => self.large_chat,
         }
     }
 
@@ -56,6 +67,7 @@ impl Settings {
         match key {
             SettingKey::AutoRetaliate => self.auto_retaliate = on,
             SettingKey::MinimapColours => self.minimap_colours = on,
+            SettingKey::LargeChat => self.large_chat = on,
         }
     }
 }
@@ -69,6 +81,7 @@ mod tests {
         let settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(settings.auto_retaliate);
         assert!(!settings.minimap_colours);
+        assert!(!settings.large_chat);
         assert_eq!(settings, Settings::default());
     }
 

@@ -24,7 +24,7 @@ use crate::items::{
     smelt_inputs, tier_need, wood_word, worn_gear, worn_in,
 };
 use crate::layout::{HitBox, Layout, INV_COLS, INV_ROWS, SAY_BAND, SLOT_PX};
-use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
+use crate::text::{draw_text, text_width, TextRun, Weight, LINE, PLAIN};
 use crate::theme::{DIM, HOVER, INK, PARCHMENT, QUEST_TODO, TIP_BG, TIP_EDGE};
 use crate::view::View;
 
@@ -529,6 +529,7 @@ pub(crate) fn paint_item_hover(
             text,
             color,
             weight: Weight::Regular,
+            face: PLAIN,
         }));
         x += advance;
     }

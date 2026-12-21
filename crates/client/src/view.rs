@@ -11,6 +11,7 @@ use barrow_proto::proto::{
 };
 
 use crate::hud::bank::BankDesk;
+use crate::hud::chat::{keep_line, ChatDesk};
 use crate::hud::sheets::{skill_name, xp_color};
 use crate::net::Incoming;
 use crate::pick::peaceful;
@@ -136,6 +137,7 @@ pub(crate) struct View {
     pub(crate) bolts: Vec<Bolt>,
     pub(crate) marks: Vec<GroundMark>,
     pub(crate) bank_desk: BankDesk,
+    pub(crate) chat: ChatDesk,
 }
 
 pub(crate) struct Popup {
@@ -177,6 +179,7 @@ impl View {
             bolts: Vec::new(),
             marks: Vec::new(),
             bank_desk: BankDesk::default(),
+            chat: ChatDesk::default(),
         }
     }
 
@@ -185,20 +188,16 @@ impl View {
     }
 
     pub(crate) fn push_log(&mut self, line: Message) {
-        self.log.push(line);
-        if self.log.len() > 80 {
-            let extra = self.log.len() - 80;
-            self.log.drain(0..extra);
-        }
+        self.chat.hear(&line);
+        keep_line(&mut self.log, line);
     }
 
     pub(crate) fn apply(&mut self, incoming: Incoming, now: Instant) {
         match incoming {
             Incoming::Lost(text) => self.status = text,
-            Incoming::Packet(ServerMsg::Error { text }) => self.push_log(Message {
-                channel: Channel::System,
-                text,
-            }),
+            Incoming::Packet(ServerMsg::Error { text }) => {
+                self.push_log(Message::new(Channel::System, text));
+            }
             Incoming::Packet(ServerMsg::Welcome {
                 width,
                 height,

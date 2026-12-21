@@ -1,5 +1,6 @@
 pub(crate) mod actors;
 pub(crate) mod bank;
+pub(crate) mod chat;
 pub(crate) mod create;
 pub(crate) mod dialogue;
 pub(crate) mod hud;
