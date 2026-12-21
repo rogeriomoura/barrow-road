@@ -1,3 +1,4 @@
+use barrow_proto::gear::GearSlot;
 use barrow_proto::proto::{Gear, ItemKind, SlotState};
 use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
@@ -108,7 +109,7 @@ fn the_worn_line_unequips_the_weapon_before_the_armor() {
     });
     assert_eq!(
         ui_action(&layout, &you, open, line),
-        Some(UiAction::Unequip(false))
+        Some(UiAction::Unequip(GearSlot::Body))
     );
     you.weapon = Some(Gear {
         kind: ItemKind::Blade,
@@ -117,7 +118,7 @@ fn the_worn_line_unequips_the_weapon_before_the_armor() {
     });
     assert_eq!(
         ui_action(&layout, &you, open, line),
-        Some(UiAction::Unequip(true))
+        Some(UiAction::Unequip(GearSlot::Weapon))
     );
     assert_eq!(worn_text(&you), "crude bronze blade, plain bronze mail");
 }
@@ -165,11 +166,11 @@ fn the_equipment_sheet_equips_from_the_pack_and_unequips_what_is_worn() {
     let gear = equipment_chrome(&layout, Some(&you));
     assert_eq!(
         ui_action(&layout, &you, open, center(gear.weapon)),
-        Some(UiAction::Unequip(true))
+        Some(UiAction::Unequip(GearSlot::Weapon))
     );
     assert_eq!(
         ui_action(&layout, &you, open, center(gear.armor)),
-        Some(UiAction::Unequip(false))
+        Some(UiAction::Unequip(GearSlot::Body))
     );
     assert!(sheet_frame(&layout, Sheet::Equipment, Some(&you)).contains(center(gear.weapon)));
     let right = layout.view_x + layout.view_w - HUD_INSET;

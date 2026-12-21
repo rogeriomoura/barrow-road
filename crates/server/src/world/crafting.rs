@@ -43,8 +43,9 @@ impl World {
             Recipe::Fire => self.light_fire(id),
             Recipe::Cook => self.cook_fish(id),
             Recipe::Smelt => self.smelt_bar(id, tier),
-            Recipe::Blade => self.smith(id, ItemKind::Blade, tier, 1),
-            Recipe::Mail => self.smith(id, ItemKind::Mail, tier, 3),
+            Recipe::Blade | Recipe::Mail | Recipe::Helm | Recipe::Greaves | Recipe::Shield => {
+                self.smith(id, recipe, tier)
+            }
             Recipe::Bow => self.shape(id, ItemKind::Bow, tier, 3, 1),
             Recipe::Arrows => self.shape(id, ItemKind::Arrow, tier, 1, 15),
         }
@@ -111,14 +112,23 @@ impl World {
                 }
                 Ok(())
             }
-            Recipe::Blade | Recipe::Mail => {
+            Recipe::Blade | Recipe::Mail | Recipe::Helm | Recipe::Greaves | Recipe::Shield => {
                 if tier > 2 || !self.craft_tier(id, BLACKSMITHING, tier) {
                     return Err("Your blacksmithing is not there yet.".into());
                 }
-                let bars = if recipe == Recipe::Mail { 3 } else { 1 };
+                let (kind, bars, _) = smithed(recipe);
                 if self.items(id, bar_item(tier)) < bars {
                     return Err(if bars > 1 {
-                        format!("You need three {} bars for mail.", metal_name(tier))
+                        format!(
+                            "You need {} {} bars for {}.",
+                            count_word(bars),
+                            metal_name(tier),
+                            if kind == ItemKind::Shield {
+                                "a shield"
+                            } else {
+                                item_name(kind)
+                            }
+                        )
                     } else {
                         format!("You need {}.", item_phrase(bar_item(tier), 1))
                     });
@@ -226,12 +236,8 @@ impl World {
         );
     }
 
-    fn smith(&mut self, id: u64, kind: ItemKind, tier: u8, bars: u32) {
-        let recipe = if kind == ItemKind::Mail {
-            Recipe::Mail
-        } else {
-            Recipe::Blade
-        };
+    fn smith(&mut self, id: u64, recipe: Recipe, tier: u8) {
+        let (kind, bars, xp) = smithed(recipe);
         if let Err(line) = self.craft_ready(id, recipe, tier) {
             self.log(id, Channel::System, line);
             return;
@@ -251,13 +257,17 @@ impl World {
         }
         self.take_kind(id, bar_item(tier), bars);
         self.grant_quiet(id, kind, 1, tier, grade);
-        let xp = if kind == ItemKind::Mail { 30 } else { 20 };
         self.grant_xp(id, BLACKSMITHING, xp + tier as u32 * 10, None);
         self.log(
             id,
             Channel::System,
             format!(
-                "You hammer out a {} {} {}.",
+                "You hammer out {} {} {} {}.",
+                if kind == ItemKind::Greaves {
+                    "a pair of"
+                } else {
+                    "a"
+                },
                 grade_name(grade),
                 metal_name(tier),
                 item_name(kind)
@@ -362,6 +372,25 @@ pub(crate) fn metal_name(tier: u8) -> &'static str {
     }
 }
 
+/// What an anvil recipe makes, how many bars it takes, and its base xp.
+fn smithed(recipe: Recipe) -> (ItemKind, u32, u32) {
+    match recipe {
+        Recipe::Mail => (ItemKind::Mail, 3, 30),
+        Recipe::Helm => (ItemKind::Helm, 1, 15),
+        Recipe::Greaves => (ItemKind::Greaves, 2, 25),
+        Recipe::Shield => (ItemKind::Shield, 2, 25),
+        _ => (ItemKind::Blade, 1, 20),
+    }
+}
+
+fn count_word(count: u32) -> &'static str {
+    match count {
+        2 => "two",
+        3 => "three",
+        _ => "more",
+    }
+}
+
 fn bar_item(tier: u8) -> ItemKind {
     match tier {
         0 => ItemKind::Bar,
@@ -411,7 +440,9 @@ impl Station {
 fn station_for(recipe: Recipe) -> Option<Station> {
     match recipe {
         Recipe::Smelt => Some(Station::Furnace),
-        Recipe::Blade | Recipe::Mail => Some(Station::Anvil),
+        Recipe::Blade | Recipe::Mail | Recipe::Helm | Recipe::Greaves | Recipe::Shield => {
+            Some(Station::Anvil)
+        }
         Recipe::Fire | Recipe::Cook | Recipe::Bow | Recipe::Arrows => None,
     }
 }

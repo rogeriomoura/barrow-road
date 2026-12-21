@@ -78,6 +78,7 @@ pub(crate) fn tiny_world() -> View {
         armor: None,
         work: None,
         settings: Default::default(),
+        worn: Default::default(),
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Snapshot {
@@ -187,6 +188,7 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         armor: None,
         work: None,
         settings: Default::default(),
+        worn: Default::default(),
     }
 }
 
@@ -232,6 +234,7 @@ pub(crate) fn traveler(
         armor: None,
         work: None,
         settings: Default::default(),
+        worn: Default::default(),
     }
 }
 

@@ -163,7 +163,7 @@ impl App {
             UiAction::Drop(slot) => self.send(Cmd::Drop { slot }),
             UiAction::Setting(key, on) => self.send(Cmd::Setting { key, on }),
             UiAction::Close => self.send(Cmd::Close),
-            UiAction::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
+            UiAction::Unequip(slot) => self.send(Cmd::Unequip { slot }),
             UiAction::Refuse(kind) => {
                 let shopkeeper = self
                     .view
@@ -480,7 +480,7 @@ impl App {
             MenuAct::Split(slot) => self.send(Cmd::Split { slot }),
             MenuAct::Drop(slot) => self.send(Cmd::Drop { slot }),
             MenuAct::Make { recipe, tier } => self.send(Cmd::Make { recipe, tier }),
-            MenuAct::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
+            MenuAct::Unequip(slot) => self.send(Cmd::Unequip { slot }),
             MenuAct::Sell(kind) => self.send(Cmd::Sell { kind }),
             MenuAct::Refuse(kind) => self.act(UiAction::Refuse(kind)),
             MenuAct::Cancel => {}

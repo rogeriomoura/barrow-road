@@ -1,3 +1,4 @@
+use barrow_proto::gear::{all_worn, slot_of, GearSlot};
 use barrow_proto::proto::{Gear, ItemKind, SelfView, Skill, SlotState};
 
 pub(crate) fn item_title(kind: ItemKind) -> &'static str {
@@ -27,23 +28,32 @@ pub(crate) fn item_title(kind: ItemKind) -> &'static str {
         ItemKind::Mail => "Mail",
         ItemKind::Bow => "Bow",
         ItemKind::Arrow => "Arrow",
+        ItemKind::Helm => "Helm",
+        ItemKind::Greaves => "Greaves",
+        ItemKind::Shield => "Shield",
     }
 }
 
 pub(crate) fn gear_label(gear: &Gear) -> String {
+    let piece = item_title(gear.kind).to_lowercase();
     match gear.kind {
-        ItemKind::Blade => format!("{} {} blade", grade_word(gear.grade), metal_word(gear.tier)),
-        ItemKind::Mail => format!("{} {} mail", grade_word(gear.grade), metal_word(gear.tier)),
         ItemKind::Bow => format!("{} {} bow", grade_word(gear.grade), wood_word(gear.tier)),
+        kind if slot_of(kind).is_some() => format!(
+            "{} {} {piece}",
+            grade_word(gear.grade),
+            metal_word(gear.tier)
+        ),
         _ => item_title(gear.kind).into(),
     }
 }
 
 pub(crate) fn piece_label(item: &SlotState) -> String {
     match item.kind {
-        ItemKind::Blade => format!("{} {} blade", grade_word(item.grade), metal_word(item.tier)),
-        ItemKind::Mail => format!("{} {} mail", grade_word(item.grade), metal_word(item.tier)),
-        ItemKind::Bow => format!("{} {} bow", grade_word(item.grade), wood_word(item.tier)),
+        kind if slot_of(kind).is_some() => gear_label(&Gear {
+            kind,
+            tier: item.tier,
+            grade: item.grade,
+        }),
         ItemKind::Arrow => format!("{} arrows", wood_word(item.tier)),
         ItemKind::CookedFish => "cooked fish".into(),
         ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => {
@@ -51,6 +61,23 @@ pub(crate) fn piece_label(item: &SlotState) -> String {
         }
         _ => item_title(item.kind).into(),
     }
+}
+
+/// Worn gear in sheet order: weapon, body, head, shield, legs.
+pub(crate) fn worn_gear(you: &SelfView) -> Vec<(GearSlot, Gear)> {
+    let pieces = all_worn(you.weapon, you.armor, &you.worn);
+    GearSlot::ALL
+        .into_iter()
+        .zip(pieces)
+        .filter_map(|(slot, piece)| piece.map(|gear| (slot, gear)))
+        .collect()
+}
+
+pub(crate) fn worn_in(you: &SelfView, slot: GearSlot) -> Option<Gear> {
+    worn_gear(you)
+        .into_iter()
+        .find(|(at, _)| *at == slot)
+        .map(|(_, gear)| gear)
 }
 
 fn grade_word(grade: u8) -> &'static str {

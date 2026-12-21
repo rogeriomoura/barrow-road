@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anim;
+pub mod gear;
 pub mod ground;
 pub mod proto;
 pub mod quests;

@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+use crate::gear::{all_worn, slot_of, GearSlot};
 use crate::proto::{Channel, Gear, ItemKind, SlotState, TICK_MS};
 
 use crate::world::crafting::{grade_name, metal_name, wood_name};
-use crate::world::{Intent, World};
+use crate::world::{Intent, Player, World};
 
 pub(crate) const STARTING_COINS: u32 = 15;
 
@@ -40,6 +41,24 @@ pub(crate) struct Stack {
     pub(crate) count: u32,
     pub(crate) tier: u8,
     pub(crate) grade: u8,
+}
+
+impl Player {
+    pub(crate) fn gear_slot(&mut self, slot: GearSlot) -> &mut Option<Gear> {
+        match slot {
+            GearSlot::Weapon => &mut self.weapon,
+            GearSlot::Body => &mut self.armor,
+            GearSlot::Head => &mut self.worn.head,
+            GearSlot::Shield => &mut self.worn.shield,
+            GearSlot::Legs => &mut self.worn.legs,
+        }
+    }
+
+    pub(crate) fn all_gear(&self) -> impl Iterator<Item = Gear> {
+        all_worn(self.weapon, self.armor, &self.worn)
+            .into_iter()
+            .flatten()
+    }
 }
 
 impl World {
@@ -182,7 +201,7 @@ impl World {
             despawn_ticks: DROP_DESPAWN_TICKS,
         });
         let phrase = match stack.kind {
-            ItemKind::Blade | ItemKind::Mail | ItemKind::Bow => format!(
+            kind if slot_of(kind).is_some() => format!(
                 "the {}",
                 gear_phrase(&Gear {
                     kind: stack.kind,
@@ -287,8 +306,7 @@ impl World {
             .and_then(|player| player.slots[index].as_ref().map(|stack| stack.kind));
         match kind {
             Some(ItemKind::Meat) | Some(ItemKind::CookedFish) => self.eat_at(id, index),
-            Some(ItemKind::Blade) | Some(ItemKind::Bow) => self.equip(id, index, true),
-            Some(ItemKind::Mail) => self.equip(id, index, false),
+            Some(kind) if slot_of(kind).is_some() => self.equip(id, index, slot_of(kind).unwrap()),
             Some(ItemKind::Seal) => self.log(
                 id,
                 Channel::System,
@@ -358,24 +376,18 @@ impl World {
         }
     }
 
-    pub fn unequip(&mut self, id: u64, weapon: bool) {
+    pub fn unequip(&mut self, id: u64, slot: GearSlot) {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        let gear = if weapon { player.weapon } else { player.armor };
-        let Some(gear) = gear else {
+        let Some(gear) = *player.gear_slot(slot) else {
             return;
         };
         if !add_piece(&mut player.slots, gear.kind, 1, gear.tier, gear.grade) {
             self.log(id, Channel::System, "Your pack is full.");
             return;
         }
-        let player = self.players.get_mut(&id).unwrap();
-        if weapon {
-            player.weapon = None;
-        } else {
-            player.armor = None;
-        }
+        *player.gear_slot(slot) = None;
         self.log(
             id,
             Channel::System,
@@ -383,15 +395,14 @@ impl World {
         );
     }
 
-    fn equip(&mut self, id: u64, index: usize, weapon: bool) {
+    fn equip(&mut self, id: u64, index: usize, slot: GearSlot) {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
         let Some(stack) = player.slots[index].take() else {
             return;
         };
-        let previous = if weapon { player.weapon } else { player.armor };
-        if let Some(previous) = previous {
+        if let Some(previous) = *player.gear_slot(slot) {
             if !add_piece(
                 &mut player.slots,
                 previous.kind,
@@ -409,13 +420,12 @@ impl World {
             tier: stack.tier,
             grade: stack.grade,
         };
-        let player = self.players.get_mut(&id).unwrap();
-        if weapon {
-            player.weapon = Some(gear);
+        *player.gear_slot(slot) = Some(gear);
+        let verb = if slot == GearSlot::Weapon {
+            "wield"
         } else {
-            player.armor = Some(gear);
-        }
-        let verb = if weapon { "wield" } else { "wear" };
+            "wear"
+        };
         self.log(
             id,
             Channel::System,
@@ -507,6 +517,9 @@ pub(crate) fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::Mail => "mail",
         ItemKind::Bow => "bow",
         ItemKind::Arrow => "arrow",
+        ItemKind::Helm => "helm",
+        ItemKind::Greaves => "greaves",
+        ItemKind::Shield => "shield",
     }
 }
 
@@ -530,6 +543,8 @@ pub(crate) fn item_phrase(kind: ItemKind, count: u32) -> String {
         (ItemKind::CookedFish, n) => format!("{n} cooked fish"),
         (ItemKind::Arrow, 1) => "an arrow".into(),
         (ItemKind::Arrow, n) => format!("{n} arrows"),
+        (ItemKind::Greaves, 1) => "a pair of greaves".into(),
+        (ItemKind::Greaves, n) => format!("{n} pairs of greaves"),
         (kind, 1) => {
             let name = item_name(kind);
             let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
@@ -553,7 +568,10 @@ pub(crate) fn stackable(kind: ItemKind) -> bool {
         | ItemKind::Rod
         | ItemKind::Blade
         | ItemKind::Mail
-        | ItemKind::Bow => false,
+        | ItemKind::Bow
+        | ItemKind::Helm
+        | ItemKind::Greaves
+        | ItemKind::Shield => false,
         ItemKind::Coin
         | ItemKind::Meat
         | ItemKind::Hide
@@ -764,8 +782,18 @@ fn food_name(kind: ItemKind) -> &'static str {
 
 pub(crate) fn gear_phrase(gear: &Gear) -> String {
     match gear.kind {
-        ItemKind::Blade => format!("{} {} blade", grade_name(gear.grade), metal_name(gear.tier)),
-        ItemKind::Mail => format!("{} {} mail", grade_name(gear.grade), metal_name(gear.tier)),
+        ItemKind::Blade
+        | ItemKind::Mail
+        | ItemKind::Helm
+        | ItemKind::Greaves
+        | ItemKind::Shield => {
+            format!(
+                "{} {} {}",
+                grade_name(gear.grade),
+                metal_name(gear.tier),
+                item_name(gear.kind)
+            )
+        }
         ItemKind::Bow => format!("{} {} bow", grade_name(gear.grade), wood_name(gear.tier)),
         _ => item_name(gear.kind).into(),
     }

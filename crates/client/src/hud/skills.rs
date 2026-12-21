@@ -32,6 +32,7 @@ pub(crate) fn skill_picture(skill: Skill) -> Picture {
         Skill::Woodworking => Picture::Item(ItemKind::Bow, 0),
         Skill::Blacksmithing => Picture::Hud(HudIcon::Anvil),
         Skill::Cooking => Picture::Hud(HudIcon::Pot),
+        Skill::Ranged => Picture::Item(ItemKind::Arrow, 1),
     }
 }
 

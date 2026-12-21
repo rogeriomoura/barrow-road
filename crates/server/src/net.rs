@@ -211,8 +211,8 @@ async fn apply_line(
             });
             Ok(())
         }
-        Ok(ClientMsg::Unequip { weapon }) => {
-            let _ = commands.send(Command::Unequip { player, weapon });
+        Ok(ClientMsg::Unequip { slot }) => {
+            let _ = commands.send(Command::Unequip { player, slot });
             Ok(())
         }
         Ok(ClientMsg::Close) => {

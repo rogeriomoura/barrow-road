@@ -1,3 +1,4 @@
+use barrow_proto::gear::{slot_of, GearSlot};
 use barrow_proto::proto::{ItemKind, Recipe, SelfView, Skill, SlotState};
 use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
@@ -14,7 +15,8 @@ use crate::hud::status::status_hover;
 use crate::hud::widgets::{inset, paint_well};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
-    bar_of, item_title, metal_word, piece_label, skill_level_of, smelt_inputs, tier_need, wood_word,
+    bar_of, item_title, metal_word, piece_label, skill_level_of, smelt_inputs, tier_need,
+    wood_word, worn_gear, worn_in,
 };
 use crate::layout::{HitBox, Layout, INV_COLS, INV_ROWS, SAY_BAND, SLOT_PX};
 use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
@@ -37,7 +39,7 @@ pub(crate) enum UiAction {
     Use(u8),
     Drop(u8),
     Setting(SettingKey, bool),
-    Unequip(bool),
+    Unequip(GearSlot),
     Close,
     Block,
 }
@@ -129,6 +131,21 @@ fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
                         Recipe::Mail,
                         tier,
                     ));
+                    rows.push(craft_row(
+                        &format!("Smith {} {metal} helm", article(metal)),
+                        Recipe::Helm,
+                        tier,
+                    ));
+                    rows.push(craft_row(
+                        &format!("Smith {metal} greaves"),
+                        Recipe::Greaves,
+                        tier,
+                    ));
+                    rows.push(craft_row(
+                        &format!("Smith {} {metal} shield", article(metal)),
+                        Recipe::Shield,
+                        tier,
+                    ));
                 }
             }
         }
@@ -198,18 +215,25 @@ fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
             parts: vec![(format!("Eat {}", piece_label(item)), INK)],
             act: MenuAct::UseSlot(slot),
         },
-        _ if matches!(item.kind, ItemKind::Blade | ItemKind::Bow) => MenuRow {
-            parts: vec![(format!("Wield {}", piece_label(item)), INK)],
-            act: MenuAct::UseSlot(slot),
-        },
-        _ if item.kind == ItemKind::Mail => MenuRow {
-            parts: vec![(format!("Wear {}", piece_label(item)), INK)],
+        _ if slot_of(item.kind).is_some() => MenuRow {
+            parts: vec![(
+                format!("{} {}", wear_verb(item.kind), piece_label(item)),
+                INK,
+            )],
             act: MenuAct::UseSlot(slot),
         },
         _ => MenuRow {
             parts: vec![(format!("Use {name}"), INK)],
             act: MenuAct::UseSlot(slot),
         },
+    }
+}
+
+pub(crate) fn wear_verb(kind: ItemKind) -> &'static str {
+    if slot_of(kind) == Some(GearSlot::Weapon) {
+        "Wield"
+    } else {
+        "Wear"
     }
 }
 
@@ -267,13 +291,11 @@ pub(crate) fn ui_action(
         return None;
     }
     if worn_line_box(layout).contains(position) {
-        if you.weapon.is_some() {
-            return Some(UiAction::Unequip(true));
-        }
-        if you.armor.is_some() {
-            return Some(UiAction::Unequip(false));
-        }
-        return Some(UiAction::Block);
+        return Some(
+            worn_gear(you)
+                .first()
+                .map_or(UiAction::Block, |(slot, _)| UiAction::Unequip(*slot)),
+        );
     }
     let bag = bag_chrome(layout);
     slot_under(bag.grid_x, bag.grid_y, position).map(|slot| bag_action(you, slot))
@@ -285,16 +307,13 @@ fn equipment_action(
     position: PhysicalPosition<f64>,
 ) -> Option<UiAction> {
     let gear = equipment_chrome(layout, Some(you));
-    if gear.weapon.contains(position) {
-        return Some(if you.weapon.is_some() {
-            UiAction::Unequip(true)
-        } else {
-            UiAction::Block
-        });
-    }
-    if gear.armor.contains(position) {
-        return Some(if you.armor.is_some() {
-            UiAction::Unequip(false)
+    if let Some((slot, _)) = gear
+        .slots()
+        .into_iter()
+        .find(|(_, hit)| hit.contains(position))
+    {
+        return Some(if worn_in(you, slot).is_some() {
+            UiAction::Unequip(slot)
         } else {
             UiAction::Block
         });
@@ -365,9 +384,9 @@ pub(crate) fn item_hover(
     let bag = bag_chrome(layout);
     let worn = worn_line_box(layout);
     if worn.contains(position) {
-        let parts = match (you.weapon, you.armor) {
-            (None, None) => vec![("Nothing worn".into(), DIM)],
-            (Some(_), _) | (_, Some(_)) => vec![
+        let parts = match worn_gear(you).is_empty() {
+            true => vec![("Nothing worn".into(), DIM)],
+            false => vec![
                 ("Worn: ".into(), DIM),
                 (worn_text(you), INK),
                 (" (click to take off)".into(), DIM),
@@ -401,10 +420,12 @@ pub(crate) fn item_hover(
         None if item.kind == ItemKind::CookedFish => {
             vec![(format!("Eat {}", piece_label(item)), INK)]
         }
-        None if matches!(item.kind, ItemKind::Blade | ItemKind::Bow) => {
-            vec![(format!("Wield {}", piece_label(item)), INK)]
+        None if slot_of(item.kind).is_some() => {
+            vec![(
+                format!("{} {}", wear_verb(item.kind), piece_label(item)),
+                INK,
+            )]
         }
-        None if item.kind == ItemKind::Mail => vec![(format!("Wear {}", piece_label(item)), INK)],
         None => vec![(name.to_string(), INK)],
     };
     ItemHover::Label { parts, cell }

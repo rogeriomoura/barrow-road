@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::gear::{GearSlot, Worn};
 use crate::settings::{SettingKey, Settings};
 
 pub const TICK_MS: u64 = 600;
@@ -44,6 +45,9 @@ pub enum ItemKind {
     Coal,
     IronBar,
     SteelBar,
+    Helm,
+    Greaves,
+    Shield,
 }
 
 impl ItemKind {
@@ -128,7 +132,9 @@ pub struct Dialogue {
     pub options: Vec<String>,
 }
 
-pub const SKILL_NAMES: [&str; 10] = [
+pub const SKILL_COUNT: usize = 11;
+
+pub const SKILL_NAMES: [&str; SKILL_COUNT] = [
     "Attack",
     "Strength",
     "Defence",
@@ -139,6 +145,7 @@ pub const SKILL_NAMES: [&str; 10] = [
     "Woodworking",
     "Blacksmithing",
     "Cooking",
+    "Ranged",
 ];
 
 fn xp_steps(levels: std::ops::Range<u32>, mut points: u32) -> u32 {
@@ -172,8 +179,11 @@ pub fn level_for_xp(xp: u32) -> u32 {
     1 + xp_table()[2..].partition_point(|&need| need <= xp) as u32
 }
 
-pub fn combat_level(attack: u32, strength: u32, defence: u32, hitpoints: u32) -> u32 {
-    let weighted = 250 * (defence + hitpoints) + 325 * (attack + strength);
+/// A quarter of Defence and Hitpoints, plus the better of a third of
+/// Attack and Strength or half again a third of Ranged.
+pub fn combat_level(attack: u32, strength: u32, defence: u32, hitpoints: u32, ranged: u32) -> u32 {
+    let fighting = (325 * (attack + strength)).max(325 * (ranged * 3 / 2));
+    let weighted = 250 * (defence + hitpoints) + fighting;
     (weighted / 1000).max(3)
 }
 
@@ -198,6 +208,7 @@ pub enum Skill {
     Woodworking,
     Blacksmithing,
     Cooking,
+    Ranged,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +239,9 @@ pub enum Recipe {
     Mail,
     Bow,
     Arrows,
+    Helm,
+    Greaves,
+    Shield,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,7 +295,7 @@ pub enum ClientMsg {
     #[serde(rename = "setting")]
     Setting { key: SettingKey, on: bool },
     #[serde(rename = "unequip")]
-    Unequip { weapon: bool },
+    Unequip { slot: GearSlot },
     #[serde(rename = "close")]
     Close,
 }
@@ -410,6 +424,8 @@ pub struct SelfView {
     pub work: Option<ResourceKind>,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default)]
+    pub worn: Worn,
 }
 
 /// Another player or an NPC inside the view window.
@@ -486,6 +502,7 @@ mod tests {
                 armor: None,
                 work: None,
                 settings: Settings::default(),
+                worn: Worn::default(),
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -526,10 +543,12 @@ mod tests {
 
     #[test]
     fn combat_level_weighs_a_quarter_of_defence_and_hitpoints_and_a_third_of_attack_and_strength() {
-        assert_eq!(combat_level(1, 1, 1, 15), 4);
-        assert_eq!(combat_level(1, 1, 1, 1), 3);
-        assert_eq!(combat_level(10, 10, 10, 20), 14);
-        assert_eq!(combat_level(99, 99, 99, 99), 113);
+        assert_eq!(combat_level(1, 1, 1, 15, 1), 4);
+        assert_eq!(combat_level(1, 1, 1, 1, 1), 3);
+        assert_eq!(combat_level(10, 10, 10, 20, 1), 14);
+        assert_eq!(combat_level(99, 99, 99, 99, 1), 113);
+        assert_eq!(combat_level(1, 1, 10, 20, 20), 17);
+        assert_eq!(combat_level(10, 10, 10, 20, 10), 14);
     }
 
     #[test]
@@ -637,6 +656,7 @@ mod tests {
                 armor: None,
                 work: None,
                 settings: Settings::default(),
+                worn: Worn::default(),
             },
             others: vec![],
             npcs: vec![],

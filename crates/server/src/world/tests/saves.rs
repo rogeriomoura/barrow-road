@@ -61,7 +61,7 @@ fn an_old_save_pads_skills_and_journal_entries() {
     fs::write(world.saves_dir.join("Ada.json"), body).unwrap();
     let id = world.connect("Ada").unwrap().id;
     let player = &world.players[&id];
-    assert_eq!(player.xp, [4, 5, 6, hp_xp, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(player.xp, [4, 5, 6, hp_xp, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
         player.journal[QuestId::Hides.index()].stage,
         SideStage::Done

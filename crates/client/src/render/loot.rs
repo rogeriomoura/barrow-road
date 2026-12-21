@@ -548,6 +548,60 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 flat(0x9aa4ae),
             );
         }
+        ItemKind::Helm => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.03),
+                axes,
+                k3((0.06, 0.055, 0.05)),
+                8,
+                3,
+                FULL_TURN,
+                flat(0x9aa4ae),
+            );
+            draw_box(
+                p,
+                at(0.045, -0.008, 0.0),
+                at(0.07, 0.008, 0.05),
+                flat(0x6e7882),
+            );
+        }
+        ItemKind::Greaves => {
+            for side in [-0.035, 0.035] {
+                draw_ellipsoid(
+                    p,
+                    at(0.0, side, 0.025),
+                    axes,
+                    k3((0.1, 0.028, 0.022)),
+                    7,
+                    3,
+                    FULL_TURN,
+                    flat(0x9aa4ae),
+                );
+            }
+        }
+        ItemKind::Shield => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.015),
+                axes,
+                k3((0.09, 0.09, 0.015)),
+                10,
+                2,
+                FULL_TURN,
+                cloth(0x6b4428),
+            );
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.03),
+                axes,
+                k3((0.025, 0.025, 0.015)),
+                6,
+                2,
+                FULL_TURN,
+                flat(0x9aa4ae),
+            );
+        }
         ItemKind::Bow => {
             draw_ellipsoid(
                 p,

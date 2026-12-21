@@ -72,7 +72,7 @@ const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 25] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 28] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -98,6 +98,9 @@ pub(crate) const ALL_ITEMS: [ItemKind; 25] = [
     ItemKind::Coal,
     ItemKind::IronBar,
     ItemKind::SteelBar,
+    ItemKind::Helm,
+    ItemKind::Greaves,
+    ItemKind::Shield,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -316,6 +319,43 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (Ring((0.62, 0.72), 0.045, 0.02), METAL_DARK),
             (Rect((0.5, 0.86), (0.25, 0.035), 0.01), METAL_DARK),
             (Capsule((0.32, 0.36), (0.32, 0.8), 0.02), METAL_LIGHT),
+        ],
+        ItemKind::Helm => vec![
+            (Circle((0.5, 0.5), 0.32), METAL),
+            (Rect((0.5, 0.78), (0.36, 0.06), 0.03), METAL_DARK),
+            (Rect((0.5, 0.82), (0.3, 0.1), 0.0), 0x2a2622),
+            (Rect((0.5, 0.58), (0.26, 0.045), 0.02), 0x1c1814),
+            (Rect((0.5, 0.7), (0.04, 0.14), 0.01), METAL_DARK),
+            (Capsule((0.5, 0.2), (0.5, 0.42), 0.035), METAL_DARK),
+            (Ellipse((0.38, 0.34), (0.09, 0.045), -0.6), METAL_LIGHT),
+        ],
+        ItemKind::Greaves => vec![
+            (Rect((0.5, 0.16), (0.3, 0.06), 0.02), 0x5a3a22),
+            (Rect((0.35, 0.54), (0.13, 0.34), 0.05), METAL),
+            (Rect((0.65, 0.54), (0.13, 0.34), 0.05), METAL),
+            (Circle((0.35, 0.5), 0.07), METAL_LIGHT),
+            (Circle((0.65, 0.5), 0.07), METAL_LIGHT),
+            (Rect((0.35, 0.8), (0.13, 0.04), 0.01), METAL_DARK),
+            (Rect((0.65, 0.8), (0.13, 0.04), 0.01), METAL_DARK),
+            (Capsule((0.29, 0.28), (0.29, 0.72), 0.015), METAL_LIGHT),
+        ],
+        ItemKind::Shield => vec![
+            (Circle((0.5, 0.5), 0.4), 0x6b4428),
+            (Capsule((0.24, 0.5), (0.76, 0.5), 0.02), 0x4e2e18),
+            (Capsule((0.5, 0.24), (0.5, 0.76), 0.02), 0x4e2e18),
+            (Ring((0.5, 0.5), 0.38, 0.05), METAL),
+            (Circle((0.5, 0.5), 0.12), METAL),
+            (Circle((0.47, 0.47), 0.05), METAL_LIGHT),
+            (
+                Arc(
+                    (0.5, 0.5),
+                    0.38,
+                    0.025,
+                    200f32.to_radians(),
+                    70f32.to_radians(),
+                ),
+                METAL_LIGHT,
+            ),
         ],
         ItemKind::Bow => vec![
             (Capsule((0.16, 0.16), (0.84, 0.84), 0.013), 0xeee6d0),

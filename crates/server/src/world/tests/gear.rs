@@ -1,0 +1,142 @@
+use std::fs;
+
+use crate::gear::GearSlot;
+use crate::proto::{xp_for_level, Gear, ItemKind, Recipe};
+
+use crate::world::items::Stack;
+use crate::world::npcs::ID_RAT;
+use crate::world::skills::{BLACKSMITHING, RANGED};
+use crate::world::tests::{count, give, heard, place, world};
+
+fn piece(kind: ItemKind, tier: u8, grade: u8) -> Gear {
+    Gear { kind, tier, grade }
+}
+
+#[test]
+fn helm_greaves_and_shield_fill_their_own_slots_and_swap_back_to_the_bag() {
+    let mut world = world("gear_slots");
+    let id = world.connect("Ada").unwrap().id;
+    give(&mut world, id, 1, ItemKind::Helm, 1, 0, 2);
+    give(&mut world, id, 2, ItemKind::Greaves, 1, 0, 0);
+    give(&mut world, id, 3, ItemKind::Shield, 1, 0, 0);
+    give(&mut world, id, 4, ItemKind::Mail, 1, 0, 0);
+    for slot in 1..=4 {
+        world.use_slot(id, slot);
+    }
+    let player = &world.players[&id];
+    assert_eq!(player.worn.head, Some(piece(ItemKind::Helm, 0, 2)));
+    assert_eq!(player.worn.legs, Some(piece(ItemKind::Greaves, 0, 0)));
+    assert_eq!(player.worn.shield, Some(piece(ItemKind::Shield, 0, 0)));
+    assert_eq!(player.armor, Some(piece(ItemKind::Mail, 0, 0)));
+    assert!(heard(&world, id, "You wear the sound bronze helm."));
+
+    give(&mut world, id, 5, ItemKind::Helm, 1, 0, 4);
+    world.use_slot(id, 5);
+    let player = &world.players[&id];
+    assert_eq!(player.worn.head, Some(piece(ItemKind::Helm, 0, 4)));
+    assert_eq!(count(&world, id, ItemKind::Helm), 1);
+
+    world.unequip(id, GearSlot::Legs);
+    assert_eq!(world.players[&id].worn.legs, None);
+    assert_eq!(count(&world, id, ItemKind::Greaves), 1);
+    assert!(heard(&world, id, "You put away the crude bronze greaves."));
+}
+
+#[test]
+fn every_worn_piece_adds_to_the_defence_roll() {
+    let mut world = world("gear_stats");
+    let id = world.connect("Ada").unwrap().id;
+    assert_eq!(world.gear_stats_of(id).melee_defence, 0);
+    {
+        let player = world.players.get_mut(&id).unwrap();
+        player.armor = Some(piece(ItemKind::Mail, 0, 0));
+        player.worn.head = Some(piece(ItemKind::Helm, 0, 0));
+        player.worn.legs = Some(piece(ItemKind::Greaves, 0, 0));
+        player.worn.shield = Some(piece(ItemKind::Shield, 0, 0));
+        player.weapon = Some(piece(ItemKind::Blade, 1, 2));
+    }
+    let stats = world.gear_stats_of(id);
+    assert_eq!(stats.melee_defence, 2 + 1 + 1 + 2);
+    assert_eq!(stats.melee_strength, 2 + 2 + 2);
+    assert_eq!(stats.melee_accuracy, 1 + 2 + 2);
+}
+
+#[test]
+fn the_anvil_makes_helms_greaves_and_shields_from_one_two_and_two_bars() {
+    let mut world = world("gear_smith");
+    let id = world.connect("Ada").unwrap().id;
+    place(&mut world, id, 8, 10);
+    world.players.get_mut(&id).unwrap().xp[BLACKSMITHING] = xp_for_level(5);
+    give(&mut world, id, 1, ItemKind::Bar, 5, 0, 0);
+    world.make(id, Recipe::Helm, 0);
+    assert_eq!(count(&world, id, ItemKind::Bar), 4);
+    world.make(id, Recipe::Greaves, 0);
+    assert_eq!(count(&world, id, ItemKind::Bar), 2);
+    world.make(id, Recipe::Shield, 0);
+    assert_eq!(count(&world, id, ItemKind::Bar), 0);
+    for kind in [ItemKind::Helm, ItemKind::Greaves, ItemKind::Shield] {
+        assert_eq!(count(&world, id, kind), 1, "{kind:?}");
+    }
+    assert!(heard(
+        &world,
+        id,
+        "You hammer out a pair of plain bronze greaves."
+    ));
+    world.make(id, Recipe::Shield, 0);
+    assert!(heard(&world, id, "You need two bronze bars for a shield."));
+}
+
+#[test]
+fn bow_hits_train_ranged_and_blade_hits_train_attack() {
+    let mut world = world("gear_ranged_xp");
+    let id = world.connect("Ada").unwrap().id;
+    place(&mut world, id, 21, 40);
+    {
+        let player = world.players.get_mut(&id).unwrap();
+        player.weapon = Some(piece(ItemKind::Bow, 0, 0));
+        player.slots[1] = Some(Stack {
+            kind: ItemKind::Arrow,
+            count: 200,
+            tier: 0,
+            grade: 0,
+        });
+    }
+    world.attack(id, ID_RAT);
+    for _ in 0..80 {
+        world.step();
+        if world.players[&id].xp[RANGED] > 0 {
+            break;
+        }
+    }
+    let player = &world.players[&id];
+    assert!(player.xp[RANGED] > 0);
+    assert_eq!(player.xp[0], 0);
+    assert_eq!(player.xp[1], 0);
+}
+
+#[test]
+fn worn_slots_save_and_an_old_save_has_none() {
+    let mut world = world("gear_save");
+    let id = world.connect("Ada").unwrap().id;
+    world.players.get_mut(&id).unwrap().worn.shield = Some(piece(ItemKind::Shield, 2, 1));
+    world.disconnect(id);
+    let id = world.connect("Ada").unwrap().id;
+    assert_eq!(
+        world.players[&id].worn.shield,
+        Some(piece(ItemKind::Shield, 2, 1))
+    );
+    assert_eq!(
+        world.snapshot_for(id).unwrap().you.worn.shield,
+        Some(piece(ItemKind::Shield, 2, 1))
+    );
+    fs::write(
+        world.saves_dir.join("Bea.json"),
+        r#"{"v":2,"x":5,"y":5,"hp":10,"quest":"not_started","skills":[1,2,3,1200,0,0,0,0,0,0]}"#,
+    )
+    .unwrap();
+    let bea = world.connect("Bea").unwrap().id;
+    let player = &world.players[&bea];
+    assert_eq!(player.worn, Default::default());
+    assert_eq!(player.xp[RANGED], 0);
+    assert_eq!(world.skill_level(bea, RANGED), 1);
+}

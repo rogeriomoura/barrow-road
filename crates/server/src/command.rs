@@ -1,5 +1,6 @@
 use tokio::sync::{mpsc, oneshot};
 
+use crate::gear::GearSlot;
 use crate::proto::{ItemKind, Recipe, Snapshot};
 use crate::settings::SettingKey;
 
@@ -77,7 +78,7 @@ pub enum Command {
     },
     Unequip {
         player: u64,
-        weapon: bool,
+        slot: GearSlot,
     },
     Close {
         player: u64,

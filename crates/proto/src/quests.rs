@@ -95,7 +95,7 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
         QuestId::Locket => &[(Skill::Attack, 150), (Skill::Defence, 150)],
         QuestId::Waystone => &[(Skill::Defence, 100), (Skill::Hitpoints, 100)],
         QuestId::Timber => &[(Skill::Woodcutting, 150)],
-        QuestId::Watch => &[(Skill::Woodworking, 200)],
+        QuestId::Watch => &[(Skill::Woodworking, 200), (Skill::Ranged, 100)],
         QuestId::Quarry => &[(Skill::Mining, 150)],
         QuestId::Edge => &[(Skill::Blacksmithing, 200)],
         QuestId::Redblade => &[(Skill::Blacksmithing, 300), (Skill::Mining, 100)],

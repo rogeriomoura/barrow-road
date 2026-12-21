@@ -1,4 +1,4 @@
-use barrow_proto::proto::{SelfView, Skill};
+use barrow_proto::proto::{Gear, SelfView, Skill};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::{button_at, hud_buttons};
@@ -13,7 +13,7 @@ use crate::hud::skills::{paint_skills, skills_chrome};
 use crate::hud::status::status_covers;
 use crate::hud::widgets::{paint_chrome, paint_title, paint_well, TITLE_H};
 use crate::icons::{paint_icon, Picture};
-use crate::items::gear_label;
+use crate::items::{gear_label, worn_gear};
 use crate::layout::{
     message_panel, place_popup, HitBox, Layout, INV_COLS, INV_ROWS, SHEET_W, SLOT_PX,
 };
@@ -140,7 +140,7 @@ fn paint_worn(buffer: &mut [u32], width: u32, height: u32, layout: &Layout, you:
     paint_well(buffer, width, height, strip);
     let text_y = strip.y + (strip.h - 8) / 2;
     draw_text(strip.x + 6, text_y, "Worn", DIM);
-    let worn: Vec<_> = [you.weapon, you.armor].into_iter().flatten().collect();
+    let worn: Vec<Gear> = worn_gear(you).into_iter().map(|(_, gear)| gear).collect();
     if worn.is_empty() {
         draw_text(strip.x + 40, text_y, "nothing", DIM);
         return;
@@ -171,6 +171,7 @@ pub(crate) fn xp_color(skill: Skill) -> u32 {
         Skill::Woodworking => 0xc4a15a,
         Skill::Blacksmithing => 0xc47a3a,
         Skill::Cooking => 0xe07a4a,
+        Skill::Ranged => 0x8fc04a,
     }
 }
 
@@ -186,6 +187,7 @@ pub(crate) fn skill_name(skill: Skill) -> &'static str {
         Skill::Woodworking => "Woodworking",
         Skill::Blacksmithing => "Blacksmithing",
         Skill::Cooking => "Cooking",
+        Skill::Ranged => "Ranged",
     }
 }
 
@@ -200,12 +202,12 @@ pub(crate) fn worn_line_box(layout: &Layout) -> HitBox {
 }
 
 pub(crate) fn worn_text(you: &SelfView) -> String {
-    match (you.weapon, you.armor) {
-        (Some(weapon), Some(armor)) => {
-            format!("{}, {}", gear_label(&weapon), gear_label(&armor))
-        }
-        (Some(weapon), None) => gear_label(&weapon),
-        (None, Some(armor)) => gear_label(&armor),
-        (None, None) => "Nothing worn".into(),
+    let worn = worn_gear(you);
+    if worn.is_empty() {
+        return "Nothing worn".into();
     }
+    worn.iter()
+        .map(|(_, gear)| gear_label(gear))
+        .collect::<Vec<_>>()
+        .join(", ")
 }

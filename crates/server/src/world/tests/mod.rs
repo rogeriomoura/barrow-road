@@ -3,6 +3,7 @@ pub(crate) mod combat;
 pub(crate) mod crafting;
 pub(crate) mod forge;
 pub(crate) mod gathering;
+pub(crate) mod gear;
 pub(crate) mod items;
 pub(crate) mod players;
 pub(crate) mod quests;
