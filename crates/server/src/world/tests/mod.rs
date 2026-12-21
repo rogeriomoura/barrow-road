@@ -3,13 +3,16 @@ pub(crate) mod combat;
 pub(crate) mod crafting;
 pub(crate) mod forge;
 pub(crate) mod gathering;
+pub(crate) mod gear;
 pub(crate) mod items;
 pub(crate) mod mobs;
 pub(crate) mod players;
 pub(crate) mod quests;
 pub(crate) mod reach;
 pub(crate) mod saves;
+pub(crate) mod settings;
 pub(crate) mod shop;
+pub(crate) mod stacks;
 
 use std::fs;
 

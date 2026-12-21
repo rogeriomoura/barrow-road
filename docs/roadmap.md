@@ -48,7 +48,7 @@ These facts shape every item below.
 | 7 | Accessibility basics | near | S | everyone |
 | 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
 | 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
-| 10 | Crafting (leather and hides) and Firemaking split | mid | M | uses for `Hide`, `Bone`, logs |
+| 10 | Crafting (leather and hides) and Firemaking split (**mostly done**: Crafting and hide armour shipped; rack, needles and `Bone` uses remain) | mid | M | uses for `Hide`, `Bone`, logs |
 | 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
 | 12 | Road Warden contracts (slayer-like) | mid | S–M | repeatable combat goals |
 | 13 | Player trading, parties, chat channels | mid | M–L | the multiplayer social loop |
@@ -183,8 +183,10 @@ saves atomically, and there is no audit trail.
 **Do this before item 13.**
 
 ### 9. Combat styles and special attacks
-**Why:** Combat today is click and wait. `strike_bonus` and `mail_bonus` are the whole
-model, and the xp split is fixed.
+**Why:** Combat today is click and wait, and the melee xp split is fixed.
+
+**Partly done:** gear now has six bonuses from one table (`proto/gear.rs`), and bows
+use their own Ranged skill. Styles and specials are still open.
 
 **Scope:**
 - Add a style toggle (accurate, aggressive, defensive) that picks which skill gets the xp
@@ -198,12 +200,21 @@ model, and the xp split is fixed.
 ### 10. Crafting, and the Firemaking question
 **Why:** `Hide` and `Bone` pile up with nowhere to go except Hob, Willa, and Ned.
 
-**Scope:**
-- Add **Crafting** (skill 11):
-  - Tan hides at a rack.
-  - Make leather body armor, a light alternative to mail. It needs a third gear slot or
-    a body slot shared with mail.
-  - Make a quiver, which raises the arrow stack limit, and bone needles.
+**Done:**
+- **Crafting** is skill index 11 (Ranged took index 10 for bows). Hides become a cap,
+  chaps or body (1/3/2 hides), stitched anywhere from the hide's menu; studded (Crafting 15,
+  plus an iron bar) and scaled (Crafting 30, plus a steel bar) tiers match iron and steel.
+- Hide armour is the light class (`proto/gear.rs`): better ranged defence than metal,
+  worse melee defence, and a melee accuracy penalty, where heavy metal armour lowers
+  ranged accuracy. Head, body, shield and legs slots all exist (`Worn`).
+- The arrow stack limit is gone (every stackable kind is capped only at u32), so a quiver
+  is no longer needed for that.
+
+**Still open:**
+- Tan hides at a rack. It needs a new station tile in `map.rs` and a model in `decor.rs`.
+- Bone needles, or another `Bone` use (see Rites, item 11).
+- Draw hide armour, helms, greaves and shields on the player model (`render/actors.rs`
+  draws only mail today).
 
 **Decision on Firemaking:** keep fires under Woodworking until fire has its own content.
 If log tiers come to burn longer, or cooking ranges and signal beacons arrive, split it

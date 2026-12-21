@@ -66,7 +66,7 @@ pub(crate) fn splat_lift(slot: u8) -> i32 {
     -(slot as i32) * (LINE + 7)
 }
 
-const SKILLS: [Skill; 10] = [
+const SKILLS: [Skill; 12] = [
     Skill::Attack,
     Skill::Strength,
     Skill::Defence,
@@ -77,6 +77,8 @@ const SKILLS: [Skill; 10] = [
     Skill::Woodworking,
     Skill::Blacksmithing,
     Skill::Cooking,
+    Skill::Ranged,
+    Skill::Crafting,
 ];
 
 pub(crate) fn drop_skill(text: &str) -> Option<Skill> {

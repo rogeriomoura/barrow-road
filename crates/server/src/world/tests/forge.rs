@@ -7,7 +7,7 @@ use crate::world::items::empty_slots;
 use crate::world::npcs::{ID_MARSHAL, ID_SELA, ID_TAM};
 use crate::world::quests::shown_journal;
 use crate::world::tests::{
-    count, give, mark, node_at, place, quiet_mobs, side, speak, stand, world,
+    count, give, heard, mark, node_at, place, quiet_mobs, side, speak, stand, world,
 };
 use crate::world::World;
 
@@ -169,6 +169,14 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
         .iter()
         .position(|slot| slot.as_ref().is_some_and(|s| s.kind == ItemKind::Blade))
         .unwrap();
+    world.use_slot(id, slot as u8);
+    assert!(world.players[&id].weapon.is_none());
+    assert!(heard(
+        &world,
+        id,
+        "You need level 20 Attack to wield the sound steel blade."
+    ));
+    set_level(&mut world, id, Skill::Attack, 20);
     world.use_slot(id, slot as u8);
     assert_eq!(world.players[&id].weapon.map(|gear| gear.tier), Some(2));
 

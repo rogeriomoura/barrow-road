@@ -1,5 +1,6 @@
 use crate::proto::{
     combat_level, level_for_xp, xp_for_level, Channel, ResourceKind, Skill, SkillState, XpGain,
+    SKILL_COUNT,
 };
 
 use crate::world::combat::PLAYER_HP;
@@ -8,6 +9,8 @@ use crate::world::World;
 pub(crate) const WOODWORKING: usize = 7;
 pub(crate) const BLACKSMITHING: usize = 8;
 pub(crate) const COOKING: usize = 9;
+pub(crate) const RANGED: usize = 10;
+pub(crate) const CRAFTING: usize = 11;
 
 impl World {
     pub(crate) fn skill_level(&self, id: u64, index: usize) -> i32 {
@@ -54,7 +57,7 @@ impl World {
     }
 }
 
-pub(crate) fn skills() -> [Skill; 10] {
+pub(crate) fn skills() -> [Skill; SKILL_COUNT] {
     [
         Skill::Attack,
         Skill::Strength,
@@ -66,6 +69,8 @@ pub(crate) fn skills() -> [Skill; 10] {
         Skill::Woodworking,
         Skill::Blacksmithing,
         Skill::Cooking,
+        Skill::Ranged,
+        Skill::Crafting,
     ]
 }
 
@@ -77,18 +82,19 @@ pub(crate) fn skill_index(kind: ResourceKind) -> usize {
     }
 }
 
-pub(crate) fn starting_xp() -> [u32; 10] {
-    let mut xp = [0; 10];
+pub(crate) fn starting_xp() -> [u32; SKILL_COUNT] {
+    let mut xp = [0; SKILL_COUNT];
     xp[3] = xp_for_level(PLAYER_HP as u32);
     xp
 }
 
-pub(crate) fn player_level(xp: &[u32; 10]) -> u32 {
+pub(crate) fn player_level(xp: &[u32; SKILL_COUNT]) -> u32 {
     combat_level(
         level_for_xp(xp[0]),
         level_for_xp(xp[1]),
         level_for_xp(xp[2]),
         level_for_xp(xp[3]),
+        level_for_xp(xp[RANGED]),
     )
 }
 
@@ -110,7 +116,7 @@ pub(crate) fn grade_for(level: u32, tier: u8) -> u8 {
     }
 }
 
-pub(crate) fn skill_states(xp: &[u32; 10]) -> Vec<SkillState> {
+pub(crate) fn skill_states(xp: &[u32; SKILL_COUNT]) -> Vec<SkillState> {
     skills()
         .into_iter()
         .enumerate()

@@ -4,7 +4,7 @@ use crate::hud::sheets::Sheet;
 use crate::hud::widgets::{fill_rect, inset, paint_raised};
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
-use crate::layout::{HitBox, Layout, HUD_INSET, TAB_GAP, TAB_H, TAB_W};
+use crate::layout::{HitBox, Layout, HUD_INSET, TABS, TAB_GAP, TAB_H, TAB_W};
 use crate::text::hide_text_under;
 use crate::theme::GOLD;
 
@@ -15,14 +15,15 @@ pub(crate) struct HudButton {
     pub(crate) hit: HitBox,
 }
 
-pub(crate) fn hud_buttons(layout: &Layout) -> [HudButton; 4] {
+pub(crate) fn hud_buttons(layout: &Layout) -> [HudButton; TABS as usize] {
     let specs = [
         (Sheet::Inventory, "Inventory", HudIcon::Bag),
         (Sheet::Equipment, "Equipment", HudIcon::Helm),
         (Sheet::Skills, "Skills", HudIcon::Skills),
         (Sheet::Quests, "Quests", HudIcon::Quests),
+        (Sheet::Settings, "Settings", HudIcon::Cog),
     ];
-    let total = TAB_W * 4 + TAB_GAP * 3;
+    let total = TAB_W * TABS + TAB_GAP * (TABS - 1);
     let y = layout.view_y + layout.view_h - HUD_INSET - TAB_H;
     let left = layout.view_x + layout.view_w - HUD_INSET - total;
     let mut index = 0;

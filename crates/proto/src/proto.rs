@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use crate::gear::{GearSlot, Worn};
+use crate::settings::{SettingKey, Settings};
+
 pub const TICK_MS: u64 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +45,22 @@ pub enum ItemKind {
     Coal,
     IronBar,
     SteelBar,
+    Helm,
+    Greaves,
+    Shield,
+    HideCap,
+    HideBody,
+    HideChaps,
+}
+
+impl ItemKind {
+    /// Items the bag refuses to drop because nothing in the world hands out another.
+    pub fn droppable(self) -> bool {
+        !matches!(
+            self,
+            ItemKind::Seal | ItemKind::Axe | ItemKind::Pickaxe | ItemKind::Rod
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,7 +135,9 @@ pub struct Dialogue {
     pub options: Vec<String>,
 }
 
-pub const SKILL_NAMES: [&str; 10] = [
+pub const SKILL_COUNT: usize = 12;
+
+pub const SKILL_NAMES: [&str; SKILL_COUNT] = [
     "Attack",
     "Strength",
     "Defence",
@@ -127,6 +148,8 @@ pub const SKILL_NAMES: [&str; 10] = [
     "Woodworking",
     "Blacksmithing",
     "Cooking",
+    "Ranged",
+    "Crafting",
 ];
 
 fn xp_steps(levels: std::ops::Range<u32>, mut points: u32) -> u32 {
@@ -160,8 +183,11 @@ pub fn level_for_xp(xp: u32) -> u32 {
     1 + xp_table()[2..].partition_point(|&need| need <= xp) as u32
 }
 
-pub fn combat_level(attack: u32, strength: u32, defence: u32, hitpoints: u32) -> u32 {
-    let weighted = 250 * (defence + hitpoints) + 325 * (attack + strength);
+/// A quarter of Defence and Hitpoints, plus the better of a third of
+/// Attack and Strength or half again a third of Ranged.
+pub fn combat_level(attack: u32, strength: u32, defence: u32, hitpoints: u32, ranged: u32) -> u32 {
+    let fighting = (325 * (attack + strength)).max(325 * (ranged * 3 / 2));
+    let weighted = 250 * (defence + hitpoints) + fighting;
     (weighted / 1000).max(3)
 }
 
@@ -186,6 +212,8 @@ pub enum Skill {
     Woodworking,
     Blacksmithing,
     Cooking,
+    Ranged,
+    Crafting,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +244,12 @@ pub enum Recipe {
     Mail,
     Bow,
     Arrows,
+    Helm,
+    Greaves,
+    Shield,
+    HideCap,
+    HideBody,
+    HideChaps,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,14 +292,18 @@ pub enum ClientMsg {
     Shift { from: u8, to: u8 },
     #[serde(rename = "split")]
     Split { slot: u8 },
+    #[serde(rename = "drop")]
+    Drop { slot: u8 },
     #[serde(rename = "choose")]
     Choose { option: u8 },
     #[serde(rename = "gather")]
     Gather { node: u64 },
     #[serde(rename = "make")]
     Make { recipe: Recipe, tier: u8 },
+    #[serde(rename = "setting")]
+    Setting { key: SettingKey, on: bool },
     #[serde(rename = "unequip")]
-    Unequip { weapon: bool },
+    Unequip { slot: GearSlot },
     #[serde(rename = "close")]
     Close,
 }
@@ -333,6 +371,10 @@ pub struct GroundItemView {
     pub count: u32,
     pub x: i32,
     pub y: i32,
+    #[serde(default)]
+    pub tier: u8,
+    #[serde(default)]
+    pub grade: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -388,6 +430,10 @@ pub struct SelfView {
     /// The kind of node being worked while standing at it, for the tool in hand.
     #[serde(default)]
     pub work: Option<ResourceKind>,
+    #[serde(default)]
+    pub settings: Settings,
+    #[serde(default)]
+    pub worn: Worn,
 }
 
 /// Another player or an NPC inside the view window.
@@ -463,6 +509,8 @@ mod tests {
                 weapon: None,
                 armor: None,
                 work: None,
+                settings: Settings::default(),
+                worn: Worn::default(),
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -503,10 +551,12 @@ mod tests {
 
     #[test]
     fn combat_level_weighs_a_quarter_of_defence_and_hitpoints_and_a_third_of_attack_and_strength() {
-        assert_eq!(combat_level(1, 1, 1, 15), 4);
-        assert_eq!(combat_level(1, 1, 1, 1), 3);
-        assert_eq!(combat_level(10, 10, 10, 20), 14);
-        assert_eq!(combat_level(99, 99, 99, 99), 113);
+        assert_eq!(combat_level(1, 1, 1, 15, 1), 4);
+        assert_eq!(combat_level(1, 1, 1, 1, 1), 3);
+        assert_eq!(combat_level(10, 10, 10, 20, 1), 14);
+        assert_eq!(combat_level(99, 99, 99, 99, 1), 113);
+        assert_eq!(combat_level(1, 1, 10, 20, 20), 17);
+        assert_eq!(combat_level(10, 10, 10, 20, 10), 14);
     }
 
     #[test]
@@ -543,6 +593,33 @@ mod tests {
             serde_json::to_string(&msg).unwrap(),
             r#"{"op":"shift","from":0,"to":3}"#
         );
+    }
+
+    #[test]
+    fn setting_matches_the_server_line_and_old_snapshots_default_on() {
+        let msg = ClientMsg::Setting {
+            key: SettingKey::AutoRetaliate,
+            on: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"setting","key":"auto_retaliate","on":false}"#
+        );
+        let line = r#"{"id":1,"name":"Ada","x":0,"y":0,"hp":1,"max_hp":1,"quest":"not_started","skills":[],"slots":[]}"#;
+        let you: SelfView = serde_json::from_str(line).unwrap();
+        assert!(you.settings.auto_retaliate);
+    }
+
+    #[test]
+    fn drop_matches_the_server_line() {
+        let msg = ClientMsg::Drop { slot: 4 };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"drop","slot":4}"#
+        );
+        let line = r#"{"id":2,"kind":"blade","count":1,"x":3,"y":4}"#;
+        let item: GroundItemView = serde_json::from_str(line).unwrap();
+        assert_eq!((item.tier, item.grade), (0, 0));
     }
 
     #[test]
@@ -586,6 +663,8 @@ mod tests {
                 weapon: None,
                 armor: None,
                 work: None,
+                settings: Settings::default(),
+                worn: Worn::default(),
             },
             others: vec![],
             npcs: vec![],
@@ -598,6 +677,8 @@ mod tests {
                 count: 1,
                 x: 3,
                 y: 4,
+                tier: 0,
+                grade: 0,
             }],
             resources: vec![],
             fires: vec![],

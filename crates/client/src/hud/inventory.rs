@@ -1,22 +1,26 @@
+use barrow_proto::gear::{requirement, slot_of, GearSlot};
 use barrow_proto::proto::{ItemKind, Recipe, SelfView, Skill, SlotState};
+use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::hud_buttons;
-use crate::hud::equipment::{equipment_chrome, equipment_hover};
+use crate::hud::equipment::{equipment_chrome, equipment_hover, gear_parts, slot_gear};
 use crate::hud::journal::journal_hover;
 use crate::hud::menus::{article, examine_item, MenuAct, MenuRow};
-use crate::hud::sheets::{bag_chrome, worn_line_box, worn_text, Sheet};
+use crate::hud::settings::{settings_action, settings_hover};
+use crate::hud::sheets::{bag_chrome, skill_name, worn_line_box, worn_text, Sheet};
 use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::skills::skills_hover;
 use crate::hud::status::status_hover;
 use crate::hud::widgets::{inset, paint_well};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
-    bar_of, item_title, metal_word, piece_label, skill_level_of, smelt_inputs, tier_need, wood_word,
+    bar_of, hide_word, item_title, metal_word, needs_met, piece_label, skill_level_of,
+    smelt_inputs, tier_need, wood_word, worn_gear, worn_in,
 };
 use crate::layout::{HitBox, Layout, INV_COLS, INV_ROWS, SAY_BAND, SLOT_PX};
 use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
-use crate::theme::{DIM, HOVER, INK, PARCHMENT, TIP_BG, TIP_EDGE};
+use crate::theme::{DIM, HOVER, INK, PARCHMENT, QUEST_TODO, TIP_BG, TIP_EDGE};
 use crate::view::View;
 
 pub(crate) fn coin_total(slots: &[barrow_proto::proto::SlotState]) -> u32 {
@@ -33,7 +37,9 @@ pub(crate) enum UiAction {
     Sell(ItemKind),
     Refuse(ItemKind),
     Use(u8),
-    Unequip(bool),
+    Drop(u8),
+    Setting(SettingKey, bool),
+    Unequip(GearSlot),
     Close,
     Block,
 }
@@ -110,6 +116,34 @@ fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
             }
         }
         ItemKind::Fish => rows.push(craft_row("Cook the fish", Recipe::Cook, 0)),
+        ItemKind::Hide => {
+            let level = skill_level_of(you, Skill::Crafting);
+            let has = |kind: ItemKind| you.slots.iter().any(|slot| slot.kind == kind);
+            for tier in 0..3u8 {
+                if level < tier_need(tier) {
+                    break;
+                }
+                if tier > 0 && !has(bar_of(tier)) {
+                    continue;
+                }
+                let hide = hide_word(tier);
+                rows.push(craft_row(
+                    &format!("Craft {} {hide} cap", article(hide)),
+                    Recipe::HideCap,
+                    tier,
+                ));
+                rows.push(craft_row(
+                    &format!("Craft {hide} chaps"),
+                    Recipe::HideChaps,
+                    tier,
+                ));
+                rows.push(craft_row(
+                    &format!("Craft {} {hide} body", article(hide)),
+                    Recipe::HideBody,
+                    tier,
+                ));
+            }
+        }
         ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => {
             let level = skill_level_of(you, Skill::Blacksmithing);
             if let Some(tier) = (0..3u8).find(|&tier| bar_of(tier) == item.kind) {
@@ -123,6 +157,21 @@ fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
                     rows.push(craft_row(
                         &format!("Smith {metal} mail"),
                         Recipe::Mail,
+                        tier,
+                    ));
+                    rows.push(craft_row(
+                        &format!("Smith {} {metal} helm", article(metal)),
+                        Recipe::Helm,
+                        tier,
+                    ));
+                    rows.push(craft_row(
+                        &format!("Smith {metal} greaves"),
+                        Recipe::Greaves,
+                        tier,
+                    ));
+                    rows.push(craft_row(
+                        &format!("Smith {} {metal} shield", article(metal)),
+                        Recipe::Shield,
                         tier,
                     ));
                 }
@@ -152,6 +201,12 @@ pub(crate) fn bag_menu(you: &SelfView, slot: u8) -> Vec<MenuRow> {
         rows.push(MenuRow {
             parts: vec![("Split".into(), INK)],
             act: MenuAct::Split(slot),
+        });
+    }
+    if item.kind.droppable() && shopping(you).is_none() {
+        rows.push(MenuRow {
+            parts: vec![("Drop ".into(), INK), (name.into(), 0xe8a95a)],
+            act: MenuAct::Drop(slot),
         });
     }
     rows.push(MenuRow {
@@ -188,18 +243,48 @@ fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
             parts: vec![(format!("Eat {}", piece_label(item)), INK)],
             act: MenuAct::UseSlot(slot),
         },
-        _ if matches!(item.kind, ItemKind::Blade | ItemKind::Bow) => MenuRow {
-            parts: vec![(format!("Wield {}", piece_label(item)), INK)],
-            act: MenuAct::UseSlot(slot),
-        },
-        _ if item.kind == ItemKind::Mail => MenuRow {
-            parts: vec![(format!("Wear {}", piece_label(item)), INK)],
+        _ if slot_of(item.kind).is_some() => MenuRow {
+            parts: wear_row(you, item),
             act: MenuAct::UseSlot(slot),
         },
         _ => MenuRow {
             parts: vec![(format!("Use {name}"), INK)],
             act: MenuAct::UseSlot(slot),
         },
+    }
+}
+
+fn wear_row(you: &SelfView, item: &SlotState) -> Vec<(String, u32)> {
+    let label = format!("{} {}", wear_verb(item.kind), piece_label(item));
+    match requirement(item.kind, item.tier) {
+        Some((skill, level)) if !needs_met(you, item.kind, item.tier) => vec![
+            (label, DIM),
+            (
+                format!(" (needs {level} {})", skill_name(skill)),
+                QUEST_TODO,
+            ),
+        ],
+        _ => vec![(label, INK)],
+    }
+}
+
+pub(crate) fn wear_verb(kind: ItemKind) -> &'static str {
+    if slot_of(kind) == Some(GearSlot::Weapon) {
+        "Wield"
+    } else {
+        "Wear"
+    }
+}
+
+pub(crate) fn release_action(you: &SelfView, slot: u8, shift: bool) -> UiAction {
+    let droppable = you
+        .slots
+        .iter()
+        .any(|item| item.index == slot && item.count > 0 && item.kind.droppable());
+    if shift && droppable && shopping(you).is_none() {
+        UiAction::Drop(slot)
+    } else {
+        bag_action(you, slot)
     }
 }
 
@@ -238,17 +323,18 @@ pub(crate) fn ui_action(
     if sheet == Some(Sheet::Equipment) {
         return equipment_action(layout, you, position);
     }
+    if sheet == Some(Sheet::Settings) {
+        return settings_action(layout, you, position);
+    }
     if sheet != Some(Sheet::Inventory) {
         return None;
     }
     if worn_line_box(layout).contains(position) {
-        if you.weapon.is_some() {
-            return Some(UiAction::Unequip(true));
-        }
-        if you.armor.is_some() {
-            return Some(UiAction::Unequip(false));
-        }
-        return Some(UiAction::Block);
+        return Some(
+            worn_gear(you)
+                .first()
+                .map_or(UiAction::Block, |(slot, _)| UiAction::Unequip(*slot)),
+        );
     }
     let bag = bag_chrome(layout);
     slot_under(bag.grid_x, bag.grid_y, position).map(|slot| bag_action(you, slot))
@@ -260,16 +346,13 @@ fn equipment_action(
     position: PhysicalPosition<f64>,
 ) -> Option<UiAction> {
     let gear = equipment_chrome(layout, Some(you));
-    if gear.weapon.contains(position) {
-        return Some(if you.weapon.is_some() {
-            UiAction::Unequip(true)
-        } else {
-            UiAction::Block
-        });
-    }
-    if gear.armor.contains(position) {
-        return Some(if you.armor.is_some() {
-            UiAction::Unequip(false)
+    if let Some((slot, _)) = gear
+        .slots()
+        .into_iter()
+        .find(|(_, hit)| hit.contains(position))
+    {
+        return Some(if worn_in(you, slot).is_some() {
+            UiAction::Unequip(slot)
         } else {
             UiAction::Block
         });
@@ -333,15 +416,16 @@ pub(crate) fn item_hover(
         Some(Sheet::Equipment) => return equipment_hover(layout, you, position),
         Some(Sheet::Skills) => return skills_hover(layout, you, position),
         Some(Sheet::Quests) => return journal_hover(layout, you, position),
+        Some(Sheet::Settings) => return settings_hover(layout, you, position),
         Some(Sheet::Inventory) => {}
         None => return ItemHover::Nothing,
     }
     let bag = bag_chrome(layout);
     let worn = worn_line_box(layout);
     if worn.contains(position) {
-        let parts = match (you.weapon, you.armor) {
-            (None, None) => vec![("Nothing worn".into(), DIM)],
-            (Some(_), _) | (_, Some(_)) => vec![
+        let parts = match worn_gear(you).is_empty() {
+            true => vec![("Nothing worn".into(), DIM)],
+            false => vec![
                 ("Worn: ".into(), DIM),
                 (worn_text(you), INK),
                 (" (click to take off)".into(), DIM),
@@ -375,10 +459,9 @@ pub(crate) fn item_hover(
         None if item.kind == ItemKind::CookedFish => {
             vec![(format!("Eat {}", piece_label(item)), INK)]
         }
-        None if matches!(item.kind, ItemKind::Blade | ItemKind::Bow) => {
-            vec![(format!("Wield {}", piece_label(item)), INK)]
+        None if slot_of(item.kind).is_some() => {
+            gear_parts(you, wear_verb(item.kind), slot_gear(item), false)
         }
-        None if item.kind == ItemKind::Mail => vec![(format!("Wear {}", piece_label(item)), INK)],
         None => vec![(name.to_string(), INK)],
     };
     ItemHover::Label { parts, cell }

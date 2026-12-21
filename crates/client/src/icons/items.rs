@@ -66,13 +66,16 @@ const METAL_LIGHT: u32 = 0x0100_0001;
 const METAL_DARK: u32 = 0x0100_0002;
 const WOOD: u32 = 0x0100_0010;
 const WOOD_DARK: u32 = 0x0100_0011;
+const LEATHER: u32 = 0x0100_0020;
+const LEATHER_DARK: u32 = 0x0100_0021;
+const STUD: u32 = 0x0100_0022;
 const HANDLE: u32 = 0x7a4a26;
 const HANDLE_DARK: u32 = 0x4e2e18;
 const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 25] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 31] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -98,6 +101,12 @@ pub(crate) const ALL_ITEMS: [ItemKind; 25] = [
     ItemKind::Coal,
     ItemKind::IronBar,
     ItemKind::SteelBar,
+    ItemKind::Helm,
+    ItemKind::Greaves,
+    ItemKind::Shield,
+    ItemKind::HideCap,
+    ItemKind::HideBody,
+    ItemKind::HideChaps,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -117,6 +126,14 @@ fn wood_tint(tier: u8) -> [u32; 2] {
     }
 }
 
+fn leather_tint(tier: u8) -> [u32; 3] {
+    match tier {
+        0 => [0x9a6a3c, 0x6a4424, 0x6a4424],
+        1 => [0x845a34, 0x56381e, 0xb8bcc2],
+        _ => [0x6e5240, 0x46342a, 0xdfe8f0],
+    }
+}
+
 pub(crate) fn tint(color: u32, tier: u8) -> u32 {
     match color {
         METAL => metal_tint(tier)[0],
@@ -124,6 +141,9 @@ pub(crate) fn tint(color: u32, tier: u8) -> u32 {
         METAL_DARK => metal_tint(tier)[2],
         WOOD => wood_tint(tier)[0],
         WOOD_DARK => wood_tint(tier)[1],
+        LEATHER => leather_tint(tier)[0],
+        LEATHER_DARK => leather_tint(tier)[1],
+        STUD => leather_tint(tier)[2],
         plain => plain,
     }
 }
@@ -316,6 +336,76 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (Ring((0.62, 0.72), 0.045, 0.02), METAL_DARK),
             (Rect((0.5, 0.86), (0.25, 0.035), 0.01), METAL_DARK),
             (Capsule((0.32, 0.36), (0.32, 0.8), 0.02), METAL_LIGHT),
+        ],
+        ItemKind::Helm => vec![
+            (Circle((0.5, 0.5), 0.32), METAL),
+            (Rect((0.5, 0.78), (0.36, 0.06), 0.03), METAL_DARK),
+            (Rect((0.5, 0.82), (0.3, 0.1), 0.0), 0x2a2622),
+            (Rect((0.5, 0.58), (0.26, 0.045), 0.02), 0x1c1814),
+            (Rect((0.5, 0.7), (0.04, 0.14), 0.01), METAL_DARK),
+            (Capsule((0.5, 0.2), (0.5, 0.42), 0.035), METAL_DARK),
+            (Ellipse((0.38, 0.34), (0.09, 0.045), -0.6), METAL_LIGHT),
+        ],
+        ItemKind::Greaves => vec![
+            (Rect((0.5, 0.16), (0.3, 0.06), 0.02), 0x5a3a22),
+            (Rect((0.35, 0.54), (0.13, 0.34), 0.05), METAL),
+            (Rect((0.65, 0.54), (0.13, 0.34), 0.05), METAL),
+            (Circle((0.35, 0.5), 0.07), METAL_LIGHT),
+            (Circle((0.65, 0.5), 0.07), METAL_LIGHT),
+            (Rect((0.35, 0.8), (0.13, 0.04), 0.01), METAL_DARK),
+            (Rect((0.65, 0.8), (0.13, 0.04), 0.01), METAL_DARK),
+            (Capsule((0.29, 0.28), (0.29, 0.72), 0.015), METAL_LIGHT),
+        ],
+        ItemKind::Shield => vec![
+            (Circle((0.5, 0.5), 0.4), 0x6b4428),
+            (Capsule((0.24, 0.5), (0.76, 0.5), 0.02), 0x4e2e18),
+            (Capsule((0.5, 0.24), (0.5, 0.76), 0.02), 0x4e2e18),
+            (Ring((0.5, 0.5), 0.38, 0.05), METAL),
+            (Circle((0.5, 0.5), 0.12), METAL),
+            (Circle((0.47, 0.47), 0.05), METAL_LIGHT),
+            (
+                Arc(
+                    (0.5, 0.5),
+                    0.38,
+                    0.025,
+                    200f32.to_radians(),
+                    70f32.to_radians(),
+                ),
+                METAL_LIGHT,
+            ),
+        ],
+        ItemKind::HideCap => vec![
+            (Ellipse((0.5, 0.56), (0.32, 0.28), 0.0), LEATHER),
+            (Rect((0.5, 0.74), (0.34, 0.07), 0.03), LEATHER_DARK),
+            (Rect((0.5, 0.86), (0.36, 0.06), 0.0), 0x2a2622),
+            (Capsule((0.5, 0.3), (0.5, 0.68), 0.018), LEATHER_DARK),
+            (Circle((0.36, 0.5), 0.035), STUD),
+            (Circle((0.64, 0.5), 0.035), STUD),
+            (Circle((0.5, 0.42), 0.035), STUD),
+            (Ellipse((0.38, 0.42), (0.08, 0.04), -0.6), 0xc8946a),
+        ],
+        ItemKind::HideBody => vec![
+            (Capsule((0.24, 0.3), (0.12, 0.6), 0.09), LEATHER),
+            (Capsule((0.76, 0.3), (0.88, 0.6), 0.09), LEATHER),
+            (Rect((0.5, 0.56), (0.25, 0.33), 0.08), LEATHER),
+            (Ellipse((0.5, 0.24), (0.11, 0.07), 0.0), 0x2a2622),
+            (Capsule((0.5, 0.3), (0.5, 0.86), 0.016), LEATHER_DARK),
+            (Circle((0.38, 0.46), 0.035), STUD),
+            (Circle((0.62, 0.46), 0.035), STUD),
+            (Circle((0.38, 0.64), 0.035), STUD),
+            (Circle((0.62, 0.64), 0.035), STUD),
+            (Rect((0.5, 0.8), (0.25, 0.035), 0.01), LEATHER_DARK),
+        ],
+        ItemKind::HideChaps => vec![
+            (Rect((0.5, 0.18), (0.3, 0.06), 0.02), LEATHER_DARK),
+            (Rect((0.36, 0.54), (0.13, 0.34), 0.06), LEATHER),
+            (Rect((0.64, 0.54), (0.13, 0.34), 0.06), LEATHER),
+            (Capsule((0.3, 0.3), (0.3, 0.84), 0.014), LEATHER_DARK),
+            (Capsule((0.7, 0.3), (0.7, 0.84), 0.014), LEATHER_DARK),
+            (Circle((0.38, 0.5), 0.035), STUD),
+            (Circle((0.62, 0.5), 0.035), STUD),
+            (Circle((0.38, 0.68), 0.035), STUD),
+            (Circle((0.62, 0.68), 0.035), STUD),
         ],
         ItemKind::Bow => vec![
             (Capsule((0.16, 0.16), (0.84, 0.84), 0.013), 0xeee6d0),

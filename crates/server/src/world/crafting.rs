@@ -1,12 +1,12 @@
 use crate::ground;
 use crate::map::{self};
-use crate::proto::{Channel, ItemKind, QuestId, Recipe};
+use crate::proto::{Channel, Gear, ItemKind, QuestId, Recipe};
 
 use crate::world::items::{
-    add_stack, can_hold, can_hold_piece, item_name, item_phrase, take_items,
+    add_stack, can_hold, can_hold_piece, gear_phrase, item_name, item_phrase, take_items,
 };
 use crate::world::movement::STEP_DIRS;
-use crate::world::skills::{grade_for, tier_level, BLACKSMITHING, COOKING, WOODWORKING};
+use crate::world::skills::{grade_for, tier_level, BLACKSMITHING, COOKING, CRAFTING, WOODWORKING};
 use crate::world::{Intent, World};
 
 const FIRE_LIFE: u32 = 50;
@@ -43,8 +43,10 @@ impl World {
             Recipe::Fire => self.light_fire(id),
             Recipe::Cook => self.cook_fish(id),
             Recipe::Smelt => self.smelt_bar(id, tier),
-            Recipe::Blade => self.smith(id, ItemKind::Blade, tier, 1),
-            Recipe::Mail => self.smith(id, ItemKind::Mail, tier, 3),
+            Recipe::Blade | Recipe::Mail | Recipe::Helm | Recipe::Greaves | Recipe::Shield => {
+                self.smith(id, recipe, tier)
+            }
+            Recipe::HideCap | Recipe::HideBody | Recipe::HideChaps => self.stitch(id, recipe, tier),
             Recipe::Bow => self.shape(id, ItemKind::Bow, tier, 3, 1),
             Recipe::Arrows => self.shape(id, ItemKind::Arrow, tier, 1, 15),
         }
@@ -111,14 +113,23 @@ impl World {
                 }
                 Ok(())
             }
-            Recipe::Blade | Recipe::Mail => {
+            Recipe::Blade | Recipe::Mail | Recipe::Helm | Recipe::Greaves | Recipe::Shield => {
                 if tier > 2 || !self.craft_tier(id, BLACKSMITHING, tier) {
                     return Err("Your blacksmithing is not there yet.".into());
                 }
-                let bars = if recipe == Recipe::Mail { 3 } else { 1 };
+                let (kind, bars, _) = smithed(recipe);
                 if self.items(id, bar_item(tier)) < bars {
                     return Err(if bars > 1 {
-                        format!("You need three {} bars for mail.", metal_name(tier))
+                        format!(
+                            "You need {} {} bars for {}.",
+                            count_word(bars),
+                            metal_name(tier),
+                            if kind == ItemKind::Shield {
+                                "a shield"
+                            } else {
+                                item_name(kind)
+                            }
+                        )
                     } else {
                         format!("You need {}.", item_phrase(bar_item(tier), 1))
                     });
@@ -226,12 +237,8 @@ impl World {
         );
     }
 
-    fn smith(&mut self, id: u64, kind: ItemKind, tier: u8, bars: u32) {
-        let recipe = if kind == ItemKind::Mail {
-            Recipe::Mail
-        } else {
-            Recipe::Blade
-        };
+    fn smith(&mut self, id: u64, recipe: Recipe, tier: u8) {
+        let (kind, bars, xp) = smithed(recipe);
         if let Err(line) = self.craft_ready(id, recipe, tier) {
             self.log(id, Channel::System, line);
             return;
@@ -251,13 +258,17 @@ impl World {
         }
         self.take_kind(id, bar_item(tier), bars);
         self.grant_quiet(id, kind, 1, tier, grade);
-        let xp = if kind == ItemKind::Mail { 30 } else { 20 };
         self.grant_xp(id, BLACKSMITHING, xp + tier as u32 * 10, None);
         self.log(
             id,
             Channel::System,
             format!(
-                "You hammer out a {} {} {}.",
+                "You hammer out {} {} {} {}.",
+                if kind == ItemKind::Greaves {
+                    "a pair of"
+                } else {
+                    "a"
+                },
                 grade_name(grade),
                 metal_name(tier),
                 item_name(kind)
@@ -305,6 +316,70 @@ impl World {
                 format!("You shape a {} {} bow.", grade_name(grade), wood_name(tier)),
             );
         }
+    }
+
+    fn stitch(&mut self, id: u64, recipe: Recipe, tier: u8) {
+        let (kind, hides, xp) = stitched(recipe);
+        if tier > 2 || !self.craft_tier(id, CRAFTING, tier) {
+            self.log(
+                id,
+                Channel::System,
+                format!(
+                    "You need level {} Crafting to work {} leather.",
+                    tier_level(tier.min(2)),
+                    hide_name(tier)
+                ),
+            );
+            return;
+        }
+        let studs = (tier > 0).then(|| bar_item(tier));
+        if self.items(id, ItemKind::Hide) < hides
+            || studs.is_some_and(|bar| self.items(id, bar) == 0)
+        {
+            let mut need = item_phrase(ItemKind::Hide, hides);
+            if let Some(bar) = studs {
+                need = format!("{need} and {}", item_phrase(bar, 1));
+            }
+            self.log(
+                id,
+                Channel::System,
+                format!("You need {need} for {}.", item_phrase(kind, 1)),
+            );
+            return;
+        }
+        let grade = grade_for(self.skill_level(id, CRAFTING) as u32, tier);
+        let fits = {
+            let Some(player) = self.players.get(&id) else {
+                return;
+            };
+            let mut slots = player.slots;
+            take_items(&mut slots, ItemKind::Hide, hides);
+            if let Some(bar) = studs {
+                take_items(&mut slots, bar, 1);
+            }
+            can_hold_piece(&slots, kind, 1, tier, grade)
+        };
+        if !fits {
+            self.log(id, Channel::System, "Your pack is full.");
+            return;
+        }
+        self.take_kind(id, ItemKind::Hide, hides);
+        if let Some(bar) = studs {
+            self.take_kind(id, bar, 1);
+        }
+        self.grant_quiet(id, kind, 1, tier, grade);
+        self.grant_xp(id, CRAFTING, xp + tier as u32 * 10, None);
+        let made = gear_phrase(&Gear { kind, tier, grade });
+        let article = if kind == ItemKind::HideChaps {
+            "a pair of"
+        } else {
+            "a"
+        };
+        self.log(
+            id,
+            Channel::System,
+            format!("You cut and stitch {article} {made}."),
+        );
     }
 
     pub(crate) fn age_fires(&mut self) {
@@ -362,6 +437,43 @@ pub(crate) fn metal_name(tier: u8) -> &'static str {
     }
 }
 
+/// What an anvil recipe makes, how many bars it takes, and its base xp.
+fn smithed(recipe: Recipe) -> (ItemKind, u32, u32) {
+    match recipe {
+        Recipe::Mail => (ItemKind::Mail, 3, 30),
+        Recipe::Helm => (ItemKind::Helm, 1, 15),
+        Recipe::Greaves => (ItemKind::Greaves, 2, 25),
+        Recipe::Shield => (ItemKind::Shield, 2, 25),
+        _ => (ItemKind::Blade, 1, 20),
+    }
+}
+
+/// What a hide recipe makes, how many hides it takes, and its base xp.
+/// Studded (tier 1) and scaled (tier 2) work also take one iron or steel bar.
+fn stitched(recipe: Recipe) -> (ItemKind, u32, u32) {
+    match recipe {
+        Recipe::HideBody => (ItemKind::HideBody, 3, 35),
+        Recipe::HideChaps => (ItemKind::HideChaps, 2, 25),
+        _ => (ItemKind::HideCap, 1, 15),
+    }
+}
+
+pub(crate) fn hide_name(tier: u8) -> &'static str {
+    match tier {
+        0 => "hide",
+        1 => "studded",
+        _ => "scaled",
+    }
+}
+
+fn count_word(count: u32) -> &'static str {
+    match count {
+        2 => "two",
+        3 => "three",
+        _ => "more",
+    }
+}
+
 fn bar_item(tier: u8) -> ItemKind {
     match tier {
         0 => ItemKind::Bar,
@@ -411,8 +523,16 @@ impl Station {
 fn station_for(recipe: Recipe) -> Option<Station> {
     match recipe {
         Recipe::Smelt => Some(Station::Furnace),
-        Recipe::Blade | Recipe::Mail => Some(Station::Anvil),
-        Recipe::Fire | Recipe::Cook | Recipe::Bow | Recipe::Arrows => None,
+        Recipe::Blade | Recipe::Mail | Recipe::Helm | Recipe::Greaves | Recipe::Shield => {
+            Some(Station::Anvil)
+        }
+        Recipe::Fire
+        | Recipe::Cook
+        | Recipe::Bow
+        | Recipe::Arrows
+        | Recipe::HideCap
+        | Recipe::HideBody
+        | Recipe::HideChaps => None,
     }
 }
 

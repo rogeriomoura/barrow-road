@@ -7,18 +7,24 @@ Barrow Road is an original game. It is not affiliated with or endorsed by Jagex 
 ## Features
 
 - **Authoritative tick server.** One world thread advances the game every 600 ms; clients only send intents (walk, attack, talk, gather, make).
-- **Skills:** Attack, Strength, Defence, Hitpoints, Woodcutting, Mining, Fishing, Woodworking, Blacksmithing and Cooking, with xp drops and level-ups.
+- **Skills:** Attack, Strength, Defence, Hitpoints, Ranged, Woodcutting, Mining, Fishing, Woodworking, Blacksmithing, Cooking and Crafting, with xp drops and level-ups.
 - **Gathering and crafting:**
   - Every tree can be felled; trees come in pale, thorn and ironwood tiers.
-  - Copper, tin, iron and coal are smelted into bronze, iron and steel bars at a furnace, and bars are smithed into blades and mail at an anvil.
+  - Copper, tin, iron and coal are smelted into bronze, iron and steel bars at a furnace, and bars are smithed into blades, mail, helms, greaves and shields at an anvil.
+  - Hides are stitched into caps, chaps and bodies anywhere; studded and scaled leather add an iron or steel bar.
   - Bows and arrows are fletched; fish are cooked over a fire.
+  - Stackable items (coins, arrows, hides, ores, logs...) always pile into one bag slot, with no limit short of four billion.
 - **Quests:** a main quest plus side quests, including the four-part *Sela's Forge* arc where each quest unlocks the next. Every quest pays xp in the skills it exercises. NPCs with a quest show a gold `!`, or a `?` when you can hand one in.
 - **Dialogue:** numbered answers you can click or pick with the number keys.
 - **Combat:**
   - Hitsplats, and mobs from level-3 rats to level-27 barrow wights. Some hunt you; foxes and bears only fight back.
   - Higher-tier ore is guarded: copper and tin sit in a pit by town, iron by the ruined watchtower among bandit brutes and dire wolves, and coal on the barrow mound among wights and spiders.
-  - Worn gear shows on your character, tinted by metal.
-  - Kill loot is visible to the killer first.
+  - Five gear slots (weapon, body, head, shield, legs). Each piece has melee and ranged accuracy, strength and defence bonuses, shown on the equipment sheet and in its hover tooltip.
+  - Heavy armour (metal) spoils your aim with a bow; light armour (hide) gets in the way of a blade.
+  - Iron and studded gear needs level 10, steel and scaled level 20: Attack for blades, Ranged for bows, Defence for armour.
+  - Auto-retaliate (on by default, in the settings tab): when something attacks you while you stand or work a node, you fight back.
+  - Worn weapons and mail show on your character, tinted by metal.
+  - Kill loot is visible to the killer first; items you drop are visible to everyone at once and vanish after 60 seconds.
 - **A hand-built valley:** a walled town with a market, well and chapel, a crenellated keep, the barrow mound and its crypt, a graveyard field, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower and a farmstead.
 - **Software 3D renderer:** no GPU required. It is multithreaded, renders at Retina resolution, and caches static scenery.
 
@@ -72,8 +78,12 @@ There are no accounts or passwords yet: anyone who can reach the server can join
 | Space or Enter | Continue a dialogue that has one answer |
 | Esc | Leave a dialogue |
 | `1` (with chat empty, no dialogue open) | Eat food |
-| Tabs at the bottom right | Inventory, equipment, skills and quests |
+| Tabs at the bottom right | Inventory, equipment, skills, quests and settings |
 | Drag in the bag | Rearrange items |
+| Right-click a bag item, Drop | Drop the whole stack on your tile |
+| Shift-click a bag item | Drop it at once |
+| Click a worn piece | Take it off |
+| Settings tab, click a row | Toggle a setting such as auto-retaliate |
 
 ## Project layout
 

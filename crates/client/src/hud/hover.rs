@@ -8,6 +8,7 @@ use crate::hud::inventory::paint_item_hover;
 use crate::hud::menus::{resource_label, station_at, station_label};
 use crate::hud::sheets::{blocks_ground, Sheet};
 use crate::hud::widgets::{blend_rect, stroke_rect};
+use crate::items::item_title;
 use crate::layout::{scene_mouse, HitBox, Layout, Viewport};
 use crate::pick::{actor_at, ground_tile, npc_on_tile, peaceful};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
@@ -41,30 +42,7 @@ pub(crate) fn loot_name(kind: ItemKind, count: u32) -> String {
                 format!("{count} Coins")
             }
         }
-        ItemKind::Seal => "Seal",
-        ItemKind::Meat => "Meat",
-        ItemKind::Hide => "Hide",
-        ItemKind::Herb => "Herb",
-        ItemKind::Locket => "Locket",
-        ItemKind::Lantern => "Lantern",
-        ItemKind::Bone => "Bone",
-        ItemKind::Axe => "Axe",
-        ItemKind::Pickaxe => "Pickaxe",
-        ItemKind::Rod => "Rod",
-        ItemKind::Log => "Log",
-        ItemKind::Ore => "Copper ore",
-        ItemKind::TinOre => "Tin ore",
-        ItemKind::IronOre => "Iron ore",
-        ItemKind::Coal => "Coal",
-        ItemKind::Fish => "Fish",
-        ItemKind::CookedFish => "Cooked fish",
-        ItemKind::Bar => "Bronze bar",
-        ItemKind::IronBar => "Iron bar",
-        ItemKind::SteelBar => "Steel bar",
-        ItemKind::Blade => "Blade",
-        ItemKind::Mail => "Mail",
-        ItemKind::Bow => "Bow",
-        ItemKind::Arrow => "Arrow",
+        kind => item_title(kind),
     };
     if count > 1 {
         format!("{name} ({count})")

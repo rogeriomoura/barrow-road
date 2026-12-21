@@ -77,6 +77,8 @@ pub(crate) fn tiny_world() -> View {
         weapon: None,
         armor: None,
         work: None,
+        settings: Default::default(),
+        worn: Default::default(),
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Snapshot {
@@ -191,6 +193,8 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         weapon: None,
         armor: None,
         work: None,
+        settings: Default::default(),
+        worn: Default::default(),
     }
 }
 
@@ -235,6 +239,8 @@ pub(crate) fn traveler(
         weapon: None,
         armor: None,
         work: None,
+        settings: Default::default(),
+        worn: Default::default(),
     }
 }
 
@@ -314,6 +320,8 @@ pub(crate) fn pile(id: u64, kind: ItemKind, count: u32, x: i32, y: i32) -> Groun
         id,
         kind,
         count,
+        tier: 0,
+        grade: 0,
         x,
         y,
     }

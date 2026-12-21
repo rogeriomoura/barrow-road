@@ -13,6 +13,7 @@ mod movement;
 mod npcs;
 mod quests;
 mod saves;
+mod settings;
 mod shop;
 mod skills;
 #[cfg(test)]
@@ -31,7 +32,11 @@ use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF
 use crate::proto::{
     level_for_xp, ActorView, Channel, Dialogue, FireView, Gear, GroundItemView, Hitsplat, ItemKind,
     Message, QuestProgress, QuestStage, Recipe, ResourceView, SelfView, Snapshot, XpGain,
+    SKILL_COUNT,
 };
+
+use crate::gear::Worn;
+use crate::settings::Settings;
 
 use crate::world::combat::{hit_visible, PLAYER_HP};
 use crate::world::crafting::Campfire;
@@ -74,12 +79,14 @@ pub(crate) struct Player {
     pub(crate) quest: QuestStage,
     pub(crate) journal: Vec<QuestProgress>,
     pub(crate) waystone_seen: bool,
+    pub(crate) settings: Settings,
     pub(crate) dialogue: Option<Dialogue>,
     pub(crate) slots: [Option<Stack>; SLOTS],
     pub(crate) weapon: Option<Gear>,
     pub(crate) armor: Option<Gear>,
-    pub(crate) xp: [u32; 10],
-    pub(crate) fight_xp: HashMap<u64, [u32; 10]>,
+    pub(crate) worn: Worn,
+    pub(crate) xp: [u32; SKILL_COUNT],
+    pub(crate) fight_xp: HashMap<u64, [u32; SKILL_COUNT]>,
     pub(crate) xp_gains: Vec<XpGain>,
     pub(crate) intent: Intent,
     pub(crate) path: VecDeque<(i32, i32)>,
@@ -174,6 +181,8 @@ impl World {
             Command::Take { player, item } => self.take(player, item),
             Command::Shift { player, from, to } => self.shift(player, from, to),
             Command::Split { player, slot } => self.split(player, slot),
+            Command::Drop { player, slot } => self.drop_slot(player, slot),
+            Command::Setting { player, key, on } => self.set_setting(player, key, on),
             Command::Choose { player, option } => self.choose(player, option),
             Command::Gather { player, node } => self.gather(player, node),
             Command::Make {
@@ -181,7 +190,7 @@ impl World {
                 recipe,
                 tier,
             } => self.make(player, recipe, tier),
-            Command::Unequip { player, weapon } => self.unequip(player, weapon),
+            Command::Unequip { player, slot } => self.unequip(player, slot),
             Command::Close { player } => self.close_talk(player),
             Command::Disconnect { player } => self.disconnect(player),
         }
@@ -218,8 +227,10 @@ impl World {
         let mut xp = starting_xp();
         let mut journal = fresh_journal();
         let mut waystone_seen = false;
+        let mut settings = Settings::default();
         let mut weapon = None;
         let mut armor = None;
+        let mut worn = Worn::default();
         let mut loaded = false;
         if let Some(save) = read_save(&self.saves_dir, name) {
             loaded = true;
@@ -232,8 +243,10 @@ impl World {
             xp = skills_from_save(&save);
             journal = journal_from_save(&save);
             waystone_seen = save.waystone_seen;
+            settings = save.settings;
             weapon = save.weapon;
             armor = save.armor;
+            worn = save.worn;
             let max_hp = level_for_xp(xp[3]) as i32;
             hp = save.hp.clamp(1, max_hp.max(1));
         }
@@ -251,10 +264,12 @@ impl World {
                 quest,
                 journal,
                 waystone_seen,
+                settings,
                 dialogue: None,
                 slots,
                 weapon,
                 armor,
+                worn,
                 xp,
                 fight_xp: HashMap::new(),
                 xp_gains: Vec::new(),
@@ -334,6 +349,8 @@ impl World {
                 weapon: player.weapon,
                 armor: player.armor,
                 work,
+                settings: player.settings,
+                worn: player.worn,
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -392,6 +409,8 @@ impl World {
                 count: item.count,
                 x: item.x,
                 y: item.y,
+                tier: item.tier,
+                grade: item.grade,
             })
             .collect();
         let resources = self

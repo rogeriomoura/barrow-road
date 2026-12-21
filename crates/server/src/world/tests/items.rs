@@ -6,7 +6,7 @@ use crate::world::items::{
     LOOT_DESPAWN_TICKS, LOOT_PRIVATE_TICKS,
 };
 use crate::world::npcs::NpcKind;
-use crate::world::tests::{count, dropped, pos, world};
+use crate::world::tests::{count, dropped, heard, pos, world};
 use crate::world::{Intent, World};
 
 #[test]
@@ -37,6 +37,7 @@ fn loot_is_the_killers_for_a_while_then_anyones() {
         let player = world.players.get_mut(&id).unwrap();
         player.x = 21;
         player.y = 46;
+        player.settings.auto_retaliate = false;
     }
     world.on_kill(ada, NpcKind::Boar, (22, 46));
     let ground_for = |world: &mut World, id: u64| world.snapshot_for(id).unwrap().ground.len();
@@ -140,14 +141,16 @@ fn coins_keep_stacking_past_a_hundred() {
     );
     assert!(can_hold(&slots, ItemKind::Coin, 50_000));
     assert!(add_stack(&mut slots, ItemKind::Hide, 100));
-    let hides_before = count_items(&slots, ItemKind::Hide);
-    add_stack(&mut slots, ItemKind::Hide, 40);
-    assert!(count_items(&slots, ItemKind::Hide) <= hides_before + 40);
-    assert!(slots
-        .iter()
-        .flatten()
-        .filter(|stack| stack.kind == ItemKind::Hide)
-        .all(|stack| stack.count <= 100));
+    assert!(add_stack(&mut slots, ItemKind::Hide, 40));
+    assert_eq!(count_items(&slots, ItemKind::Hide), 140);
+    assert_eq!(
+        slots
+            .iter()
+            .flatten()
+            .filter(|stack| stack.kind == ItemKind::Hide)
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -202,7 +205,7 @@ fn shifting_coins_onto_coins_makes_one_pile() {
 }
 
 #[test]
-fn shifting_hides_respects_the_stack_limit_and_swaps_different_items() {
+fn shifting_hides_merges_the_whole_pile_and_swaps_different_items() {
     let mut slots = empty_slots();
     slots[0] = Some(Stack {
         kind: ItemKind::Hide,
@@ -219,8 +222,8 @@ fn shifting_hides_respects_the_stack_limit_and_swaps_different_items() {
         grade: 0,
     });
     shift_slots(&mut slots, 0, 1);
-    assert_eq!(slots[1].as_ref().unwrap().count, 100);
-    assert_eq!(slots[0].as_ref().unwrap().count, 20);
+    assert_eq!(slots[1].as_ref().unwrap().count, 120);
+    assert!(slots[0].is_none());
 
     slots[2] = Some(Stack {
         kind: ItemKind::Meat,
@@ -242,7 +245,7 @@ fn shifting_hides_respects_the_stack_limit_and_swaps_different_items() {
 
     shift_slots(&mut slots, 1, 5);
     assert!(slots[1].is_none());
-    assert_eq!(slots[5].as_ref().unwrap().count, 100);
+    assert_eq!(slots[5].as_ref().unwrap().count, 120);
 }
 
 #[test]
@@ -337,4 +340,123 @@ fn a_full_pack_leaves_the_item_on_the_ground() {
         .messages
         .iter()
         .all(|line| !line.text.starts_with("You pick up")));
+}
+
+#[test]
+fn a_dropped_stack_lies_on_the_tile_for_everyone_at_once() {
+    let mut world = world("drop_all");
+    let ada = world.connect("Ada").unwrap().id;
+    let bea = world.connect("Bea").unwrap().id;
+    crate::world::tests::give(&mut world, ada, 3, ItemKind::Arrow, 140, 1, 0);
+    let tile = pos(&world, ada);
+    world.handle(Command::Drop {
+        player: ada,
+        slot: 3,
+    });
+    assert!(world.players[&ada].slots[3].is_none());
+    let item = dropped(&world, ItemKind::Arrow).unwrap();
+    assert_eq!(
+        (item.x, item.y, item.count, item.tier),
+        (tile.0, tile.1, 140, 1)
+    );
+    assert_eq!(item.owner, None);
+    let seen = world.snapshot_for(bea).unwrap();
+    assert!(seen
+        .ground
+        .iter()
+        .any(|view| view.kind == ItemKind::Arrow && view.count == 140 && view.tier == 1));
+    let ada_snap = world.snapshot_for(ada).unwrap();
+    assert!(ada_snap
+        .messages
+        .iter()
+        .any(|line| line.text == "You drop 140 arrows."));
+    crate::world::tests::take_all(&mut world, bea, ItemKind::Arrow);
+    let arrows = world.players[&bea]
+        .slots
+        .iter()
+        .flatten()
+        .find(|stack| stack.kind == ItemKind::Arrow)
+        .copied()
+        .unwrap();
+    assert_eq!((arrows.count, arrows.tier), (140, 1));
+}
+
+#[test]
+fn dropped_gear_keeps_its_tier_and_grade() {
+    let mut world = world("drop_gear");
+    let ada = world.connect("Ada").unwrap().id;
+    let bea = world.connect("Bea").unwrap().id;
+    crate::world::tests::give(&mut world, ada, 2, ItemKind::Blade, 1, 2, 3);
+    world.drop_slot(ada, 2);
+    assert!(heard(&world, ada, "You drop the keen steel blade."));
+    let view = world.snapshot_for(bea).unwrap().ground;
+    assert!(view
+        .iter()
+        .any(|item| item.kind == ItemKind::Blade && (item.tier, item.grade) == (2, 3)));
+    crate::world::tests::take_all(&mut world, bea, ItemKind::Blade);
+    let blade = world.players[&bea]
+        .slots
+        .iter()
+        .flatten()
+        .find(|stack| stack.kind == ItemKind::Blade)
+        .copied()
+        .unwrap();
+    assert_eq!((blade.tier, blade.grade), (2, 3));
+}
+
+#[test]
+fn a_dropped_item_despawns_after_sixty_seconds() {
+    let mut world = world("drop_despawn");
+    let id = world.connect("Ada").unwrap().id;
+    crate::world::tests::give(&mut world, id, 4, ItemKind::Hide, 2, 0, 0);
+    world.drop_slot(id, 4);
+    let ticks = 60_000 / crate::proto::TICK_MS as u32;
+    for _ in 0..ticks - 1 {
+        world.step();
+    }
+    assert!(dropped(&world, ItemKind::Hide).is_some());
+    world.step();
+    assert!(dropped(&world, ItemKind::Hide).is_none());
+}
+
+#[test]
+fn the_seal_and_lent_tools_stay_in_the_bag_but_a_locket_drops() {
+    let mut world = world("drop_quest");
+    let id = world.connect("Ada").unwrap().id;
+    for (slot, kind) in [
+        (1, ItemKind::Seal),
+        (2, ItemKind::Axe),
+        (3, ItemKind::Pickaxe),
+        (4, ItemKind::Rod),
+    ] {
+        crate::world::tests::give(&mut world, id, slot, kind, 1, 0, 0);
+        world.drop_slot(id, slot as u8);
+        assert!(world.players[&id].slots[slot].is_some(), "{kind:?} dropped");
+    }
+    assert!(world.ground.is_empty());
+    assert!(heard(&world, id, "You keep the seal."));
+    crate::world::tests::give(&mut world, id, 5, ItemKind::Locket, 1, 0, 0);
+    world.drop_slot(id, 5);
+    assert!(dropped(&world, ItemKind::Locket).is_some());
+    world.drop_slot(id, 9);
+    assert_eq!(world.ground.len(), 1);
+}
+
+#[test]
+fn kill_loot_still_stays_private_while_a_drop_does_not() {
+    let mut world = world("drop_private");
+    let ada = world.connect("Ada").unwrap().id;
+    let bea = world.connect("Bea").unwrap().id;
+    let tile = pos(&world, ada);
+    world.drop_loot(ada, tile, "wolf", ItemKind::Hide, 1);
+    crate::world::tests::give(&mut world, ada, 6, ItemKind::Bone, 2, 0, 0);
+    world.drop_slot(ada, 6);
+    let seen: Vec<ItemKind> = world
+        .snapshot_for(bea)
+        .unwrap()
+        .ground
+        .iter()
+        .map(|item| item.kind)
+        .collect();
+    assert_eq!(seen, vec![ItemKind::Bone]);
 }

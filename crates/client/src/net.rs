@@ -1,6 +1,8 @@
 use std::io;
 
+use barrow_proto::gear::GearSlot;
 use barrow_proto::proto::{ClientMsg, ItemKind, Recipe, ServerMsg};
+use barrow_proto::settings::SettingKey;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::TcpStream;
@@ -18,10 +20,12 @@ pub(crate) enum Cmd {
     Take { item: u64 },
     Shift { from: u8, to: u8 },
     Split { slot: u8 },
+    Drop { slot: u8 },
+    Setting { key: SettingKey, on: bool },
     Choose { option: u8 },
     Gather { node: u64 },
     Make { recipe: Recipe, tier: u8 },
-    Unequip { weapon: bool },
+    Unequip { slot: GearSlot },
     Close,
 }
 
@@ -121,10 +125,12 @@ async fn net_loop(
                     Cmd::Take { item } => ClientMsg::Take { item },
                     Cmd::Shift { from, to } => ClientMsg::Shift { from, to },
                     Cmd::Split { slot } => ClientMsg::Split { slot },
+                    Cmd::Drop { slot } => ClientMsg::Drop { slot },
+                    Cmd::Setting { key, on } => ClientMsg::Setting { key, on },
                     Cmd::Choose { option } => ClientMsg::Choose { option },
                     Cmd::Gather { node } => ClientMsg::Gather { node },
                     Cmd::Make { recipe, tier } => ClientMsg::Make { recipe, tier },
-                    Cmd::Unequip { weapon } => ClientMsg::Unequip { weapon },
+                    Cmd::Unequip { slot } => ClientMsg::Unequip { slot },
                     Cmd::Close => ClientMsg::Close,
                 };
                 if write_msg(&mut write, &message).await.is_err() {

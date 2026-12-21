@@ -1,11 +1,26 @@
+use crate::gear::{worn_stats, GearStats};
 use crate::map::{self, SPAWN_TILE};
 use crate::proto::{Channel, Gear, Hitsplat, ItemKind, QuestId, QuestStage, SideStage};
 
 use crate::world::items::consume_at;
 use crate::world::npcs::{NpcKind, RESPAWN_TICKS};
+use crate::world::skills::RANGED;
 use crate::world::{Intent, Player, World};
 
 pub(crate) const PLAYER_HP: i32 = 15;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Style {
+    Melee,
+    Ranged,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Strike {
+    style: Style,
+    accuracy: i32,
+    strength: i32,
+}
 
 const ATTACK_SPEED: u32 = 4;
 pub(crate) const MELEE: i32 = 1;
@@ -68,12 +83,12 @@ impl World {
         let reach = self.players.get(&id).map(reach_of).unwrap_or(MELEE);
         if map::chebyshev(pos, npc_pos) <= reach {
             if cooldown == 0 {
-                match self.strike_bonus(id) {
+                match self.ready_strike(id) {
                     None => {
                         self.log(id, Channel::Combat, "You have no arrows.");
                         self.clear_intent(id);
                     }
-                    Some(bonus) => self.hit_npc(id, npc_id, bonus),
+                    Some(strike) => self.hit_npc(id, npc_id, strike),
                 }
             }
         } else if let Some(step) = self.first_step(pos, npc_pos, reach) {
@@ -84,7 +99,7 @@ impl World {
         }
     }
 
-    fn hit_npc(&mut self, id: u64, npc_id: u64, bonus: i32) {
+    fn hit_npc(&mut self, id: u64, npc_id: u64, strike: Strike) {
         let Some((kind, alive)) = self.npc_brief(npc_id).map(|(kind, alive, _)| (kind, alive))
         else {
             return;
@@ -92,9 +107,11 @@ impl World {
         if !alive || !kind.hostile() {
             return;
         }
-        let attack = self.skill_level(id, 0);
-        let strength = self.skill_level(id, 1);
-        if !self.lands(attack, kind.defence()) {
+        let (aim, power) = match strike.style {
+            Style::Melee => (self.skill_level(id, 0), self.skill_level(id, 1)),
+            Style::Ranged => (self.skill_level(id, RANGED), self.skill_level(id, RANGED)),
+        };
+        if !self.lands(aim + strike.accuracy, kind.defence()) {
             self.hits.push(Hitsplat {
                 npc: Some(npc_id),
                 player: None,
@@ -111,7 +128,7 @@ impl World {
             self.provoke(npc_id, id);
             return;
         }
-        let max_hit = (3 + (strength - 1) / 2).max(1) + bonus;
+        let max_hit = (3 + (power - 1) / 2).max(1) + strike.strength;
         let damage = 1 + self.roll(max_hit as u32) as i32;
         let Some(npc) = self.npcs.iter_mut().find(|npc| npc.id == npc_id) else {
             return;
@@ -135,8 +152,13 @@ impl World {
             Channel::Combat,
             format!("You hit the {} for {damage}.", kind.noun()),
         );
-        self.grant_xp(id, 0, damage as u32 * 8, Some(npc_id));
-        self.grant_xp(id, 1, damage as u32 * 8, Some(npc_id));
+        match strike.style {
+            Style::Melee => {
+                self.grant_xp(id, 0, damage as u32 * 8, Some(npc_id));
+                self.grant_xp(id, 1, damage as u32 * 8, Some(npc_id));
+            }
+            Style::Ranged => self.grant_xp(id, RANGED, damage as u32 * 8, Some(npc_id)),
+        }
         self.grant_xp(id, 3, damage as u32 * 3, Some(npc_id));
         if dead {
             self.log(id, Channel::Combat, format!("The {} dies.", kind.noun()));
@@ -237,7 +259,19 @@ impl World {
     pub(crate) fn hit_player(&mut self, index: usize, player_id: u64) {
         let kind = self.npcs[index].kind;
         let damage = kind.damage();
-        let defence = self.skill_level(player_id, 2) + self.mail_bonus(player_id);
+        let reach = map::chebyshev(
+            (self.npcs[index].x, self.npcs[index].y),
+            self.players
+                .get(&player_id)
+                .map_or((0, 0), |player| (player.x, player.y)),
+        );
+        let stats = self.gear_stats_of(player_id);
+        let armour = if reach > MELEE {
+            stats.ranged_defence
+        } else {
+            stats.melee_defence
+        };
+        let defence = self.skill_level(player_id, 2) + armour;
         if !self.lands(kind.accuracy(), defence) {
             self.hits.push(Hitsplat {
                 npc: None,
@@ -250,6 +284,7 @@ impl World {
                 format!("The {} misses you.", kind.noun()),
             );
             self.npcs[index].attack_cooldown = ATTACK_SPEED;
+            self.retaliate(player_id, self.npcs[index].id);
             return;
         }
         let dead = {
@@ -273,8 +308,26 @@ impl World {
         self.grant_xp(player_id, 3, damage as u32 * 3, None);
         if dead {
             self.die(player_id);
+        } else {
+            self.retaliate(player_id, self.npcs[index].id);
         }
         self.npcs[index].attack_cooldown = ATTACK_SPEED;
+    }
+
+    /// Like OSRS: an idle or working player strikes back; one walking,
+    /// talking, picking something up or already fighting does not.
+    fn retaliate(&mut self, id: u64, npc_id: u64) {
+        let working = self.work_of(id).is_some();
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let idle = player.intent == Intent::None || working;
+        if !player.settings.auto_retaliate || !idle || player.dialogue.is_some() {
+            return;
+        }
+        player.intent = Intent::Attack(npc_id);
+        player.path.clear();
+        player.labor = 0;
     }
 
     fn die(&mut self, id: u64) {
@@ -324,24 +377,33 @@ impl World {
         }
     }
 
-    fn strike_bonus(&mut self, id: u64) -> Option<i32> {
-        let weapon = self.players.get(&id)?.weapon;
-        match weapon {
-            Some(Gear {
-                kind: ItemKind::Bow,
-                tier,
-                grade,
-            }) => {
-                let arrow = self.take_arrow(id)?;
-                Some(1 + tier as i32 + grade as i32 + arrow as i32)
-            }
-            Some(Gear {
-                kind: ItemKind::Blade,
-                tier,
-                grade,
-            }) => Some(2 + tier as i32 * 2 + grade as i32),
-            _ => Some(0),
+    fn ready_strike(&mut self, id: u64) -> Option<Strike> {
+        let stats = self.gear_stats_of(id);
+        let ranged = self
+            .players
+            .get(&id)?
+            .weapon
+            .is_some_and(|gear| gear.kind == ItemKind::Bow);
+        if ranged {
+            let arrow = self.take_arrow(id)?;
+            return Some(Strike {
+                style: Style::Ranged,
+                accuracy: stats.ranged_accuracy,
+                strength: stats.ranged_strength + arrow as i32,
+            });
         }
+        Some(Strike {
+            style: Style::Melee,
+            accuracy: stats.melee_accuracy,
+            strength: stats.melee_strength,
+        })
+    }
+
+    pub(crate) fn gear_stats_of(&self, id: u64) -> GearStats {
+        self.players
+            .get(&id)
+            .map(|player| worn_stats(player.all_gear()))
+            .unwrap_or_default()
     }
 
     fn take_arrow(&mut self, id: u64) -> Option<u8> {
@@ -353,15 +415,6 @@ impl World {
         let tier = player.slots[index].as_ref().unwrap().tier;
         consume_at(&mut player.slots, index);
         Some(tier)
-    }
-
-    fn mail_bonus(&self, id: u64) -> i32 {
-        self.players
-            .get(&id)
-            .and_then(|player| player.armor)
-            .filter(|gear| gear.kind == ItemKind::Mail)
-            .map(|gear| 2 + gear.tier as i32 * 2 + gear.grade as i32)
-            .unwrap_or(0)
     }
 }
 

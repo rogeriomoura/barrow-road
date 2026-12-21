@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use barrow_proto::gear::GearSlot;
 use barrow_proto::ground;
 use barrow_proto::proto::{
     GroundItemView, ItemKind, Recipe, ResourceKind, ResourceView, SelfView, Skill,
@@ -32,8 +33,9 @@ pub(crate) enum MenuAct {
     Examine(String),
     UseSlot(u8),
     Split(u8),
+    Drop(u8),
     Make { recipe: Recipe, tier: u8 },
-    Unequip(bool),
+    Unequip(GearSlot),
     Sell(ItemKind),
     Refuse(ItemKind),
     Cancel,
@@ -200,6 +202,12 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::Mail => "A shirt of linked mail.",
         ItemKind::Bow => "A bow strung and ready.",
         ItemKind::Arrow => "An arrow with a wooden shaft.",
+        ItemKind::Helm => "A metal helm with a nose guard.",
+        ItemKind::Greaves => "Metal greaves to guard the legs.",
+        ItemKind::Shield => "A round shield rimmed in metal.",
+        ItemKind::HideCap => "A close cap of stitched hide.",
+        ItemKind::HideBody => "A jerkin of stitched hide, light enough to draw a bow in.",
+        ItemKind::HideChaps => "Hide chaps, laced at the hip.",
     }
 }
 
@@ -326,7 +334,13 @@ pub(crate) fn station_rows(you: Option<&SelfView>, ch: char) -> Vec<MenuRow> {
         for tier in tiers {
             let bars = you.map_or(0, |you| carried(you, bar_of(tier)));
             let metal = capitalized(metal_word(tier));
-            for (recipe, piece, need) in [(Recipe::Blade, "blade", 1), (Recipe::Mail, "mail", 3)] {
+            for (recipe, piece, need) in [
+                (Recipe::Blade, "blade", 1),
+                (Recipe::Mail, "mail", 3),
+                (Recipe::Helm, "helm", 1),
+                (Recipe::Greaves, "greaves", 2),
+                (Recipe::Shield, "shield", 2),
+            ] {
                 rows.push((
                     bars >= need,
                     MenuRow {
@@ -341,7 +355,7 @@ pub(crate) fn station_rows(you: Option<&SelfView>, ch: char) -> Vec<MenuRow> {
         }
         (
             "Anvil",
-            "A heavy anvil. One bar makes a blade, three make a shirt of mail.",
+            "A heavy anvil. One bar makes a blade or a helm, two make greaves or a shield, three make a shirt of mail.",
         )
     };
     let best = rows
@@ -349,7 +363,7 @@ pub(crate) fn station_rows(you: Option<&SelfView>, ch: char) -> Vec<MenuRow> {
         .enumerate()
         .rev()
         .find(|(_, (ready, row))| {
-            *ready && matches!(row.act, MenuAct::Make { recipe, .. } if recipe != Recipe::Mail)
+            *ready && matches!(row.act, MenuAct::Make { recipe, .. } if recipe == Recipe::Blade)
         })
         .or_else(|| rows.iter().enumerate().rev().find(|(_, (ready, _))| *ready))
         .map(|(index, _)| index);

@@ -17,7 +17,7 @@ use crate::frame::paint;
 use crate::hud::buttons::{button_at, toggle_sheet};
 use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
 use crate::hud::inventory::{
-    bag_action, bag_menu, filled_bag_slot, slot_under, ui_action, BagDrag, UiAction,
+    bag_menu, filled_bag_slot, release_action, slot_under, ui_action, BagDrag, UiAction,
 };
 use crate::hud::menus::{
     is_station, open_menu, station_at, station_rows, tile_menu, ActionMenu, MenuAct,
@@ -77,6 +77,7 @@ pub(crate) struct App {
     pub(crate) occluded: bool,
     pub(crate) zoom: i32,
     pub(crate) command_held: bool,
+    pub(crate) shift_held: bool,
     pub(crate) say: String,
     pub(crate) sheet: Option<Sheet>,
     pub(crate) saw_shop: bool,
@@ -159,8 +160,10 @@ impl App {
             UiAction::Buy(kind) => self.send(Cmd::Buy { kind }),
             UiAction::Sell(kind) => self.send(Cmd::Sell { kind }),
             UiAction::Use(slot) => self.send(Cmd::Use { slot }),
+            UiAction::Drop(slot) => self.send(Cmd::Drop { slot }),
+            UiAction::Setting(key, on) => self.send(Cmd::Setting { key, on }),
             UiAction::Close => self.send(Cmd::Close),
-            UiAction::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
+            UiAction::Unequip(slot) => self.send(Cmd::Unequip { slot }),
             UiAction::Refuse(kind) => {
                 let shopkeeper = self
                     .view
@@ -359,7 +362,12 @@ impl App {
         if slipped {
             return;
         }
-        let action = self.view.you.as_ref().map(|you| bag_action(you, drag.slot));
+        let shift = self.shift_held;
+        let action = self
+            .view
+            .you
+            .as_ref()
+            .map(|you| release_action(you, drag.slot, shift));
         if let Some(action) = action {
             self.act(action);
         }
@@ -470,8 +478,9 @@ impl App {
             }),
             MenuAct::UseSlot(slot) => self.send(Cmd::Use { slot }),
             MenuAct::Split(slot) => self.send(Cmd::Split { slot }),
+            MenuAct::Drop(slot) => self.send(Cmd::Drop { slot }),
             MenuAct::Make { recipe, tier } => self.send(Cmd::Make { recipe, tier }),
-            MenuAct::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
+            MenuAct::Unequip(slot) => self.send(Cmd::Unequip { slot }),
             MenuAct::Sell(kind) => self.send(Cmd::Sell { kind }),
             MenuAct::Refuse(kind) => self.act(UiAction::Refuse(kind)),
             MenuAct::Cancel => {}
@@ -620,6 +629,7 @@ impl ApplicationHandler for App {
                     self.orbiting = false;
                     self.arrows = HeldArrows::default();
                     self.command_held = false;
+                    self.shift_held = false;
                     self.drag = None;
                 }
             }
@@ -630,6 +640,7 @@ impl ApplicationHandler for App {
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
                 self.command_held = state.super_key() || state.control_key();
+                self.shift_held = state.shift_key();
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;

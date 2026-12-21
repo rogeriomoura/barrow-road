@@ -1,10 +1,11 @@
+use barrow_proto::gear::{GearSlot, GearStats};
 use barrow_proto::proto::{
     xp_for_level, Gear, ItemKind, QuestId, QuestProgress, QuestStage, SideStage, Skill, SkillState,
 };
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::hud_buttons;
-use crate::hud::equipment::{attack_bonus, defence_bonus, equipment_chrome};
+use crate::hud::equipment::{equipment_chrome, signed, stat_cells, you_stats};
 use crate::hud::inventory::{item_hover, ui_action, UiAction};
 use crate::hud::journal::{journal_chrome, quest_title};
 use crate::hud::minimap::map_chrome;
@@ -31,6 +32,8 @@ fn skilled() -> Vec<SkillState> {
         Skill::Woodworking,
         Skill::Blacksmithing,
         Skill::Cooking,
+        Skill::Ranged,
+        Skill::Crafting,
     ]
     .into_iter()
     .map(|skill| SkillState {
@@ -59,14 +62,22 @@ fn every_hud_icon_draws_something_and_its_ghost_is_one_dim_colour() {
 }
 
 #[test]
-fn gear_bonuses_follow_the_server_formulas() {
+fn the_sheet_sums_every_worn_piece_from_the_shared_table() {
     let piece = |kind, tier, grade| Some(Gear { kind, tier, grade });
-    assert_eq!(attack_bonus(None), 0);
-    assert_eq!(attack_bonus(piece(ItemKind::Blade, 0, 0)), 2);
-    assert_eq!(attack_bonus(piece(ItemKind::Blade, 2, 1)), 7);
-    assert_eq!(attack_bonus(piece(ItemKind::Bow, 1, 2)), 4);
-    assert_eq!(defence_bonus(piece(ItemKind::Mail, 1, 1)), 5);
-    assert_eq!(defence_bonus(None), 0);
+    let mut you = shopper(None);
+    assert_eq!(you_stats(&you), GearStats::default());
+    you.weapon = piece(ItemKind::Blade, 2, 1);
+    you.armor = piece(ItemKind::Mail, 1, 1);
+    you.worn.head = piece(ItemKind::Helm, 0, 0);
+    you.worn.legs = piece(ItemKind::Greaves, 0, 0);
+    let stats = you_stats(&you);
+    assert_eq!(stats.melee_strength, 7);
+    assert_eq!(stats.melee_defence, 5 + 1 + 1);
+    let cells = stat_cells(&stats);
+    assert_eq!(cells[1], ("Strength", 7, 0));
+    assert_eq!(cells[2].1, stats.melee_defence);
+    assert_eq!(signed(-3), "-3");
+    assert_eq!(signed(0), "+0");
 }
 
 #[test]
@@ -110,7 +121,7 @@ fn the_skill_grid_holds_every_skill_and_hover_names_it() {
     let mut you = shopper(None);
     you.skills = skilled();
     let chrome = skills_chrome(&layout, Some(&you));
-    assert_eq!(chrome.cells.len(), 10);
+    assert_eq!(chrome.cells.len(), barrow_proto::proto::SKILL_COUNT);
     for (cell, _) in &chrome.cells {
         assert!(chrome.frame.contains(center(*cell)));
     }
@@ -264,6 +275,7 @@ fn every_sheet_fits_between_the_minimap_and_the_tabs_at_common_sizes() {
             Sheet::Equipment,
             Sheet::Skills,
             Sheet::Quests,
+            Sheet::Settings,
         ] {
             let frame = sheet_frame(&layout, sheet, Some(&you));
             assert!(frame.y + frame.h <= tabs.y, "{sheet:?} at {w}x{h}");
@@ -272,7 +284,8 @@ fn every_sheet_fits_between_the_minimap_and_the_tabs_at_common_sizes() {
                 assert!(frame.y > map.map.1 + map.map_r, "{sheet:?} at {w}x{h}");
             }
         }
-        assert_eq!(bag_chrome(&layout).frame.w, tabs.w * 4 + 6);
+        let last = hud_buttons(&layout)[4].hit;
+        assert_eq!(bag_chrome(&layout).frame.w, last.x + last.w - tabs.x);
     }
     let layout = layout(1100, 760);
     let mut worn = shopper(None);
@@ -284,6 +297,6 @@ fn every_sheet_fits_between_the_minimap_and_the_tabs_at_common_sizes() {
     let strip = crate::hud::sheets::worn_line_box(&layout);
     assert_eq!(
         ui_action(&layout, &worn, Some(Sheet::Inventory), center(strip)),
-        Some(UiAction::Unequip(true))
+        Some(UiAction::Unequip(GearSlot::Weapon))
     );
 }

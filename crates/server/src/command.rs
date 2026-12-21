@@ -1,6 +1,8 @@
 use tokio::sync::{mpsc, oneshot};
 
+use crate::gear::GearSlot;
 use crate::proto::{ItemKind, Recipe, Snapshot};
+use crate::settings::SettingKey;
 
 pub enum Command {
     Join {
@@ -52,6 +54,15 @@ pub enum Command {
         player: u64,
         slot: u8,
     },
+    Drop {
+        player: u64,
+        slot: u8,
+    },
+    Setting {
+        player: u64,
+        key: SettingKey,
+        on: bool,
+    },
     Choose {
         player: u64,
         option: u8,
@@ -67,7 +78,7 @@ pub enum Command {
     },
     Unequip {
         player: u64,
-        weapon: bool,
+        slot: GearSlot,
     },
     Close {
         player: u64,
