@@ -80,6 +80,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
                     "equipment" => Some(Sheet::Equipment),
                     "skills" => Some(Sheet::Skills),
                     "quests" => Some(Sheet::Quests),
+                    "settings" => Some(Sheet::Settings),
                     _ => None,
                 }
             }

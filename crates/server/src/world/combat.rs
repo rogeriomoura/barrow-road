@@ -249,6 +249,7 @@ impl World {
                 format!("The {} misses you.", kind.noun()),
             );
             self.npcs[index].attack_cooldown = ATTACK_SPEED;
+            self.retaliate(player_id, self.npcs[index].id);
             return;
         }
         let dead = {
@@ -272,8 +273,26 @@ impl World {
         self.grant_xp(player_id, 3, damage as u32 * 3, None);
         if dead {
             self.die(player_id);
+        } else {
+            self.retaliate(player_id, self.npcs[index].id);
         }
         self.npcs[index].attack_cooldown = ATTACK_SPEED;
+    }
+
+    /// Like OSRS: an idle or working player strikes back; one walking,
+    /// talking, picking something up or already fighting does not.
+    fn retaliate(&mut self, id: u64, npc_id: u64) {
+        let working = self.work_of(id).is_some();
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let idle = player.intent == Intent::None || working;
+        if !player.settings.auto_retaliate || !idle || player.dialogue.is_some() {
+            return;
+        }
+        player.intent = Intent::Attack(npc_id);
+        player.path.clear();
+        player.labor = 0;
     }
 
     fn die(&mut self, id: u64) {

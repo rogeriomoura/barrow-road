@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::proto::{Gear, ItemKind, QuestProgress, QuestStage};
+use crate::settings::Settings;
 
 use crate::world::items::{add_stack, empty_slots, Stack, SLOTS};
 use crate::world::skills::starting_xp;
@@ -46,6 +47,8 @@ pub(crate) struct SaveFile {
     pub(crate) weapon: Option<Gear>,
     #[serde(default)]
     pub(crate) armor: Option<Gear>,
+    #[serde(default)]
+    pub(crate) settings: Settings,
 }
 
 impl World {
@@ -84,6 +87,7 @@ impl World {
             skills: player.xp.to_vec(),
             weapon: player.weapon,
             armor: player.armor,
+            settings: player.settings,
         };
         let body = match serde_json::to_string_pretty(&save) {
             Ok(body) => body,

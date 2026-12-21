@@ -264,6 +264,7 @@ fn every_sheet_fits_between_the_minimap_and_the_tabs_at_common_sizes() {
             Sheet::Equipment,
             Sheet::Skills,
             Sheet::Quests,
+            Sheet::Settings,
         ] {
             let frame = sheet_frame(&layout, sheet, Some(&you));
             assert!(frame.y + frame.h <= tabs.y, "{sheet:?} at {w}x{h}");
@@ -272,7 +273,8 @@ fn every_sheet_fits_between_the_minimap_and_the_tabs_at_common_sizes() {
                 assert!(frame.y > map.map.1 + map.map_r, "{sheet:?} at {w}x{h}");
             }
         }
-        assert_eq!(bag_chrome(&layout).frame.w, tabs.w * 4 + 6);
+        let last = hud_buttons(&layout)[4].hit;
+        assert_eq!(bag_chrome(&layout).frame.w, last.x + last.w - tabs.x);
     }
     let layout = layout(1100, 760);
     let mut worn = shopper(None);

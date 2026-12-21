@@ -1,9 +1,11 @@
 use barrow_proto::proto::{Gear, ItemKind, SlotState};
+use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::{button_at, hud_buttons, toggle_sheet};
 use crate::hud::equipment::equipment_chrome;
-use crate::hud::inventory::{bag_cell, ui_action, UiAction};
+use crate::hud::inventory::{bag_cell, item_hover, ui_action, ItemHover, UiAction};
+use crate::hud::settings::settings_chrome;
 use crate::hud::sheets::{bag_chrome, quests_popup, sheet_frame, worn_line_box, worn_text, Sheet};
 use crate::hud::shop::shop_window;
 use crate::layout::{layout, message_panel, HUD_INSET};
@@ -11,7 +13,7 @@ use crate::tests::{bag_slot, center, ned_dialogue, shopper};
 use crate::text::LINE;
 
 #[test]
-fn the_inventory_skills_and_quest_buttons_sit_on_the_bottom_right() {
+fn the_inventory_skills_quest_and_settings_buttons_sit_on_the_bottom_right() {
     let layout = layout(1100, 760);
     let buttons = hud_buttons(&layout);
     assert_eq!(buttons[0].sheet, Sheet::Inventory);
@@ -22,6 +24,8 @@ fn the_inventory_skills_and_quest_buttons_sit_on_the_bottom_right() {
     assert_eq!(buttons[1].label, "Equipment");
     assert_eq!(buttons[2].label, "Skills");
     assert_eq!(buttons[3].label, "Quests");
+    assert_eq!(buttons[4].sheet, Sheet::Settings);
+    assert_eq!(buttons[4].label, "Settings");
     let bottom = layout.view_y + layout.view_h - HUD_INSET;
     let right = layout.view_x + layout.view_w - HUD_INSET;
     for button in &buttons {
@@ -29,7 +33,7 @@ fn the_inventory_skills_and_quest_buttons_sit_on_the_bottom_right() {
         assert_eq!(button.hit.y + button.hit.h, bottom);
         assert!(button.hit.x + button.hit.w <= right);
     }
-    assert_eq!(buttons[3].hit.x + buttons[3].hit.w, right);
+    assert_eq!(buttons[4].hit.x + buttons[4].hit.w, right);
     for pair in buttons.windows(2) {
         assert!(pair[1].hit.x >= pair[0].hit.x + pair[0].hit.w);
         assert!(pair[1].hit.x - (pair[0].hit.x + pair[0].hit.w) <= LINE);
@@ -171,4 +175,31 @@ fn the_equipment_sheet_equips_from_the_pack_and_unequips_what_is_worn() {
     let right = layout.view_x + layout.view_w - HUD_INSET;
     assert_eq!(gear.frame.x + gear.frame.w, right);
     assert!(gear.frame.y + gear.frame.h <= hud_buttons(&layout)[0].hit.y);
+}
+
+#[test]
+fn clicking_a_setting_row_flips_it_and_hovering_explains_it() {
+    let layout = layout(1100, 760);
+    let mut you = shopper(None);
+    let chrome = settings_chrome(&layout);
+    assert_eq!(chrome.rows.len(), SettingKey::ALL.len());
+    let (key, row, switch) = chrome.rows[0];
+    assert!(row.contains(center(switch)));
+    assert!(chrome.frame.contains(center(row)));
+    assert_eq!(
+        ui_action(&layout, &you, Some(Sheet::Settings), center(row)),
+        Some(UiAction::Setting(key, false))
+    );
+    you.settings.set(key, false);
+    assert_eq!(
+        ui_action(&layout, &you, Some(Sheet::Settings), center(switch)),
+        Some(UiAction::Setting(key, true))
+    );
+    let hover = item_hover(&layout, &you, Some(Sheet::Settings), center(row));
+    let ItemHover::Label { parts, .. } = hover else {
+        panic!("expected a label");
+    };
+    let text: String = parts.into_iter().map(|(text, _)| text).collect();
+    assert!(text.starts_with("Auto-retaliate: "));
+    assert!(text.ends_with("(now off)"));
 }

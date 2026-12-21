@@ -161,6 +161,7 @@ impl App {
             UiAction::Sell(kind) => self.send(Cmd::Sell { kind }),
             UiAction::Use(slot) => self.send(Cmd::Use { slot }),
             UiAction::Drop(slot) => self.send(Cmd::Drop { slot }),
+            UiAction::Setting(key, on) => self.send(Cmd::Setting { key, on }),
             UiAction::Close => self.send(Cmd::Close),
             UiAction::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
             UiAction::Refuse(kind) => {

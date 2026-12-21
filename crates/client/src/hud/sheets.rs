@@ -7,6 +7,7 @@ use crate::hud::equipment::{equipment_chrome, paint_equipment};
 use crate::hud::inventory::draw_inventory;
 use crate::hud::journal::{journal_chrome, paint_journal};
 use crate::hud::minimap::map_chrome;
+use crate::hud::settings::{paint_settings, settings_chrome};
 use crate::hud::shop::{shop_window, shopping};
 use crate::hud::skills::{paint_skills, skills_chrome};
 use crate::hud::status::status_covers;
@@ -25,6 +26,7 @@ pub(crate) enum Sheet {
     Equipment,
     Skills,
     Quests,
+    Settings,
 }
 
 pub(crate) const SHEET_PAD: i32 = (SHEET_W - INV_COLS * SLOT_PX) / 2;
@@ -70,6 +72,7 @@ pub(crate) fn sheet_frame(layout: &Layout, sheet: Sheet, you: Option<&SelfView>)
         Sheet::Equipment => equipment_chrome(layout, you).frame,
         Sheet::Skills => skills_chrome(layout, you).frame,
         Sheet::Quests => journal_chrome(layout, you).frame,
+        Sheet::Settings => settings_chrome(layout).frame,
     }
 }
 
@@ -128,6 +131,7 @@ pub(crate) fn paint_sheet(
         Sheet::Equipment => paint_equipment(buffer, width, height, layout, you),
         Sheet::Skills => paint_skills(buffer, width, height, layout, you),
         Sheet::Quests => paint_journal(buffer, width, height, layout, you),
+        Sheet::Settings => paint_settings(buffer, width, height, layout, you),
     }
 }
 

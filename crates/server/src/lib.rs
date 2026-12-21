@@ -12,7 +12,7 @@ mod net;
 mod sim;
 mod world;
 
-pub use barrow_proto::{anim, ground, proto, quests};
+pub use barrow_proto::{anim, ground, proto, quests, settings};
 
 use std::io;
 use std::net::SocketAddr;

@@ -1,10 +1,12 @@
 use barrow_proto::proto::{ItemKind, Recipe, SelfView, Skill, SlotState};
+use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::hud_buttons;
 use crate::hud::equipment::{equipment_chrome, equipment_hover};
 use crate::hud::journal::journal_hover;
 use crate::hud::menus::{article, examine_item, MenuAct, MenuRow};
+use crate::hud::settings::{settings_action, settings_hover};
 use crate::hud::sheets::{bag_chrome, worn_line_box, worn_text, Sheet};
 use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::skills::skills_hover;
@@ -34,6 +36,7 @@ pub(crate) enum UiAction {
     Refuse(ItemKind),
     Use(u8),
     Drop(u8),
+    Setting(SettingKey, bool),
     Unequip(bool),
     Close,
     Block,
@@ -257,6 +260,9 @@ pub(crate) fn ui_action(
     if sheet == Some(Sheet::Equipment) {
         return equipment_action(layout, you, position);
     }
+    if sheet == Some(Sheet::Settings) {
+        return settings_action(layout, you, position);
+    }
     if sheet != Some(Sheet::Inventory) {
         return None;
     }
@@ -352,6 +358,7 @@ pub(crate) fn item_hover(
         Some(Sheet::Equipment) => return equipment_hover(layout, you, position),
         Some(Sheet::Skills) => return skills_hover(layout, you, position),
         Some(Sheet::Quests) => return journal_hover(layout, you, position),
+        Some(Sheet::Settings) => return settings_hover(layout, you, position),
         Some(Sheet::Inventory) => {}
         None => return ItemHover::Nothing,
     }

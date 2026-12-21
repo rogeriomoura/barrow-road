@@ -1,6 +1,7 @@
 use tokio::sync::{mpsc, oneshot};
 
 use crate::proto::{ItemKind, Recipe, Snapshot};
+use crate::settings::SettingKey;
 
 pub enum Command {
     Join {
@@ -55,6 +56,11 @@ pub enum Command {
     Drop {
         player: u64,
         slot: u8,
+    },
+    Setting {
+        player: u64,
+        key: SettingKey,
+        on: bool,
     },
     Choose {
         player: u64,

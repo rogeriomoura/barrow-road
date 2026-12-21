@@ -37,6 +37,7 @@ fn loot_is_the_killers_for_a_while_then_anyones() {
         let player = world.players.get_mut(&id).unwrap();
         player.x = 21;
         player.y = 46;
+        player.settings.auto_retaliate = false;
     }
     world.on_kill(ada, NpcKind::Boar, (22, 46));
     let ground_for = |world: &mut World, id: u64| world.snapshot_for(id).unwrap().ground.len();

@@ -20,10 +20,11 @@ pub(crate) enum HudIcon {
     Legs,
     Sword,
     Chest,
+    Cog,
 }
 
 #[cfg(test)]
-pub(crate) const ALL_HUD_ICONS: [HudIcon; 15] = [
+pub(crate) const ALL_HUD_ICONS: [HudIcon; 16] = [
     HudIcon::Bag,
     HudIcon::Helm,
     HudIcon::Skills,
@@ -39,6 +40,7 @@ pub(crate) const ALL_HUD_ICONS: [HudIcon; 15] = [
     HudIcon::Legs,
     HudIcon::Sword,
     HudIcon::Chest,
+    HudIcon::Cog,
 ];
 
 pub(crate) const GHOST: u32 = 0x40382d;
@@ -153,6 +155,19 @@ pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
         ],
         HudIcon::Sword => tinted(ItemKind::Blade),
         HudIcon::Chest => tinted(ItemKind::Mail),
+        HudIcon::Cog => {
+            let mut layers = Vec::new();
+            for step in 0..8 {
+                let angle = step as f32 * std::f32::consts::FRAC_PI_4;
+                let at = (0.5 + angle.cos() * 0.33, 0.5 + angle.sin() * 0.33);
+                layers.push((Circle(at, 0.085), 0x8a9098));
+            }
+            layers.push((Circle((0.5, 0.5), 0.3), 0x9ea8b2));
+            layers.push((Ring((0.5, 0.5), 0.22, 0.03), 0x6e7882));
+            layers.push((Circle((0.5, 0.5), 0.1), 0x2b2219));
+            layers.push((Ellipse((0.4, 0.36), (0.08, 0.04), -0.6), 0xe4ecf2));
+            layers
+        }
     }
 }
 

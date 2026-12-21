@@ -13,6 +13,7 @@ mod movement;
 mod npcs;
 mod quests;
 mod saves;
+mod settings;
 mod shop;
 mod skills;
 #[cfg(test)]
@@ -32,6 +33,8 @@ use crate::proto::{
     level_for_xp, ActorView, Channel, Dialogue, FireView, Gear, GroundItemView, Hitsplat, ItemKind,
     Message, QuestProgress, QuestStage, Recipe, ResourceView, SelfView, Snapshot, XpGain,
 };
+
+use crate::settings::Settings;
 
 use crate::world::combat::{hit_visible, PLAYER_HP};
 use crate::world::crafting::Campfire;
@@ -73,6 +76,7 @@ pub(crate) struct Player {
     pub(crate) quest: QuestStage,
     pub(crate) journal: Vec<QuestProgress>,
     pub(crate) waystone_seen: bool,
+    pub(crate) settings: Settings,
     pub(crate) dialogue: Option<Dialogue>,
     pub(crate) slots: [Option<Stack>; SLOTS],
     pub(crate) weapon: Option<Gear>,
@@ -173,6 +177,7 @@ impl World {
             Command::Shift { player, from, to } => self.shift(player, from, to),
             Command::Split { player, slot } => self.split(player, slot),
             Command::Drop { player, slot } => self.drop_slot(player, slot),
+            Command::Setting { player, key, on } => self.set_setting(player, key, on),
             Command::Choose { player, option } => self.choose(player, option),
             Command::Gather { player, node } => self.gather(player, node),
             Command::Make {
@@ -217,6 +222,7 @@ impl World {
         let mut xp = starting_xp();
         let mut journal = fresh_journal();
         let mut waystone_seen = false;
+        let mut settings = Settings::default();
         let mut weapon = None;
         let mut armor = None;
         let mut loaded = false;
@@ -231,6 +237,7 @@ impl World {
             xp = skills_from_save(&save);
             journal = journal_from_save(&save);
             waystone_seen = save.waystone_seen;
+            settings = save.settings;
             weapon = save.weapon;
             armor = save.armor;
             let max_hp = level_for_xp(xp[3]) as i32;
@@ -250,6 +257,7 @@ impl World {
                 quest,
                 journal,
                 waystone_seen,
+                settings,
                 dialogue: None,
                 slots,
                 weapon,
@@ -335,6 +343,7 @@ impl World {
                 weapon: player.weapon,
                 armor: player.armor,
                 work,
+                settings: player.settings,
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)

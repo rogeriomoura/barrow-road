@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::settings::{SettingKey, Settings};
+
 pub const TICK_MS: u64 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,6 +267,8 @@ pub enum ClientMsg {
     Gather { node: u64 },
     #[serde(rename = "make")]
     Make { recipe: Recipe, tier: u8 },
+    #[serde(rename = "setting")]
+    Setting { key: SettingKey, on: bool },
     #[serde(rename = "unequip")]
     Unequip { weapon: bool },
     #[serde(rename = "close")]
@@ -393,6 +397,8 @@ pub struct SelfView {
     /// The kind of node being worked while standing at it, for the tool in hand.
     #[serde(default)]
     pub work: Option<ResourceKind>,
+    #[serde(default)]
+    pub settings: Settings,
 }
 
 /// Another player or an NPC inside the view window.
@@ -447,6 +453,7 @@ mod tests {
                 weapon: None,
                 armor: None,
                 work: None,
+                settings: Settings::default(),
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -530,6 +537,21 @@ mod tests {
     }
 
     #[test]
+    fn setting_matches_the_server_line_and_old_snapshots_default_on() {
+        let msg = ClientMsg::Setting {
+            key: SettingKey::AutoRetaliate,
+            on: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"setting","key":"auto_retaliate","on":false}"#
+        );
+        let line = r#"{"id":1,"name":"Ada","x":0,"y":0,"hp":1,"max_hp":1,"quest":"not_started","skills":[],"slots":[]}"#;
+        let you: SelfView = serde_json::from_str(line).unwrap();
+        assert!(you.settings.auto_retaliate);
+    }
+
+    #[test]
     fn drop_matches_the_server_line() {
         let msg = ClientMsg::Drop { slot: 4 };
         assert_eq!(
@@ -582,6 +604,7 @@ mod tests {
                 weapon: None,
                 armor: None,
                 work: None,
+                settings: Settings::default(),
             },
             others: vec![],
             npcs: vec![],
