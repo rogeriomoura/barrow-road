@@ -375,6 +375,30 @@ triggered by a quest (F6). This arc needs the most new engine work, so it goes l
 
 ### Arc D: Wheel and Water (fishing, cooking, the mill)
 
+**Status: implemented** in `crates/server/src/world/quests/water.rs`, with tests in
+`crates/server/src/world/tests/water.rs`. Deviations from the plan below:
+
+- D1 `millrace`: the sluice takes the logs only once the three rats are dead. A wooden gate
+  stands at (17,33) for everyone, and the four logs show on it once laid
+  (`WorldChange::Sluice`).
+- D2 `eels`: the first spot is at (66,30), not (66,31), which has water on all eight sides
+  and could not be fished. Eel spots are `Fishing` nodes of tier 1 and need Fishing 15 from
+  anyone. Nim lends a rod to a player with none in the pack or the bank, at any time during
+  the quest. A raw eel cannot be eaten.
+- D3 `smokerack` also pays 100 Woodworking and 100 Cooking xp. Smoking an eel gives 12
+  Cooking xp. The server refuses `Recipe::Smoke` until the quest is done, so the "unlock" is
+  the quest itself and needs no flag.
+- D4 `harvest`: bread costs 5. Hob pays 1 for a fish, 2 for a cooked fish or an eel, and 4
+  for a smoked eel. The hall gets lit windows, two lanterns and sheaves by the wall.
+- Shops are a table now: `SHOPKEEPERS` in `world/shop.rs`. Ansel's stall in Arc C is one
+  more row and an `open_shop` call. A test fails if anyone buys a thing for as much as
+  anyone sells it.
+- Option strings: Hob "What would fix it?" / "I'll see to it." / "Where is the sluice?" /
+  "The gate is braced." / "What should I bring?" / "I'll bring the supper." / "Take it for
+  the table."; Nim "How many do you want?" / "I'll catch four." / "Where is the east pond?"
+  / "Lend me a rod." / "Take the eels."; Dorr "What would help?" / "I'll bring them." /
+  "Take the logs and the hide." / "How do I smoke an eel?"
+
 Prologue: `hides` (Hob), `catch` → `supper` (Nim).
 
 **Depends on:** visit tile (F4), kill counter (F3), a new fishing node and item, and one
@@ -398,7 +422,7 @@ new cooking recipe. It needs nothing from the concurrent branches.
 - **Giver:** Nim (34,62).
 - **Prereqs:** `supper` done, `millrace` done, Fishing 15.
 - **Steps:**
-  1. Catch 4 `Eel` at two new fishing nodes in the unused east pond: (66,31) and (65,32).
+  1. Catch 4 `Eel` at two new fishing nodes in the unused east pond: (66,30) and (65,32).
      **[new system: new `ItemKind` plus a level-gated node.]** Today's nodes have no
      level gate.
   2. Bring them to Nim. Uses `lend` for the rod. **[works today]**
