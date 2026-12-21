@@ -3,11 +3,11 @@ use winit::dpi::PhysicalPosition;
 
 use crate::hud::inventory::{paint_stack, ItemHover, UiAction};
 use crate::hud::menus::{examine_item, MenuAct, MenuRow};
-use crate::hud::minimap::BRASS;
 use crate::hud::sheets::bag_chrome;
 use crate::hud::shop::{shop_window, shopping};
 use crate::hud::widgets::{
-    fill_rect, paint_chrome, paint_raised, paint_title, paint_well, Canvas, TITLE_H,
+    paint_chrome, paint_raised, paint_scrollbar, paint_title, paint_well, Canvas, SCROLLBAR_W,
+    TITLE_H,
 };
 use crate::items::ground_name;
 use crate::layout::{message_panel, HitBox, Layout};
@@ -20,7 +20,6 @@ const COLS: i32 = 8;
 const MAX_ROWS: i32 = 6;
 const PAD: i32 = 10;
 const FOOT_H: i32 = LINE + 8;
-const BAR_W: i32 = 5;
 const DEPOSIT_PACK: &str = "Deposit pack";
 const ITEM_INK: u32 = 0xe8a95a;
 
@@ -122,7 +121,7 @@ fn hidden_rows(stacks: usize, shown: i32) -> i32 {
 }
 
 fn frame_of(layout: &Layout) -> HitBox {
-    let w = COLS * PITCH + PAD * 2 + BAR_W;
+    let w = COLS * PITCH + PAD * 2 + SCROLLBAR_W;
     let h = TITLE_H + 4 + rows_shown(layout) * PITCH + FOOT_H + PAD;
     let middle = layout.view_x + (layout.view_w - w) / 2;
     let beside_bag = bag_chrome(layout).frame.x - 4 - w;
@@ -330,7 +329,15 @@ pub(crate) fn paint_bank(canvas: &mut Canvas, layout: &Layout, you: &SelfView, d
         );
     }
     if window.hidden > 0 {
-        paint_scrollbar(canvas, &window);
+        let shown = window.cells.len() as i32 / COLS;
+        let track = HitBox {
+            x: frame.x + frame.w - PAD - SCROLLBAR_W + 2,
+            y: window.cells[0].y,
+            w: SCROLLBAR_W,
+            h: shown * PITCH - (PITCH - CELL),
+        };
+        let first = window.first as i32 / COLS;
+        paint_scrollbar(canvas, track, (first, shown, shown + window.hidden));
     }
     let label_y = window.deposit_pack.y + (window.deposit_pack.h - 8) / 2 - 1;
     draw_text(frame.x + PAD, label_y, "Move", DIM);
@@ -347,27 +354,5 @@ fn paint_button(canvas: &mut Canvas, hit: HitBox, label: &str, lit: bool) {
         hit.y + (hit.h - 8) / 2 - 1,
         label,
         if lit { GOLD } else { PARCHMENT },
-    );
-}
-
-fn paint_scrollbar(canvas: &mut Canvas, window: &BankWindow) {
-    let shown = window.cells.len() as i32 / COLS;
-    let total = shown + window.hidden;
-    let track = HitBox {
-        x: window.frame.x + window.frame.w - PAD - BAR_W + 2,
-        y: window.cells[0].y,
-        w: BAR_W,
-        h: shown * PITCH - (PITCH - CELL),
-    };
-    paint_well(canvas, track);
-    let row = window.first as i32 / COLS;
-    let y = track.y + track.h * row / total;
-    fill_rect(
-        canvas,
-        track.x + 1,
-        y + 1,
-        track.w - 2,
-        track.h * shown / total - 2,
-        BRASS,
     );
 }

@@ -1,8 +1,8 @@
 use crate::proto::{Channel, ItemKind, QuestId, SideStage};
 use crate::quests::LETTER_ANSWERED;
 
-use crate::world::quests::barrow::Menu;
 use crate::world::quests::Line;
+use crate::world::quests::Menu;
 use crate::world::World;
 
 const LEDGER_COINS: u32 = 40;

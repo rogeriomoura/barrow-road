@@ -69,7 +69,7 @@ pub(crate) fn bag_chrome(layout: &Layout) -> BagChrome {
 
 #[cfg(test)]
 pub(crate) fn quests_popup(layout: &Layout) -> HitBox {
-    journal_chrome(layout, None).frame
+    journal_chrome(layout, None, 0.0).frame
 }
 
 pub(crate) fn sheet_frame(layout: &Layout, sheet: Sheet, you: Option<&SelfView>) -> HitBox {
@@ -77,7 +77,7 @@ pub(crate) fn sheet_frame(layout: &Layout, sheet: Sheet, you: Option<&SelfView>)
         Sheet::Inventory => bag_chrome(layout).frame,
         Sheet::Equipment => equipment_chrome(layout, you).frame,
         Sheet::Skills => skills_chrome(layout, you).frame,
-        Sheet::Quests => journal_chrome(layout, you).frame,
+        Sheet::Quests => journal_chrome(layout, you, 0.0).frame,
         Sheet::Settings => settings_chrome(layout).frame,
         Sheet::Mixes => mixbook_chrome(layout, you).frame,
     }
@@ -126,6 +126,7 @@ pub(crate) fn paint_sheet(
     layout: &Layout,
     you: &SelfView,
     sheet: Option<Sheet>,
+    journal_scroll: f32,
 ) {
     let Some(sheet) = sheet else {
         return;
@@ -140,7 +141,7 @@ pub(crate) fn paint_sheet(
         }
         Sheet::Equipment => paint_equipment(canvas, layout, you),
         Sheet::Skills => paint_skills(canvas, layout, you),
-        Sheet::Quests => paint_journal(canvas, layout, you),
+        Sheet::Quests => paint_journal(canvas, layout, you, journal_scroll),
         Sheet::Settings => paint_settings(canvas, layout, you),
         Sheet::Mixes => paint_mixbook(canvas, layout, you),
     }

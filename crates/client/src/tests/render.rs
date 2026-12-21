@@ -455,6 +455,15 @@ fn the_world_changes_only_after_a_quest_is_finished() {
             WorldChange::Banner,
         ]
     );
+    let mut race = side(QuestId::Millrace, SideStage::Accepted);
+    you.quest = QuestStage::NotStarted;
+    you.journal = vec![race.clone()];
+    assert!(world_changes(&you).is_empty());
+    race.step = 1;
+    you.journal = vec![race];
+    assert_eq!(world_changes(&you), vec![WorldChange::Sluice]);
+    you.journal = vec![side(QuestId::Harvest, SideStage::Done)];
+    assert_eq!(world_changes(&you), vec![WorldChange::Harvest]);
     let (x, y) = LAMP_AT;
     let beside = ((x - 30.5).powi(2) + (y - 6.5).powi(2)).sqrt();
     assert!(beside < 0.7, "{beside}");

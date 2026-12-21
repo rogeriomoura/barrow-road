@@ -62,7 +62,7 @@ These facts shape every item below.
 | 13 | Player trading, parties, chat channels | mid | M–L | the multiplayer social loop |
 | 14 | Day and night, then weather | mid | M | town life (14a), timed content |
 | 14a | Town life: every townsperson keeps a daily schedule of their own, with variation | mid | M–L | a town that feels lived in, Arc C's night scenes |
-| 15 | Sound | mid | M | feedback, atmosphere |
+| 15 | Sound (done) | mid | M | feedback, atmosphere |
 | 16 | Wayfaring (agility-like shortcuts) | mid | M | map traversal |
 | 17 | Pilfering (thieving-like) | mid | S–M | coin loop, bandit camp |
 | 18 | World events | long | M | shared goals |
@@ -409,6 +409,9 @@ light, the town (14a), and quests something to follow.
 changes with the time of day. Measure the light pass with `scripts/bench.sh`.
 
 ### 14a. Town life: daily schedules
+**Done:** steps 1 and 2 below, the town's seven with doors, sleep and knocking
+(`world/schedule.rs`, `world/routine.rs`). Steps 3 to 5 are still to do.
+
 **Why:** Townsfolk wander the same few tiles for ever. If each has a day of their own,
 the town becomes a place with habits a player can learn. It also makes quest lines true:
 Rowan says he doesn't sleep, and Nell sees Ansel on the south road after dark (Arc C).

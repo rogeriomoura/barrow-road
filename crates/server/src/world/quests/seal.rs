@@ -4,7 +4,7 @@ use crate::quests::{
 };
 
 use crate::world::npcs::ID_MARSHAL;
-use crate::world::quests::barrow::{menu, Menu};
+use crate::world::quests::{menu, Menu};
 use crate::world::World;
 
 const SEAL_COINS: u32 = 20;

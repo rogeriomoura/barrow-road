@@ -1,7 +1,7 @@
 use crate::proto::{Channel, ItemKind, QuestId, SideStage};
 use crate::quests::{ASKED_ANSEL, PAID_BACK, TURNED_IN, WARDEN_GRADE, WARDEN_TIER};
 
-use crate::world::quests::barrow::{menu, Menu};
+use crate::world::quests::{menu, Menu};
 use crate::world::World;
 
 const TURNED_IN_COINS: u32 = 120;
