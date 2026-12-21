@@ -1,5 +1,5 @@
 use crate::casting::{
-    bolt_bonus, count, mix_name, Element, Shape, CAST_SPEED, IMBUE_TICKS, SPRAY_REACH,
+    bolt_bonus, count, mix_name, shape_level, Element, Shape, CAST_SPEED, IMBUE_TICKS, SPRAY_REACH,
     WARD_PER_STONE, WARD_TICKS,
 };
 use crate::map;
@@ -32,6 +32,15 @@ impl World {
             self.log(id, Channel::System, "Queue a stone first.");
             return;
         }
+        let need = shape_level(shape);
+        if (self.skill_level(id, CASTING) as u32) < need {
+            let line = format!("{} needs Casting {need}.", shape.name());
+            self.log(id, Channel::System, line);
+            return;
+        }
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
         if let Some((waiting, _)) = &player.pending {
             let line = format!(
                 "Your {} has not gone off yet.",

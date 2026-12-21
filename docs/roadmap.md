@@ -275,6 +275,11 @@ showing how many of the 21 mixes are found; clicking a row sends `recall`, which
 loads that mix into the queue if it was cast before. Mixes not yet found still work
 when queued by hand.
 
+**Done (progression):** `stone_level`, `shape_level` and `queue_room` in
+`proto/casting.rs`. Casting 1: flame, tide, spark, two stones, bolt. Spray at 5,
+frost at 10, ward at 15, a third stone at 20, imbue at 25. The server refuses locked
+pieces with the level they need; the bar draws them greyed with that level.
+
 **Decided:** friendly fire stays out (see shapes, below).
 
 ### 10. Crafting, and the Firemaking question

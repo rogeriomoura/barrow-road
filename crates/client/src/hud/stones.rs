@@ -1,5 +1,8 @@
-use barrow_proto::casting::{mix_hint, mix_name, Element, Shape, MIX_COUNT, QUEUE_MAX};
-use barrow_proto::proto::{QuestId, SelfView, SideStage};
+use barrow_proto::casting::{
+    mix_hint, mix_name, queue_room, shape_level, stone_level, Element, Shape, MIX_COUNT, QUEUE_MAX,
+    THIRD_SLOT_LEVEL,
+};
+use barrow_proto::proto::{QuestId, SelfView, SideStage, Skill};
 use barrow_proto::quests::stage_in;
 use winit::dpi::PhysicalPosition;
 
@@ -72,6 +75,13 @@ pub(crate) fn stone_key(text: &str) -> Option<Element> {
     KEYS.iter()
         .find(|(key, _)| *key == text)
         .map(|(_, element)| *element)
+}
+
+pub(crate) fn casting_level(you: &SelfView) -> u32 {
+    you.skills
+        .iter()
+        .find(|state| state.skill == Skill::Casting)
+        .map_or(1, |state| state.level)
 }
 
 pub(crate) fn shape_key(text: &str) -> Option<Shape> {
@@ -218,15 +228,23 @@ pub(crate) fn paint_stones(
     };
     hide_text_under(bar.frame);
     paint_chrome(buffer, width, height, bar.frame);
+    let level = casting_level(you);
     for (cell, element) in bar.stones {
-        let lit = cursor.is_some_and(|position| cell.contains(position));
+        let open = level >= stone_level(element);
+        let lit = open && cursor.is_some_and(|position| cell.contains(position));
         paint_raised(buffer, width, height, cell, lit);
-        paint_icon(Picture::Hud(icon_of(element)), inset(cell, 3));
-        let key = KEYS
-            .iter()
-            .find(|(_, each)| *each == element)
-            .map_or("", |(key, _)| *key);
-        draw_text(cell.x + cell.w - 8, cell.y + cell.h - 11, key, DIM);
+        if open {
+            paint_icon(Picture::Hud(icon_of(element)), inset(cell, 3));
+            let key = KEYS
+                .iter()
+                .find(|(_, each)| *each == element)
+                .map_or("", |(key, _)| *key);
+            draw_text(cell.x + cell.w - 8, cell.y + cell.h - 11, key, DIM);
+        } else {
+            paint_icon(Picture::Ghost(icon_of(element)), inset(cell, 3));
+            let need = stone_level(element).to_string();
+            draw_text_bold(cell.x + 3, cell.y + cell.h - 12, &need, GOLD);
+        }
     }
     let rule_x = bar.queue.x - DIVIDE / 2;
     fill_rect(
@@ -251,10 +269,20 @@ pub(crate) fn paint_stones(
         name,
         color,
     );
+    let room = queue_room(level);
     for (index, socket) in bar.sockets.iter().enumerate() {
         paint_well(buffer, width, height, *socket);
         if let Some(element) = you.stones.get(index) {
             paint_icon(Picture::Hud(icon_of(*element)), inset(*socket, 1));
+        } else if index >= room {
+            let need = THIRD_SLOT_LEVEL.to_string();
+            let w = text_width_bold(&need);
+            draw_text_bold(
+                socket.x + (socket.w - w) / 2,
+                socket.y + (socket.h - 8) / 2,
+                &need,
+                0x6a5a3a,
+            );
         }
     }
     fill_rect(
@@ -269,6 +297,8 @@ pub(crate) fn paint_stones(
     );
     let ready = !you.stones.is_empty();
     for (cell, shape) in bar.shapes {
+        let open = level >= shape_level(shape);
+        let ready = ready && open;
         let lit = ready && cursor.is_some_and(|position| cell.contains(position));
         paint_raised(buffer, width, height, cell, lit);
         let side = cell.w - 6;
@@ -284,11 +314,16 @@ pub(crate) fn paint_stones(
             Picture::Ghost(shape_icon(shape))
         };
         paint_icon(picture, icon);
-        let key = SHAPE_KEYS
-            .iter()
-            .find(|(_, each)| *each == shape)
-            .map_or("", |(key, _)| *key);
-        draw_text(cell.x + cell.w - 8, cell.y + cell.h - 11, key, DIM);
+        if open {
+            let key = SHAPE_KEYS
+                .iter()
+                .find(|(_, each)| *each == shape)
+                .map_or("", |(key, _)| *key);
+            draw_text(cell.x + cell.w - 8, cell.y + cell.h - 11, key, DIM);
+        } else {
+            let need = shape_level(shape).to_string();
+            draw_text_bold(cell.x + 2, cell.y + cell.h - 12, &need, GOLD);
+        }
     }
     let lit = book_open || cursor.is_some_and(|position| bar.book.contains(position));
     paint_raised(buffer, width, height, bar.book, lit);
@@ -346,14 +381,16 @@ pub(crate) fn stones_hover(
                 .iter()
                 .find(|(_, each)| *each == element)
                 .map_or("", |(key, _)| *key);
-            ItemHover::Label {
-                parts: vec![
-                    (format!("{} stone", element.name()), PARCHMENT),
-                    (format!(" ({key})  "), DIM),
-                    (mix_hint(&[element]).into(), INK),
-                ],
-                cell,
+            let need = stone_level(element);
+            let mut parts = vec![
+                (format!("{} stone", element.name()), PARCHMENT),
+                (format!(" ({key})  "), DIM),
+                (mix_hint(&[element]).into(), INK),
+            ];
+            if casting_level(you) < need {
+                parts.push((format!("  Needs Casting {need}"), GOLD));
             }
+            ItemHover::Label { parts, cell }
         }
         Some(StoneHit::Shape(shape)) => {
             let cell = bar
@@ -371,6 +408,10 @@ pub(crate) fn stones_hover(
                 (format!(" ({key})  "), DIM),
                 (shape.hint().into(), INK),
             ];
+            let need = shape_level(shape);
+            if casting_level(you) < need {
+                parts.push((format!("  Needs Casting {need}"), GOLD));
+            }
             if !you.stones.is_empty() {
                 parts.push((format!("  {}", mix_name(&you.stones)), GOLD));
             }

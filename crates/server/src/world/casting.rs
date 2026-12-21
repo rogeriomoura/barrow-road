@@ -1,7 +1,7 @@
 use crate::casting::{
-    bolt_bonus, canonical, count, mix_name, queue_stone, requeue, Element, Queued, Shape, Status,
-    ARC_REACH, BURN_TICKS, CAST_REACH, CAST_SPEED, CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS,
-    MELT_TICKS, MIX_COUNT, SOAK_TICKS,
+    bolt_bonus, canonical, count, mix_name, queue_room, queue_stone_within, requeue, stone_level,
+    Element, Queued, Shape, Status, ARC_REACH, BURN_TICKS, CAST_REACH, CAST_SPEED, CHARGE_TICKS,
+    CHILL_TICKS, FREEZE_TICKS, MELT_TICKS, MIX_COUNT, QUEUE_MAX, SOAK_TICKS, THIRD_SLOT_LEVEL,
 };
 use crate::map;
 use crate::proto::{CastView, Channel, Hitsplat, QuestId, SideStage};
@@ -35,10 +35,31 @@ impl World {
             );
             return;
         }
+        let level = self.skill_level(id, CASTING) as u32;
+        let need = stone_level(element);
+        if level < need {
+            self.log(
+                id,
+                Channel::System,
+                format!(
+                    "The {} stone needs Casting {need}.",
+                    element.name().to_lowercase()
+                ),
+            );
+            return;
+        }
+        let room = queue_room(level);
         let player = self.players.get_mut(&id).unwrap();
         let held = player.stones.clone();
-        match queue_stone(&mut player.stones, element) {
+        match queue_stone_within(&mut player.stones, element, room) {
             Queued::Added => {}
+            Queued::Full if room < QUEUE_MAX => self.log(
+                id,
+                Channel::System,
+                format!(
+                    "You can hold {room} stones. At Casting {THIRD_SLOT_LEVEL} you can hold three."
+                ),
+            ),
             Queued::Full => self.log(
                 id,
                 Channel::System,

@@ -141,9 +141,42 @@ pub enum Queued {
     Fizzled(Element),
 }
 
+/// The Casting level a stone, a shape, or a third queue slot waits for.
+pub fn stone_level(stone: Element) -> u32 {
+    match stone {
+        Element::Flame | Element::Tide | Element::Spark => 1,
+        Element::Frost => 10,
+    }
+}
+
+pub fn shape_level(shape: Shape) -> u32 {
+    match shape {
+        Shape::Bolt => 1,
+        Shape::Spray => 5,
+        Shape::Ward => 15,
+        Shape::Imbue => 25,
+    }
+}
+
+pub const THIRD_SLOT_LEVEL: u32 = 20;
+
+/// How many stones a caster of this Casting level can hold at once.
+pub fn queue_room(level: u32) -> usize {
+    if level >= THIRD_SLOT_LEVEL {
+        QUEUE_MAX
+    } else {
+        QUEUE_MAX - 1
+    }
+}
+
 /// Adds a stone to the queue. An opposite already queued cancels it and the
 /// new stone; a clashing one empties the queue in a fizzle.
 pub fn queue_stone(queue: &mut Vec<Element>, stone: Element) -> Queued {
+    queue_stone_within(queue, stone, QUEUE_MAX)
+}
+
+/// `queue_stone` for a caster who can hold only `room` stones.
+pub fn queue_stone_within(queue: &mut Vec<Element>, stone: Element, room: usize) -> Queued {
     if let Some(clash) = stone.clash() {
         if queue.contains(&clash) {
             queue.clear();
@@ -156,7 +189,7 @@ pub fn queue_stone(queue: &mut Vec<Element>, stone: Element) -> Queued {
     {
         return Queued::Cancelled(queue.remove(at));
     }
-    if queue.len() >= QUEUE_MAX {
+    if queue.len() >= room.min(QUEUE_MAX) {
         return Queued::Full;
     }
     queue.push(stone);
@@ -349,6 +382,28 @@ mod tests {
         assert_eq!(mix_name(&queue), "Glint");
         assert_eq!(queue_stone(&mut queue, Element::Frost), Queued::Added);
         assert_eq!(mix_name(&queue), "Icefork");
+    }
+
+    #[test]
+    fn a_new_caster_holds_two_stones_and_grows_into_frost_and_the_shapes() {
+        assert_eq!(queue_room(1), 2);
+        assert_eq!(queue_room(THIRD_SLOT_LEVEL), 3);
+        let mut queue = vec![Element::Flame, Element::Spark];
+        assert_eq!(
+            queue_stone_within(&mut queue, Element::Flame, queue_room(1)),
+            Queued::Full
+        );
+        assert_eq!(
+            queue_stone_within(&mut queue, Element::Flame, queue_room(20)),
+            Queued::Added
+        );
+        assert!(stone_level(Element::Frost) > 1);
+        let mut levels: Vec<u32> = Shape::LOOSED
+            .iter()
+            .map(|shape| shape_level(*shape))
+            .collect();
+        levels.sort_unstable();
+        assert_eq!(levels, vec![5, 15, 25]);
     }
 
     #[test]
