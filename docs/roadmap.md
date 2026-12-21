@@ -60,7 +60,8 @@ These facts shape every item below.
 | 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
 | 12 | Road Warden contracts (slayer-like) | mid | S–M | repeatable combat goals |
 | 13 | Player trading, parties, chat channels | mid | M–L | the multiplayer social loop |
-| 14 | Day and night, weather | mid | S–M | atmosphere, timed content |
+| 14 | Day and night, then weather | mid | M | town life (14a), timed content |
+| 14a | Town life: every townsperson keeps a daily schedule of their own, with variation | mid | M–L | a town that feels lived in, Arc C's night scenes |
 | 15 | Sound | mid | M | feedback, atmosphere |
 | 16 | Wayfaring (agility-like shortcuts) | mid | M | map traversal |
 | 17 | Pilfering (thieving-like) | mid | S–M | coin loop, bandit camp |
@@ -371,16 +372,87 @@ counter it needs is in `quests/square.rs` (`quarry`, `note_kill`).
 3. **Parties:** shared quest-mark visibility and an xp share for kills within range.
    Loot ownership extends to the party (`GroundItem::owner` becomes a set).
 
-### 14. Day and night, weather
-**Why:** The client already animates by `time_secs`. A world clock in the snapshot,
-`tick % DAY_TICKS`, makes all clients agree.
+### 14. Day and night, then weather
+**Why:** The valley is always at noon. A world clock that all clients share gives the
+light, the town (14a), and quests something to follow.
+
+**Decisions:**
+- One game day is 48 real minutes: 32 of light and 16 of dark, dawn and dusk included. A
+  short session sees the light change, and nobody waits long for morning.
+- The server owns the clock. It is derived from real time, not from `World::tick`, which
+  starts again at zero on every restart. Tests set it by hand.
+- Night is darker, never unreadable. There is a brightness floor, and an item 7 setting
+  raises it further.
 
 **Scope:**
-- Use the world clock to shade lighting in the rasterizer.
-- Light lamps once `lantern` is done; the `Lamp` world change exists.
-- Add rain as a particle pass.
-- Gameplay hooks: fish bite better at dawn, skeletons are stronger at night, and Bram's
-  "camp goes dark before dusk" becomes literal.
+1. **Clock.** Put the day number and the minute of the day in the snapshot
+   (`#[serde(default)]`, noon when missing). Add a `::time HH:MM` dev command, and show
+   the hour by the minimap.
+2. **Light.** Tint the finished scene by hour: warm at dawn and dusk, blue at night. Do
+   it as a pass over the composed pixels, because the static scene is cached and a
+   changing sun would rebuild it. The sky changes with it.
+3. **Lamps.** Lamp posts, windows, campfires, and furnaces glow after dusk, as pools of
+   light in the same pass. Bram's camp stays dark until `lantern` is done.
+4. **Hooks.** Fish bite better at dawn, and skeletons are stronger at night.
+5. **Weather**, last: rain as a particle pass.
+
+**Watch for:** the shot scripts and golden frames must pin the hour, or every picture
+changes with the time of day. Measure the light pass with `scripts/bench.sh`.
+
+### 14a. Town life: daily schedules
+**Why:** Townsfolk wander the same few tiles for ever. If each has a day of their own,
+the town becomes a place with habits a player can learn. It also makes quest lines true:
+Rowan says he doesn't sleep, and Nell sees Ansel on the south road after dark (Arc C).
+
+**Needs:** the clock from item 14.
+
+**How it works:**
+- A schedule is a list of blocks: a start hour, a place, and an activity (work, stroll,
+  chat, eat, pray, patrol, sleep). The NPC walks to the place and wanders close to it.
+  Today's fixed home tile and `zone` become the current block's place.
+- Schedules are data, one table per person, so a new NPC needs rows and not code. They
+  move to files with item 2.
+- NPCs walk between blocks by the usual paths. Nobody teleports in view.
+- Houses are solid today. Each gets a door tile. An NPC who reaches their door goes
+  inside and leaves the snapshot, and the window lights up.
+
+**First schedules** (hours are when the block starts):
+
+| Who | Morning | Midday | Evening | Night |
+| --- | --- | --- | --- | --- |
+| Marshal | 6 inspects the gate | 12 the square | 18 walks the wall road | 22 home |
+| Rowan | 6 home, asleep | 14 the square | 18 the east gate | 21 night watch until dawn |
+| Nell | 7 the well | 11 Ned's stall, then the square | 17 the well again | 20 home |
+| Ned | 7 sets up the stall | 12 eats behind it | 18 packs up, the square | 21 home |
+| Willa | 5 gathers herbs outside the gate | 10 her bench | 17 visits Pellin | 21 home, lamp lit late |
+| Pellin | 5 dawn prayer | 10 the square | 18 evening prayer | 21 home by the chapel |
+| Maren | 8 opens the bank | 13 eats at the counter | 18 counts up | 20 home |
+
+The hamlets come second: Hob at the mill, Holt and Wren at the grove, Sela and Tam at the
+quarry, Nim and Dorr at the pond, Bram at his camp. Oss keeps odd hours at the shrine.
+
+**Variation:** no two days should match, and no two people should move in step.
+- Each person has a habit range: Pellin is punctual to a few minutes, Ned up to an hour late.
+- A block can list alternatives with weights. Nell usually goes to the well, but
+  sometimes to the chapel.
+- Days differ: a market day fills the square, and a chapel day gathers people at Pellin's.
+- Two people whose blocks share a place stop and face each other, with a line of chatter.
+- Rain (item 14) sends people indoors.
+- The rolls come from the NPC's id and the day number, so everyone sees the same day and
+  a restart does not reshuffle it.
+
+**Rules that keep it playable:**
+- A schedule never blocks a player. Someone at home can be reached by knocking on their
+  door: the same menu opens, with a sleepier greeting. The bank and the shop work this
+  way after hours too.
+- An NPC with an open dialogue stays put until it closes, then catches up.
+- Quest marks show over the door when the person is inside, and the world map shows where
+  a quest giver is now.
+- Tests walk every schedule through a week of days: every place is reachable, every walk
+  arrives before the next block, and every quest giver can be reached at every hour.
+
+**Order:** (1) schedules and walking for the town's seven, without variation; (2) doors,
+sleep and knocking; (3) variation and chatter; (4) the hamlets; (5) market and chapel days.
 
 ### 15. Sound
 **Why:** Hitsplats, xp drops, and gathering have no audio feedback.
