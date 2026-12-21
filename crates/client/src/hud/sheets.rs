@@ -11,6 +11,7 @@ use crate::hud::settings::{paint_settings, settings_chrome};
 use crate::hud::shop::{shop_window, shopping};
 use crate::hud::skills::{paint_skills, skills_chrome};
 use crate::hud::status::status_covers;
+use crate::hud::stones::stone_hit;
 use crate::hud::widgets::{paint_chrome, paint_title, paint_well, TITLE_H};
 use crate::icons::{paint_icon, Picture};
 use crate::items::{gear_label, worn_gear};
@@ -83,6 +84,9 @@ pub(crate) fn blocks_ground(
     position: PhysicalPosition<f64>,
 ) -> bool {
     if message_panel(layout).contains(position) || button_at(layout, position).is_some() {
+        return true;
+    }
+    if stone_hit(layout, you, position).is_some() {
         return true;
     }
     if you
@@ -173,6 +177,7 @@ pub(crate) fn xp_color(skill: Skill) -> u32 {
         Skill::Cooking => 0xe07a4a,
         Skill::Ranged => 0x8fc04a,
         Skill::Crafting => 0xb88a5a,
+        Skill::Casting => 0x9a7ae0,
     }
 }
 
@@ -190,6 +195,7 @@ pub(crate) fn skill_name(skill: Skill) -> &'static str {
         Skill::Cooking => "Cooking",
         Skill::Ranged => "Ranged",
         Skill::Crafting => "Crafting",
+        Skill::Casting => "Casting",
     }
 }
 

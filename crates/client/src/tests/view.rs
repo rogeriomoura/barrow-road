@@ -142,6 +142,7 @@ fn clicking_a_creature_tile_is_not_a_walk() {
         flinch_started: None,
         down_since: None,
         combat_until: None,
+        statuses: vec![],
     };
     assert!(sprite_covers_tile(
         &sprite,

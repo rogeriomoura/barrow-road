@@ -34,6 +34,7 @@ fn skilled() -> Vec<SkillState> {
         Skill::Cooking,
         Skill::Ranged,
         Skill::Crafting,
+        Skill::Casting,
     ]
     .into_iter()
     .map(|skill| SkillState {

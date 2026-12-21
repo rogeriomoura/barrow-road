@@ -1,4 +1,5 @@
 pub(crate) mod actors;
+pub(crate) mod casting;
 pub(crate) mod composite;
 pub(crate) mod decor;
 pub(crate) mod effects;
@@ -24,6 +25,7 @@ use crate::math::{add, normalize, scale, P3};
 use crate::render::actors::{
     draw_figure, draw_npc, monster_aim, player_aim, pose_for, pose_sprite,
 };
+use crate::render::casting::{body_height, draw_bolts, draw_statuses};
 use crate::render::effects::{
     draw_fire, draw_marker, draw_path_mark, draw_tile_fill, draw_tile_outline,
 };
@@ -199,6 +201,11 @@ pub(crate) fn render_world(
             stage.is_some_and(|stage| quest_marks(stage).iter().any(|kind| sprite.kind == *kind));
         let aim = player_at.and_then(|(px, py)| monster_aim(sprite, px, py, now, tick));
         draw_npc(&mut p, sprite, now, tick, time_secs, marked, aim);
+        if !sprite.statuses.is_empty() && sprite.down_since.is_none() {
+            let at = sprite.motion.at(now, tick);
+            let height = body_height(&sprite.kind);
+            draw_statuses(&mut p, at, &sprite.statuses, height, time_secs);
+        }
     }
     for sprite in view.others.values_mut() {
         if !within_reach(px, py, (sprite.tile_x as f32, sprite.tile_y as f32), reach) {
@@ -257,6 +264,7 @@ pub(crate) fn render_world(
             work.map(|kind| (kind, time_secs)),
         );
     }
+    draw_bolts(&mut p, view, now, time_secs);
     let sun_at = add(focus, scale(normalize((0.55, 0.22, 0.80)), 90.0));
     let sky = Sky {
         sun: lens.project(sun_at).map(|(x, y, _)| (x, y)),

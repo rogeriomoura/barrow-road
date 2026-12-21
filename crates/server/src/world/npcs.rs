@@ -1,3 +1,4 @@
+use crate::casting::Status;
 use crate::map::{self};
 use crate::proto::{ItemKind, QuestStage};
 
@@ -306,6 +307,16 @@ pub(crate) struct Npc {
     pub(crate) watch: Option<u64>,
     pub(crate) watch_ticks: u32,
     pub(crate) talked: u8,
+    pub(crate) statuses: Vec<Effect>,
+}
+
+/// A status on a body until `ticks` run out. `by` is the player whose cast
+/// set it, who is credited for any harm it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Effect {
+    pub(crate) status: Status,
+    pub(crate) ticks: u32,
+    pub(crate) by: Option<u64>,
 }
 
 impl World {
@@ -489,6 +500,7 @@ impl World {
                 npc.watch = None;
                 npc.watch_ticks = 0;
                 npc.talked = 0;
+                npc.statuses.clear();
             }
         }
     }
@@ -631,5 +643,6 @@ pub(crate) fn npc(id: u64, kind: NpcKind, tile: (i32, i32), title: &str) -> Npc 
         watch: None,
         watch_ticks: 0,
         talked: 0,
+        statuses: Vec::new(),
     }
 }

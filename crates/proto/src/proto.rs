@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::casting::{Element, Status};
 use crate::gear::{GearSlot, Worn};
 use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
@@ -84,6 +85,7 @@ pub enum QuestId {
     DeepCut,
     WatchMail,
     WardenBlade,
+    Stones,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,7 +139,7 @@ pub struct Dialogue {
     pub options: Vec<String>,
 }
 
-pub const SKILL_COUNT: usize = 12;
+pub const SKILL_COUNT: usize = 13;
 
 pub const SKILL_NAMES: [&str; SKILL_COUNT] = [
     "Attack",
@@ -152,6 +154,7 @@ pub const SKILL_NAMES: [&str; SKILL_COUNT] = [
     "Cooking",
     "Ranged",
     "Crafting",
+    "Casting",
 ];
 
 fn xp_steps(levels: std::ops::Range<u32>, mut points: u32) -> u32 {
@@ -216,6 +219,7 @@ pub enum Skill {
     Cooking,
     Ranged,
     Crafting,
+    Casting,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -316,6 +320,12 @@ pub enum ClientMsg {
     Appear { appearance: Appearance, done: bool },
     #[serde(rename = "respawn")]
     Respawn,
+    #[serde(rename = "stone")]
+    Stone { element: Element },
+    #[serde(rename = "unqueue")]
+    Unqueue,
+    #[serde(rename = "cast")]
+    Cast { npc: u64 },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -352,6 +362,20 @@ pub struct Snapshot {
     pub resources: Vec<ResourceView>,
     #[serde(default)]
     pub fires: Vec<FireView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub casts: Vec<CastView>,
+}
+
+/// A queue loosed this tick, for the client to draw in flight. A cast with
+/// no target fizzled in the caster's hands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CastView {
+    pub caster: u64,
+    #[serde(default)]
+    pub target: Option<u64>,
+    pub elements: Vec<Element>,
+    #[serde(default)]
+    pub landed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -451,6 +475,11 @@ pub struct SelfView {
     /// Set while this player is dead: "Ada was killed by a wolf."
     #[serde(default)]
     pub death: Option<String>,
+    /// The stones queued for the next cast, in the order they were clicked.
+    #[serde(default)]
+    pub stones: Vec<Element>,
+    #[serde(default)]
+    pub statuses: Vec<Status>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -474,6 +503,8 @@ pub struct ActorView {
     pub worn: Worn,
     #[serde(default)]
     pub appearance: Appearance,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statuses: Vec<Status>,
 }
 
 #[cfg(test)]
@@ -553,6 +584,8 @@ mod tests {
                 appearance: Appearance::default(),
                 shaped: true,
                 death: None,
+                stones: vec![],
+                statuses: vec![],
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -568,6 +601,7 @@ mod tests {
                 armor: None,
                 worn: Worn::default(),
                 appearance: Appearance::default(),
+                statuses: vec![],
             }],
             messages: vec![Message {
                 channel: Channel::Chat,
@@ -578,6 +612,7 @@ mod tests {
             ground: vec![],
             resources: vec![],
             fires: vec![],
+            casts: vec![],
         });
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -630,6 +665,35 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&msg).unwrap(),
             r#"{"op":"sell","kind":"hide"}"#
+        );
+    }
+
+    #[test]
+    fn casting_ops_match_the_server_line_and_old_lines_still_read() {
+        let stone = ClientMsg::Stone {
+            element: Element::Tide,
+        };
+        assert_eq!(
+            serde_json::to_string(&stone).unwrap(),
+            r#"{"op":"stone","element":"tide"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientMsg::Cast { npc: 9 }).unwrap(),
+            r#"{"op":"cast","npc":9}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientMsg::Unqueue).unwrap(),
+            r#"{"op":"unqueue"}"#
+        );
+        let line = r#"{"id":1,"name":"Ada","x":0,"y":0,"hp":1,"max_hp":1,"quest":"not_started","skills":[],"slots":[]}"#;
+        let you: SelfView = serde_json::from_str(line).unwrap();
+        assert!(you.stones.is_empty() && you.statuses.is_empty());
+        let wolf = r#"{"id":2,"name":"Wolf","kind":"wolf","x":1,"y":2,"hp":8,"max_hp":8}"#;
+        let actor: ActorView = serde_json::from_str(wolf).unwrap();
+        assert!(actor.statuses.is_empty());
+        assert_eq!(
+            serde_json::to_string(&Skill::Casting).unwrap(),
+            r#""casting""#
         );
     }
 
@@ -724,6 +788,8 @@ mod tests {
                 appearance: Appearance::default(),
                 shaped: true,
                 death: None,
+                stones: vec![],
+                statuses: vec![],
             },
             others: vec![],
             npcs: vec![],
@@ -741,6 +807,7 @@ mod tests {
             }],
             resources: vec![],
             fires: vec![],
+            casts: vec![],
         }))
         .unwrap();
         let object = value.as_object_mut().unwrap();

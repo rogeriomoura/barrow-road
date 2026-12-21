@@ -1,3 +1,4 @@
+use barrow_proto::casting::mix_name;
 use std::time::Instant;
 
 use barrow_proto::proto::ItemKind;
@@ -141,7 +142,13 @@ pub(crate) fn paint_hover(
         return;
     }
     let label = match hovered_actor(view, camera, focus, viewport, layout, position, now) {
-        Some(sprite) => hover_label(&sprite.kind, &sprite.name, sprite.level, you.level),
+        Some(sprite) => {
+            let mut label = hover_label(&sprite.kind, &sprite.name, sprite.level, you.level);
+            if !you.stones.is_empty() && sprite.kind != "player" && !peaceful(&sprite.kind) {
+                label.parts[0] = (format!("Cast {} at ", mix_name(&you.stones)), INK);
+            }
+            label
+        }
         None => match hovered_loot(view, camera, focus, viewport, layout, position) {
             Some(spot) => loot_label(spot.kind, spot.count, spot.tier, spot.grade),
             None => {

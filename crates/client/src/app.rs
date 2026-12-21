@@ -27,6 +27,7 @@ use crate::hud::menus::{
 use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
 use crate::hud::shop::{shop_window, shopping};
+use crate::hud::stones::{knows_stones, stone_hit, stone_key, StoneHit};
 use crate::items::item_title;
 use crate::layout::{
     frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
@@ -97,7 +98,15 @@ pub(crate) struct App {
 
 impl App {
     fn command_actor(&mut self, id: u64, kind: &str) {
-        let cmd = interact(id, kind);
+        let loaded = self
+            .view
+            .you
+            .as_ref()
+            .is_some_and(|you| !you.stones.is_empty());
+        let cmd = match interact(id, kind) {
+            Cmd::Attack { npc } if loaded => Cmd::Cast { npc },
+            cmd => cmd,
+        };
         if !matches!(cmd, Cmd::Talk { .. }) {
             self.view.you_focus = Some(id);
         }
@@ -251,6 +260,18 @@ impl App {
         if let Some(sheet) = button_at(&layout, position) {
             self.sheet = toggle_sheet(self.sheet, sheet);
             return;
+        }
+        match stone_hit(&layout, self.view.you.as_ref(), position) {
+            Some(StoneHit::Stone(element)) => {
+                self.send(Cmd::Stone { element });
+                return;
+            }
+            Some(StoneHit::Clear) => {
+                self.send(Cmd::Unqueue);
+                return;
+            }
+            Some(StoneHit::Frame) => return,
+            None => {}
         }
         let sheet = self.sheet;
         if let Some(slot) = filled_bag_slot(&layout, &self.view, sheet, position) {
@@ -484,6 +505,10 @@ impl App {
             MenuAct::Attack(npc) => {
                 self.view.you_focus = Some(npc);
                 self.send(Cmd::Attack { npc });
+            }
+            MenuAct::Cast(npc) => {
+                self.view.you_focus = Some(npc);
+                self.send(Cmd::Cast { npc });
             }
             MenuAct::Talk(npc) => self.send(Cmd::Talk { npc }),
             MenuAct::Take { item, tile } => {
@@ -734,13 +759,14 @@ impl ApplicationHandler for App {
                         }
                     }
                     Key::Named(NamedKey::Escape) => {
-                        if self
-                            .view
-                            .you
-                            .as_ref()
-                            .is_some_and(|you| you.dialogue.is_some())
-                        {
+                        let (talking, holding) =
+                            self.view.you.as_ref().map_or((false, false), |you| {
+                                (you.dialogue.is_some(), !you.stones.is_empty())
+                            });
+                        if talking {
                             self.send(Cmd::Close);
+                        } else if holding && self.say.is_empty() {
+                            self.send(Cmd::Unqueue);
                         }
                         self.say.clear();
                     }
@@ -748,6 +774,16 @@ impl ApplicationHandler for App {
                         if self.say.is_empty() && text.as_str() == "1" && !event.repeat =>
                     {
                         self.send(Cmd::Eat);
+                    }
+                    Key::Character(text)
+                        if self.say.is_empty()
+                            && !event.repeat
+                            && stone_key(text.as_str()).is_some()
+                            && self.view.you.as_ref().is_some_and(knows_stones) =>
+                    {
+                        if let Some(element) = stone_key(text.as_str()) {
+                            self.send(Cmd::Stone { element });
+                        }
                     }
                     Key::Character(text) => {
                         for ch in text.chars() {

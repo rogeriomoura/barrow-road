@@ -206,10 +206,17 @@ impl World {
             SideStage::Accepted => ("The skeletons still have my locket.", &["Goodbye."]),
             SideStage::Done => ("The shrine is quiet with the locket home.", &["Goodbye."]),
         };
-        self.say_menu(id, npc_id, "Oss", text, options);
+        let mut options = options.to_vec();
+        if let Some(stones) = self.stones_option(id) {
+            options.insert(options.len() - 1, stones);
+        }
+        self.say_menu(id, npc_id, "Oss", text, &options);
     }
 
     pub(crate) fn choose_oss(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_stones(id, npc_id, choice) {
+            return;
+        }
         match choice {
             "What was it?" => self.say_menu(
                 id,

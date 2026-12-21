@@ -1,5 +1,5 @@
 use crate::gear::{worn_stats, GearStats};
-use crate::map::{self, SPAWN_TILE};
+use crate::map::{self};
 use crate::proto::{Channel, Gear, Hitsplat, ItemKind, QuestId, QuestStage, SideStage};
 
 use crate::world::items::consume_at;
@@ -40,11 +40,14 @@ impl World {
         player.path.clear();
     }
 
-    pub(crate) fn pursue_attack(&mut self, id: u64, pos: (i32, i32), npc_id: u64, cooldown: u32) {
+    /// Checks a fight a player has picked: the target is there, alive, a
+    /// foe, and (for the captain) theirs to fight. Logs why not and drops
+    /// the intent when it fails.
+    pub(crate) fn fight_guard(&mut self, id: u64, npc_id: u64) -> Option<(i32, i32)> {
         let Some((kind, alive, npc_pos)) = self.npc_brief(npc_id) else {
             self.log(id, Channel::System, "Nobody there.");
             self.clear_intent(id);
-            return;
+            return None;
         };
         if !kind.hostile() {
             self.log(
@@ -53,7 +56,7 @@ impl World {
                 format!("The {} won't fight.", kind.noun()),
             );
             self.clear_intent(id);
-            return;
+            return None;
         }
         if kind == NpcKind::Captain {
             let allowed = self
@@ -68,7 +71,7 @@ impl World {
                     "The captain is not yours to fight yet.",
                 );
                 self.clear_intent(id);
-                return;
+                return None;
             }
         }
         if !alive {
@@ -78,8 +81,15 @@ impl World {
                 format!("The {} is already dead.", kind.noun()),
             );
             self.clear_intent(id);
-            return;
+            return None;
         }
+        Some(npc_pos)
+    }
+
+    pub(crate) fn pursue_attack(&mut self, id: u64, pos: (i32, i32), npc_id: u64, cooldown: u32) {
+        let Some(npc_pos) = self.fight_guard(id, npc_id) else {
+            return;
+        };
         let reach = self.players.get(&id).map(reach_of).unwrap_or(MELEE);
         if map::chebyshev(pos, npc_pos) <= reach {
             if cooldown == 0 {
@@ -111,28 +121,58 @@ impl World {
             Style::Melee => (self.skill_level(id, 0), self.skill_level(id, 1)),
             Style::Ranged => (self.skill_level(id, RANGED), self.skill_level(id, RANGED)),
         };
+        if let Some(player) = self.players.get_mut(&id) {
+            player.attack_cooldown = ATTACK_SPEED;
+        }
         if !self.lands(aim + strike.accuracy, kind.defence()) {
-            self.hits.push(Hitsplat {
-                npc: Some(npc_id),
-                player: None,
-                amount: 0,
-            });
-            self.log(
-                id,
-                Channel::Combat,
-                format!("You miss the {}.", kind.noun()),
-            );
-            if let Some(player) = self.players.get_mut(&id) {
-                player.attack_cooldown = ATTACK_SPEED;
-            }
-            self.provoke(npc_id, id);
+            self.miss_npc(id, npc_id, format!("You miss the {}.", kind.noun()));
             return;
         }
         let max_hit = (3 + (power - 1) / 2).max(1) + strike.strength;
         let damage = 1 + self.roll(max_hit as u32) as i32;
-        let Some(npc) = self.npcs.iter_mut().find(|npc| npc.id == npc_id) else {
-            return;
+        let points = damage as u32 * 8;
+        let xp: &[(usize, u32)] = match strike.style {
+            Style::Melee => &[(0, points), (1, points)],
+            Style::Ranged => &[(RANGED, points)],
         };
+        self.wound_npc(
+            id,
+            npc_id,
+            damage,
+            xp,
+            Some(format!("You hit the {} for {damage}.", kind.noun())),
+        );
+    }
+
+    pub(crate) fn miss_npc(&mut self, id: u64, npc_id: u64, line: String) {
+        self.hits.push(Hitsplat {
+            npc: Some(npc_id),
+            player: None,
+            amount: 0,
+        });
+        self.log(id, Channel::Combat, line);
+        self.provoke(npc_id, id);
+    }
+
+    /// Takes `damage` off a foe on behalf of player `id`, grants `xp` (plus
+    /// Hitpoints), and runs the kill when it drops: loot, quest drops and the
+    /// xp report. Returns true on a kill.
+    pub(crate) fn wound_npc(
+        &mut self,
+        id: u64,
+        npc_id: u64,
+        damage: i32,
+        xp: &[(usize, u32)],
+        line: Option<String>,
+    ) -> bool {
+        let Some(npc) = self
+            .npcs
+            .iter_mut()
+            .find(|npc| npc.id == npc_id && npc.alive)
+        else {
+            return false;
+        };
+        let kind = npc.kind;
         let tile = (npc.x, npc.y);
         npc.hp -= damage;
         let dead = npc.hp <= 0;
@@ -141,38 +181,34 @@ impl World {
             npc.alive = false;
             npc.respawn_in = RESPAWN_TICKS;
             npc.target = None;
+            npc.statuses.clear();
         }
         self.hits.push(Hitsplat {
             npc: Some(npc_id),
             player: None,
             amount: damage,
         });
-        self.log(
-            id,
-            Channel::Combat,
-            format!("You hit the {} for {damage}.", kind.noun()),
-        );
-        match strike.style {
-            Style::Melee => {
-                self.grant_xp(id, 0, damage as u32 * 8, Some(npc_id));
-                self.grant_xp(id, 1, damage as u32 * 8, Some(npc_id));
-            }
-            Style::Ranged => self.grant_xp(id, RANGED, damage as u32 * 8, Some(npc_id)),
+        if let Some(line) = line {
+            self.log(id, Channel::Combat, line);
+        }
+        for &(skill, amount) in xp {
+            self.grant_xp(id, skill, amount, Some(npc_id));
         }
         self.grant_xp(id, 3, damage as u32 * 3, Some(npc_id));
         if dead {
             self.log(id, Channel::Combat, format!("The {} dies.", kind.noun()));
             self.report_kill_xp(npc_id, kind);
             self.on_kill(id, kind, tile);
+            if let Some(player) = self.players.get_mut(&id) {
+                if matches!(player.intent, Intent::Attack(target) | Intent::Cast(target) if target == npc_id)
+                {
+                    player.intent = Intent::None;
+                }
+            }
         } else {
             self.provoke(npc_id, id);
         }
-        if let Some(player) = self.players.get_mut(&id) {
-            player.attack_cooldown = ATTACK_SPEED;
-            if dead {
-                player.intent = Intent::None;
-            }
-        }
+        dead
     }
 
     pub(crate) fn on_kill(&mut self, id: u64, kind: NpcKind, tile: (i32, i32)) {
@@ -352,10 +388,11 @@ impl World {
         player.path.clear();
         player.dialogue = None;
         player.labor = 0;
+        player.stones.clear();
         self.log(id, Channel::Combat, "You fall.");
     }
 
-    fn lands(&mut self, attack: i32, defence: i32) -> bool {
+    pub(crate) fn lands(&mut self, attack: i32, defence: i32) -> bool {
         let chance = if attack >= defence + 10 {
             100
         } else {

@@ -12,6 +12,7 @@ use crate::hud::sheets::{bag_chrome, skill_name, worn_line_box, worn_text, Sheet
 use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::skills::skills_hover;
 use crate::hud::status::status_hover;
+use crate::hud::stones::stones_hover;
 use crate::hud::widgets::{inset, paint_well};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
@@ -399,6 +400,10 @@ pub(crate) fn item_hover(
         };
     }
     match status_hover(layout, you, position) {
+        ItemHover::Nothing => {}
+        found => return found,
+    }
+    match stones_hover(layout, you, position) {
         ItemHover::Nothing => {}
         found => return found,
     }

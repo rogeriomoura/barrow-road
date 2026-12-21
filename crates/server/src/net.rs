@@ -302,6 +302,18 @@ async fn apply_line(
             let _ = commands.send(Command::Respawn { player });
             Ok(())
         }
+        Ok(ClientMsg::Stone { element }) => {
+            let _ = commands.send(Command::Stone { player, element });
+            Ok(())
+        }
+        Ok(ClientMsg::Unqueue) => {
+            let _ = commands.send(Command::Unqueue { player });
+            Ok(())
+        }
+        Ok(ClientMsg::Cast { npc }) => {
+            let _ = commands.send(Command::Cast { player, npc });
+            Ok(())
+        }
         Ok(ClientMsg::Appear { appearance, done }) => {
             let _ = commands.send(Command::Appear {
                 player,
