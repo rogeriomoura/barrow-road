@@ -44,6 +44,7 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
   - Tide soaks a foe, puts out a burn, and leaves a puddle that soaks whoever stands in it.
   - Spark hits a soaked foe twice as hard. A dry foe is left charged, and the next spark at it arcs to every foe beside it.
   - Frost chills a foe so it acts every other tick, and freezes a soaked one solid for a few ticks.
+  - Foes lean: wolves, foxes, rats, skeletons, wights, and spiders are weak to flame, boars to frost, and bears to spark; furred beasts and the undead shrug off frost, and spiders shrug off tide. A weakness hits half again as hard, and a shrugged-off element does half and leaves no mark. Examine a foe to learn it, and its hover names it while you hold stones.
   - The river's edge soaks anyone beside it. A campfire dries and thaws anyone next to it.
   - The same queue can take four shapes: a **bolt** at the foe you click, a **spray** at every foe within a step (weaker, and tide puddles the ground around you), a **ward** wrapped around you (each stone adds a point of defence, and whatever strikes you gets the mix back), or an **imbue** on the blade or bow in hand (the next hit that lands carries the mix and its weight).
   - Every mix you loose goes into your mix book (21 to find). Open it from the book at the end of the stone bar and click a mix to put it back in your hands in one go.
@@ -95,6 +96,7 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Middle drag, arrow keys, two-finger trackpad scroll or rotate | Turn and tilt the camera |
 | Mouse wheel, trackpad pinch | Zoom the camera |
 | Click the compass | Face north |
+| Ctrl+M (Cmd+M on a Mac) | Open the world map; click a spot on it to walk there, Esc or Ctrl+M to close |
 | Cmd/Ctrl `+` `-` `0` | Scale the interface up, down, or back to default |
 | Type, then Enter | Say something in chat |
 | `1`-`9` | Pick a dialogue answer |

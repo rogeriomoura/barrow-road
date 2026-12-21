@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use barrow_proto::casting::{mix_name, Element};
+use barrow_proto::casting::{affinity, mix_name, Element};
 use barrow_proto::gear::GearSlot;
 use barrow_proto::ground;
 use barrow_proto::proto::{
@@ -111,7 +111,7 @@ impl Sprite {
         }
         rows.push(MenuRow {
             parts: vec![("Examine ".into(), DIM), (name, color)],
-            act: MenuAct::Examine(examine_actor(&self.kind, &self.name)),
+            act: MenuAct::Examine(examine_with_affinity(&self.kind, &self.name)),
         });
         rows
     }
@@ -133,6 +133,16 @@ fn ground_menu(item: &GroundItemView) -> Vec<MenuRow> {
             act: MenuAct::Examine(examine_item(item.kind).into()),
         },
     ]
+}
+
+pub(crate) fn examine_with_affinity(kind: &str, name: &str) -> String {
+    let leaning = affinity(kind).describe();
+    let text = examine_actor(kind, name);
+    if leaning.is_empty() {
+        text
+    } else {
+        format!("{text} {leaning}")
+    }
 }
 
 fn examine_actor(kind: &str, name: &str) -> String {

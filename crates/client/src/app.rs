@@ -28,6 +28,7 @@ use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
 use crate::hud::shop::{shop_window, shopping};
 use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
+use crate::hud::worldmap::{paint_world_map, world_map};
 use crate::items::item_title;
 use crate::layout::{
     frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
@@ -87,6 +88,7 @@ pub(crate) struct App {
     pub(crate) saw_shop: bool,
     pub(crate) menu: Option<ActionMenu>,
     pub(crate) drag: Option<BagDrag>,
+    pub(crate) world_map: bool,
     pub(crate) camera: Camera,
     pub(crate) epoch: Instant,
     pub(crate) frame: Vec<u32>,
@@ -222,6 +224,19 @@ impl App {
             return;
         }
         let layout = layout(size.width, size.height);
+        if self.world_map {
+            match world_map(&layout, &self.view) {
+                Some(chart) if chart.frame.contains(position) => {
+                    if let Some((x, y)) = chart.tile_at(position) {
+                        if let Some(cmd) = follow_map(&mut self.view, x, y) {
+                            self.send(cmd);
+                        }
+                    }
+                }
+                _ => self.world_map = false,
+            }
+            return;
+        }
         if self.view.you.as_ref().is_some_and(|you| !you.shaped) {
             let look = self
                 .view
@@ -436,6 +451,9 @@ impl App {
     fn right_click(&mut self, position: PhysicalPosition<f64>) {
         self.drag = None;
         self.menu = None;
+        if self.world_map {
+            return;
+        }
         let Some(size) = self.frame_size() else {
             return;
         };
@@ -608,6 +626,17 @@ impl App {
             self.menu.as_ref(),
             self.drag.as_ref().map(|drag| (drag.slot, self.cursor)),
         );
+        if self.world_map && self.view.you.is_some() {
+            let layout = layout(size.width, size.height);
+            paint_world_map(
+                &mut self.frame,
+                size.width,
+                size.height,
+                &layout,
+                &self.view,
+                now,
+            );
+        }
         if self.scene.live {
             let layout = layout(size.width, size.height);
             composite(&self.frame, size, Some((&self.scene, &layout)), &mut buffer);
@@ -741,6 +770,12 @@ impl ApplicationHandler for App {
                     return;
                 }
                 match event.logical_key {
+                    Key::Character(text) if self.command_held && text.eq_ignore_ascii_case("m") => {
+                        if !event.repeat {
+                            self.world_map = !self.world_map;
+                            self.menu = None;
+                        }
+                    }
                     Key::Character(text) if self.command_held => {
                         let step = match text.as_str() {
                             "=" | "+" => 1,
@@ -775,6 +810,9 @@ impl ApplicationHandler for App {
                     }
                     Key::Named(NamedKey::Escape) if self.menu.is_some() => {
                         self.menu = None;
+                    }
+                    Key::Named(NamedKey::Escape) if self.world_map => {
+                        self.world_map = false;
                     }
                     Key::Named(NamedKey::Escape) => {
                         let (talking, holding) =

@@ -74,6 +74,7 @@ fn main() {
         saw_shop: false,
         menu: None,
         drag: None,
+        world_map: false,
         camera: Camera::new(),
         epoch: Instant::now(),
         frame: Vec::new(),

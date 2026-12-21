@@ -264,3 +264,10 @@ fn your_statuses_sit_beside_the_plate_and_block_the_ground() {
         assert!(blocks_ground(&layout, None, Some(&you), center(*chip)));
     }
 }
+
+#[test]
+fn examining_a_foe_names_what_it_is_weak_to() {
+    use crate::hud::menus::examine_with_affinity;
+    assert!(examine_with_affinity("wolf", "Wolf").ends_with("Weak to flame. Shrugs off frost."));
+    assert!(!examine_with_affinity("hermit", "Oss").contains("Weak"));
+}

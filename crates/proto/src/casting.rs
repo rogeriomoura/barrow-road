@@ -117,6 +117,45 @@ impl Shape {
     }
 }
 
+/// How a kind of foe takes the elements: a bolt carrying what it is weak to
+/// hits half again as hard, and one carrying what it shrugs off hits half as
+/// hard and leaves none of that element's mark.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Affinity {
+    pub weak: Option<Element>,
+    pub shrugs: Option<Element>,
+}
+
+/// Affinities by the kind string NPCs carry on the wire. People have none.
+pub fn affinity(kind: &str) -> Affinity {
+    use Element::{Flame, Frost, Spark, Tide};
+    let (weak, shrugs) = match kind {
+        "wolf" | "fox" => (Some(Flame), Some(Frost)),
+        "dire wolf" => (None, Some(Frost)),
+        "bear" => (Some(Spark), Some(Frost)),
+        "boar" => (Some(Frost), None),
+        "rat" => (Some(Flame), None),
+        "skeleton" | "barrow wight" => (Some(Flame), Some(Frost)),
+        "barrow spider" => (Some(Flame), Some(Tide)),
+        _ => (None, None),
+    };
+    Affinity { weak, shrugs }
+}
+
+impl Affinity {
+    /// "Weak to flame. Shrugs off frost." or empty.
+    pub fn describe(self) -> String {
+        let mut parts = Vec::new();
+        if let Some(weak) = self.weak {
+            parts.push(format!("Weak to {}.", weak.name().to_lowercase()));
+        }
+        if let Some(shrugs) = self.shrugs {
+            parts.push(format!("Shrugs off {}.", shrugs.name().to_lowercase()));
+        }
+        parts.join(" ")
+    }
+}
+
 pub const QUEUE_MAX: usize = 3;
 pub const SPRAY_REACH: i32 = 1;
 pub const WARD_TICKS: u32 = 10;
@@ -159,6 +198,19 @@ pub fn shape_level(shape: Shape) -> u32 {
 }
 
 pub const THIRD_SLOT_LEVEL: u32 = 20;
+
+/// The Casting level a whole mix waits for: its stones, and a third slot if
+/// it has three.
+pub fn mix_level(mix: &[Element]) -> u32 {
+    let slots = if mix.len() >= QUEUE_MAX {
+        THIRD_SLOT_LEVEL
+    } else {
+        1
+    };
+    mix.iter()
+        .map(|stone| stone_level(*stone))
+        .fold(slots, u32::max)
+}
 
 /// How many stones a caster of this Casting level can hold at once.
 pub fn queue_room(level: u32) -> usize {

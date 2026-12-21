@@ -8,6 +8,7 @@ use crate::frame::paint;
 use crate::hud::inventory::{bag_cell, bag_menu};
 use crate::hud::menus::open_menu;
 use crate::hud::sheets::{bag_chrome, Sheet};
+use crate::hud::worldmap::paint_world_map;
 use crate::layout::{layout, FrameSize};
 use crate::net::{spawn_net, Cmd};
 use crate::render::composite::{composite, upscale};
@@ -33,6 +34,7 @@ pub(crate) struct ShotPlan {
     pub(crate) wait: Duration,
     pub(crate) time: Option<f32>,
     pub(crate) bench: usize,
+    pub(crate) world_map: bool,
 }
 
 pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
@@ -53,6 +55,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         wait: Duration::from_millis(2500),
         time: None,
         bench: 0,
+        world_map: false,
     };
     let mut found = false;
     let mut iter = args.iter();
@@ -77,6 +80,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
             "--use" => plan.uses.extend(value().parse::<u8>().ok()),
             "--drop" => plan.drops.extend(value().parse::<u8>().ok()),
             "--menu" => plan.menu = value().parse().ok(),
+            "--map" => plan.world_map = true,
             "--sheet" => {
                 plan.sheet = match value().as_str() {
                     "inventory" => Some(Sheet::Inventory),
@@ -215,6 +219,10 @@ pub(crate) fn take_shot(name: String, addr: String, password: String, plan: Shot
         menu.as_ref(),
         None,
     );
+    if plan.world_map && view.you.is_some() {
+        let layout = layout(size.width, size.height);
+        paint_world_map(&mut frame, size.width, size.height, &layout, &view, now);
+    }
     let mut screen = vec![0u32; (size.screen_w * size.screen_h) as usize];
     if scene.live {
         let layout = layout(size.width, size.height);

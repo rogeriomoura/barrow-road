@@ -21,3 +21,4 @@ pub(crate) mod status;
 pub(crate) mod stones;
 pub(crate) mod tracker;
 pub(crate) mod widgets;
+pub(crate) mod worldmap;

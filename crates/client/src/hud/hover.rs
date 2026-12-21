@@ -1,4 +1,4 @@
-use barrow_proto::casting::mix_name;
+use barrow_proto::casting::{affinity, mix_name};
 use std::time::Instant;
 
 use barrow_proto::proto::ItemKind;
@@ -15,7 +15,7 @@ use crate::pick::{actor_at, ground_tile, npc_on_tile, peaceful};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
 use crate::render::scenery::resource_at;
 use crate::text::{draw_text, hide_text_under, text_width, LINE};
-use crate::theme::{kind_color, INK, TIP_BG, TIP_EDGE};
+use crate::theme::{kind_color, DIM, INK, TIP_BG, TIP_EDGE};
 use crate::view::{Sprite, View};
 
 fn hovered_loot(
@@ -146,6 +146,17 @@ pub(crate) fn paint_hover(
             let mut label = hover_label(&sprite.kind, &sprite.name, sprite.level, you.level);
             if !you.stones.is_empty() && sprite.kind != "player" && !peaceful(&sprite.kind) {
                 label.parts[0] = (format!("Cast {} at ", mix_name(&you.stones)), INK);
+            }
+            let leaning = affinity(&sprite.kind);
+            if !you.stones.is_empty() {
+                if let Some(weak) = leaning.weak {
+                    let text = format!("  weak to {}", weak.name().to_lowercase());
+                    label.parts.push((text, 0xf0a050));
+                }
+                if let Some(shrugs) = leaning.shrugs {
+                    let text = format!("  shrugs off {}", shrugs.name().to_lowercase());
+                    label.parts.push((text, DIM));
+                }
             }
             if !sprite.statuses.is_empty() {
                 let names: Vec<&str> = sprite.statuses.iter().map(|status| status.name()).collect();

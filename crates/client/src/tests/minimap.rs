@@ -240,3 +240,30 @@ fn safe_minimap_colours_differ_and_the_default_palette_stays() {
     assert_eq!(missing[north], terrain_ink('.', false));
     assert_eq!(missing[center], YOU);
 }
+
+#[test]
+fn the_world_map_fits_the_window_and_clicks_land_on_tiles() {
+    use crate::hud::worldmap::{world_map, PLACES};
+    use winit::dpi::PhysicalPosition;
+    let mut view = crate::view::View::new("Ada", "test");
+    view.width = 104;
+    view.height = 80;
+    view.tiles = vec!['.'; 104 * 80];
+    for (w, h) in [(720, 480), (1100, 760), (1600, 1000)] {
+        let layout = crate::layout::layout(w, h);
+        let chart = world_map(&layout, &view).unwrap();
+        assert!(chart.frame.x >= 0 && chart.frame.y >= 0, "{w}x{h}");
+        assert!(chart.frame.x + chart.frame.w <= layout.view_w, "{w}x{h}");
+        assert!(chart.frame.y + chart.frame.h <= layout.view_h, "{w}x{h}");
+        let corner = PhysicalPosition::new(chart.map.x as f64, chart.map.y as f64);
+        assert_eq!(chart.tile_at(corner), Some((0, 0)));
+        let far = PhysicalPosition::new(
+            (chart.map.x + chart.map.w - 1) as f64,
+            (chart.map.y + chart.map.h - 1) as f64,
+        );
+        assert_eq!(chart.tile_at(far), Some((103, 79)));
+    }
+    for (_, (x, y)) in PLACES {
+        assert!((0..104).contains(&x) && (0..80).contains(&y));
+    }
+}

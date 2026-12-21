@@ -52,6 +52,7 @@ These facts shape every item below.
 | 5 | Snapshot deltas and network hygiene | near | M | more players, lower bandwidth |
 | 6 | Client performance pass | near | M | low-end machines, larger view radius |
 | 7 | Accessibility basics | near | S | everyone |
+| 7a | World map: a full-screen map of the valley on Ctrl+M | near | S | finding places, quest givers, and the road home |
 | 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
 | 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
 | 9a | Elemental casting: a queued mix, a shape, and statuses the next tick can see (done: all four steps) | mid | M | a magician's loop that sits on the 600 ms tick |
@@ -68,6 +69,7 @@ These facts shape every item below.
 | 20 | Server authority hardening and anti-cheat | long, continuous | M | public servers |
 | 21 | Content editor and hot reload | long | M | non-programmer content |
 | 22 | More regions and instancing | long | L | world growth |
+| 22a | Dungeons: instanced maps off the world map, each arc ending in a boss built for a party | long | L | endgame, a reason to group up |
 | 23 | Engine trial: a Bevy client for the town scene | long | M | GPU rendering, glTF models, sound, a decision on the client's future |
 
 Sizes are rough. S is about a day. M is several days. L is one to two weeks of
@@ -182,6 +184,23 @@ Player toggles such as auto-retaliate live on the save and the settings sheet.
 - Text size for the chat log.
 - Hold-to-repeat for gathering, so play needs fewer clicks.
 - Keyboard walking, if it can share the click-to-walk path instead of fighting it.
+
+### 7a. World map
+**Done (first cut):** Ctrl+M (or Cmd+M) opens `hud/worldmap.rs`: the whole valley at
+a whole number of pixels per tile, in the minimap's palette, with 13 named places,
+you, other players, and your walk path. Clicking walks there; Esc, Ctrl+M or a click
+outside closes it. Quest marks wait until the client knows givers outside its view.
+
+**Why:** The minimap shows a few tiles around you. The valley is 104×80 with a dozen
+places, and new players lose the road home. A whole-valley view also gives quest
+givers and dungeon doors somewhere to be marked.
+
+**Scope:**
+- Ctrl+M (and a minimap button) opens a full-screen map drawn from the tiles the client
+  already has after `Welcome`, with the same palette as the minimap.
+- Your position, named places, and quest marks (`!` and `?`) on it. Esc or Ctrl+M closes it.
+- Click a spot to walk there, through the same pathing as the minimap.
+- Later, with dungeons (22a): their entrances, and a separate map inside each.
 
 ## Mid term
 
@@ -457,6 +476,28 @@ Both problems have the same fix: data-driven maps and world-owned sub-maps.
 - Move it to tile layers in data files, with multiple regions joined by edge portals.
 - Instanced copies, for minigames and story bosses, are `World`-owned sub-maps that tick
   alongside the main one.
+
+### 22a. Dungeons
+**Why:** Every quest arc ends in a fight that the open valley cannot stage. Its boss is
+shared, so it respawns, and it is tuned for one player. A dungeon gives that last
+fight its own space: something very hard for one player alone, and fair for a party.
+
+**Scope:**
+- A dungeon is an instanced map outside the world map: a `World`-owned sub-map with its
+  own tiles, NPCs, ground items and ticks (item 22). Its door is a tile in the valley
+  (the sealed barrow door `@` is the first candidate).
+- One instance per party. The party leader enters and members within reach follow; a
+  solo player gets a solo instance. The instance closes when the last member leaves.
+- Each arc's finale moves inside: the Hollow Thane (Arc B) in the barrow crypt, Vask
+  (Arc C) under the bandit hideout. Bosses scale their hitpoints with party size and
+  have phases that need more than one pair of hands: adds to hold off, a shielded
+  stage that only casting statuses break (9a), a heavy swing to step out of.
+- A death inside drops you outside the door, not in town. Loot is rolled per member.
+- Needs parties (item 13) and instancing (item 22) first. Snapshots must name which
+  map a player is on, and the client must swap its tile grid at the door.
+
+**Open:** whether a party can bring a friend who has not reached the finale, and
+whether bosses can be repeated for loot after the quest is done.
 
 ### 23. Engine trial: a Bevy client for the town scene
 **Why:** The client is a CPU software rasterizer we wrote ourselves. It works and is
