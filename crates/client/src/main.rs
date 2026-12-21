@@ -14,6 +14,7 @@ mod net;
 mod pick;
 mod render;
 mod shot;
+mod sound;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -29,6 +30,7 @@ use crate::camera::Camera;
 use crate::net::spawn_net;
 use crate::render::raster::SceneBuffer;
 use crate::shot::{shot_plan, take_shot};
+use crate::sound::Sound;
 use crate::view::View;
 
 fn main() {
@@ -81,6 +83,7 @@ fn main() {
         scene: SceneBuffer::new(),
         cmds,
         incoming,
+        sound: Sound::start(),
     };
     let event_loop = EventLoop::new().expect("event loop");
     event_loop.run_app(&mut app).expect("window");

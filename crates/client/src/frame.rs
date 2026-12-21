@@ -16,6 +16,7 @@ use crate::hud::minimap::paint_map;
 use crate::hud::popups::paint_popups;
 use crate::hud::quest_marks::paint_quest_marks;
 use crate::hud::sheets::{blocks_ground, paint_sheet, Sheet};
+use crate::hud::speaker::paint_speaker;
 use crate::hud::status::paint_vitals;
 use crate::hud::stones::paint_stones;
 use crate::hud::widgets::Canvas;
@@ -27,6 +28,7 @@ use crate::render::actors::fall_amount;
 use crate::render::composite::{blit_scene, clear_outside_view};
 use crate::render::raster::SceneBuffer;
 use crate::render::render_world;
+use crate::sound::volume::Volume;
 use crate::text::{clear_text, draw_text, LINE};
 use crate::theme::{BG, DIM, INK};
 use crate::view::View;
@@ -40,6 +42,7 @@ pub(crate) struct Hud<'a> {
     pub(crate) menu: Option<&'a ActionMenu>,
     pub(crate) drag: Option<(u8, Option<PhysicalPosition<f64>>)>,
     pub(crate) world_map: bool,
+    pub(crate) volume: Volume,
 }
 
 pub(crate) fn paint(
@@ -58,6 +61,7 @@ pub(crate) fn paint(
         menu,
         drag,
         world_map,
+        volume,
     } = hud;
     let (width, height) = (canvas.width, canvas.height);
     clear_text();
@@ -101,6 +105,7 @@ pub(crate) fn paint(
         paint_hover(canvas, &layout, view, sight, cursor, now, sheet);
     }
     paint_map(canvas, view, camera, &layout, now);
+    paint_speaker(canvas, &layout, volume, cursor);
     paint_vitals(canvas, view, &layout);
     if let Some(dialogue) = view.you.as_ref().and_then(|you| you.dialogue.as_ref()) {
         paint_dialogue(canvas, &layout, dialogue, cursor);

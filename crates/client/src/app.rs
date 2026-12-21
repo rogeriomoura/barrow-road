@@ -29,6 +29,7 @@ use crate::hud::menus::{
 };
 use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
+use crate::hud::speaker::{speaker_click, speaker_covers};
 use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
 use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::world_map;
@@ -43,6 +44,7 @@ use crate::render::composite::{composite, upscale};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
 use crate::render::raster::{scene_scale, SceneBuffer};
 use crate::render::scenery::{resource_at, resource_on_tile};
+use crate::sound::Sound;
 use crate::text::flush_text;
 use crate::theme::BG;
 use crate::view::View;
@@ -99,6 +101,7 @@ pub(crate) struct App {
     pub(crate) cmds: UnboundedSender<Cmd>,
     pub(crate) incoming: std::sync::mpsc::Receiver<Incoming>,
     pub(crate) view: View,
+    pub(crate) sound: Sound,
 }
 
 impl App {
@@ -124,8 +127,10 @@ impl App {
     pub(crate) fn drain(&mut self) {
         let now = Instant::now();
         while let Ok(incoming) = self.incoming.try_recv() {
+            self.sound.hear(&self.view, &incoming);
             self.view.apply(incoming, now);
         }
+        self.sound.play();
         let trading = self.view.you.as_ref().is_some_and(trading);
         if trading && !self.saw_shop {
             self.sheet = Some(Sheet::Inventory);
@@ -258,6 +263,10 @@ impl App {
                 }
                 _ => self.world_map = false,
             }
+            return;
+        }
+        if let Some(volume) = speaker_click(&layout, self.sound.volume(), position) {
+            self.sound.set_volume(volume);
             return;
         }
         if self.view.you.as_ref().is_some_and(|you| !you.shaped) {
@@ -573,6 +582,17 @@ impl App {
         ));
     }
 
+    fn scroll_volume(&mut self, up: f32) -> bool {
+        let (Some(position), Some(size)) = (self.cursor, self.frame_size()) else {
+            return false;
+        };
+        if !speaker_covers(&layout(size.width, size.height), position) {
+            return false;
+        }
+        self.sound.scroll(up);
+        true
+    }
+
     /// Scrolls the bank's shelves when the pointer is over them.
     fn scroll_bank(&mut self, rows: f32) -> bool {
         let (Some(position), Some(size)) = (self.cursor, self.frame_size()) else {
@@ -675,6 +695,7 @@ impl App {
             menu: self.menu.as_ref(),
             drag: self.drag.as_ref().map(|drag| (drag.slot, self.cursor)),
             world_map: self.world_map,
+            volume: self.sound.volume(),
         };
         let mut canvas = Canvas {
             buffer: &mut self.frame,
@@ -742,12 +763,14 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseWheel { delta, .. } => match delta {
                 MouseScrollDelta::LineDelta(_, y) => {
-                    if !self.scroll_bank(-y) {
+                    if !self.scroll_volume(y) && !self.scroll_bank(-y) {
                         self.camera.zoom(y * 1.15);
                     }
                 }
                 MouseScrollDelta::PixelDelta(offset) => {
-                    if !self.scroll_bank(-offset.y as f32 / 80.0) {
+                    if !self.scroll_volume(offset.y as f32 / 40.0)
+                        && !self.scroll_bank(-offset.y as f32 / 80.0)
+                    {
                         self.camera
                             .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
                     }
@@ -795,6 +818,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
+                self.sound.hide(occluded);
                 self.next_frame = Instant::now();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
