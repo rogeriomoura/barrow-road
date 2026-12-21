@@ -75,7 +75,7 @@ const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 35] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 36] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -111,6 +111,7 @@ pub(crate) const ALL_ITEMS: [ItemKind; 35] = [
     ItemKind::ThaneRing,
     ItemKind::Eel,
     ItemKind::SmokedEel,
+    ItemKind::Bread,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -330,6 +331,13 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
         ],
         ItemKind::Eel => eel_icon([0x34463a, 0x5c7a5e, 0xc8cfa0]),
         ItemKind::SmokedEel => eel_icon([0x7a3c18, 0xd08a3c, 0xe8b468]),
+        ItemKind::Bread => vec![
+            (Ellipse((0.5, 0.58), (0.38, 0.26), 0.0), 0xb06a2c),
+            (Ellipse((0.5, 0.52), (0.36, 0.22), 0.0), 0xd0903e),
+            (Capsule((0.3, 0.62), (0.36, 0.38), 0.032), 0xf2d49a),
+            (Capsule((0.47, 0.64), (0.53, 0.35), 0.032), 0xf2d49a),
+            (Capsule((0.64, 0.62), (0.7, 0.38), 0.032), 0xf2d49a),
+        ],
         ItemKind::CookedFish => vec![
             (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x7a3212),
             (Ellipse((0.45, 0.5), (0.33, 0.17), 0.0), 0xc8642a),

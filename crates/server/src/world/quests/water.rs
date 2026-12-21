@@ -1,5 +1,8 @@
 use crate::proto::{Channel, ItemKind, QuestId, SideStage};
-use crate::quests::{EELS_FOR_NIM, RACK_HIDES, RACK_LOGS, RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
+use crate::quests::{
+    EELS_FOR_NIM, HARVEST_EELS, HARVEST_FISH, RACK_HIDES, RACK_LOGS, RATS_TO_CLEAR, SLUICE_LOGS,
+    WOKEN,
+};
 
 use crate::world::npcs::{ID_DORR, ID_HOB, ID_NIM};
 use crate::world::quests::{menu, Lend, Line, Menu};
@@ -34,11 +37,41 @@ impl World {
                 "Four logs will do it. Take them to the sluice.",
                 &["Where is the sluice?", "Goodbye."],
             ),
-            SideStage::Done => menu("Full race, and the stones never stop.", &["Goodbye."]),
+            SideStage::Done => self.hob_supper_menu(id),
         })
     }
 
-    /// Returns true when the choice was about the race.
+    fn hob_supper_menu(&self, id: u64) -> Menu {
+        match self.side(id, QuestId::Harvest) {
+            SideStage::NotStarted if self.can_start(id, QuestId::Harvest) => menu(
+                "Full race, full sacks. Time for a supper.",
+                &["What should I bring?", "Not now."],
+            ),
+            SideStage::NotStarted if self.prereqs_met(id, QuestId::Harvest) => (
+                format!(
+                    "Full race, full sacks. Come back at {} and we'll cook a supper.",
+                    self.skill_gap(id, QuestId::Harvest)
+                ),
+                vec!["Goodbye."],
+            ),
+            SideStage::Accepted if self.has_supper(id) => menu(
+                "That smells like a harvest.",
+                &["Take it for the table.", "Not now."],
+            ),
+            SideStage::Accepted => menu(
+                "Three smoked eels and two cooked fish. I'll bake.",
+                &["Goodbye."],
+            ),
+            _ => menu("Full race, and the stones never stop.", &["Goodbye."]),
+        }
+    }
+
+    fn has_supper(&self, id: u64) -> bool {
+        self.items(id, ItemKind::SmokedEel) >= HARVEST_EELS
+            && self.items(id, ItemKind::CookedFish) >= HARVEST_FISH
+    }
+
+    /// Returns true when the choice was about the race or the supper.
     pub(crate) fn choose_hob_water(&mut self, id: u64, choice: &str) -> bool {
         let race = self.progress(id, QuestId::Millrace);
         match (choice, race.stage) {
@@ -64,6 +97,28 @@ impl World {
                 self.complete_quest(id, QuestId::Millrace);
                 self.pay(id, MILLRACE_COINS);
                 self.hob_says(id, "Hear that? Full race.", &["Goodbye."]);
+            }
+            ("What should I bring?", _) if self.can_start(id, QuestId::Harvest) => self.hob_says(
+                id,
+                "Smoked eel and fish. I'll bake.",
+                &["I'll bring the supper.", "Not now."],
+            ),
+            ("I'll bring the supper.", _) if self.can_start(id, QuestId::Harvest) => {
+                self.set_side(id, QuestId::Harvest, SideStage::Accepted);
+                self.hob_says(
+                    id,
+                    "Three smoked eels, two cooked fish. The hall will be warm.",
+                    &["Goodbye."],
+                );
+            }
+            ("Take it for the table.", _)
+                if self.side(id, QuestId::Harvest) == SideStage::Accepted
+                    && self.has_supper(id) =>
+            {
+                self.take_kind(id, ItemKind::SmokedEel, HARVEST_EELS);
+                self.take_kind(id, ItemKind::CookedFish, HARVEST_FISH);
+                self.complete_quest(id, QuestId::Harvest);
+                self.open_shop(id, ID_HOB, "Hob", "Bread's on. Come by when you're hungry.");
             }
             _ => return false,
         }

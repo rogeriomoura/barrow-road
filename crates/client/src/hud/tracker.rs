@@ -15,7 +15,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 26] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 27] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -85,6 +85,11 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 26] = [
         QuestId::Smokerack,
         "smokerack",
         "five logs and a hide for Dorr at the pond",
+    ),
+    (
+        QuestId::Harvest,
+        "harvest",
+        "three smoked eels and two cooked fish for Hob",
     ),
 ];
 

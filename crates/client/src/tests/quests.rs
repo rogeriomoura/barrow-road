@@ -594,3 +594,27 @@ fn dorr_marks_the_rack_when_the_logs_and_hide_are_carried() {
     you.slots.push(stack(ItemKind::Hide, 1));
     assert_eq!(quest_mark(&you, "pondhand"), Some(QuestMark::TurnIn));
 }
+
+#[test]
+fn hob_marks_the_supper_when_all_of_it_is_carried() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        [QuestId::Hides, QuestId::Millrace, QuestId::Smokerack]
+            .map(|id| side(id, SideStage::Done))
+            .to_vec(),
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Cooking,
+        level: 15,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::Available));
+    you.journal
+        .push(side(QuestId::Harvest, SideStage::Accepted));
+    you.slots = vec![stack(ItemKind::SmokedEel, 3)];
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.slots.push(stack(ItemKind::CookedFish, 2));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::TurnIn));
+}

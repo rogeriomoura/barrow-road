@@ -58,6 +58,7 @@ pub enum ItemKind {
     ThaneRing,
     Eel,
     SmokedEel,
+    Bread,
 }
 
 impl ItemKind {
@@ -104,6 +105,7 @@ pub enum QuestId {
     Millrace,
     Eels,
     Smokerack,
+    Harvest,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

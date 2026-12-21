@@ -196,6 +196,7 @@ fn examine_change(change: WorldChange) -> (&'static str, &'static str) {
         WorldChange::Waymark => ("Waystone", "The waystone bears a fresh mark."),
         WorldChange::Ward => ("Waystone", "The waystone is awake. It hums."),
         WorldChange::Sluice => ("Sluice", "Four logs brace the gate. The race runs full."),
+        WorldChange::Harvest => ("Mill hall", "The hall is lit, and it smells of bread."),
         WorldChange::Banner => ("Banner", "A banner for a quiet valley."),
     }
 }
@@ -222,6 +223,7 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::CookedFish => "A fish, cooked through.",
         ItemKind::Eel => "An eel, slick and still turning.",
         ItemKind::SmokedEel => "Smoked eel, dark and oily. It keeps for weeks.",
+        ItemKind::Bread => "A round loaf from Hob's oven, still warm.",
         ItemKind::Bar => "A bar of bronze. Hammer it at an anvil.",
         ItemKind::IronBar => "A bar of iron. Hammer it at an anvil.",
         ItemKind::SteelBar => "A bar of steel. Hammer it at an anvil.",

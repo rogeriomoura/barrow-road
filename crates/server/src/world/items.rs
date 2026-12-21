@@ -16,6 +16,7 @@ pub(crate) const SLOTS: usize = 20;
 const MEAL: i32 = 7;
 const COOKED: i32 = 14;
 const SMOKED: i32 = 18;
+const LOAF: i32 = 10;
 
 pub(crate) struct GroundItem {
     pub(crate) id: u64,
@@ -548,6 +549,7 @@ pub(crate) fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::CookedFish => "cooked fish",
         ItemKind::Eel => "eel",
         ItemKind::SmokedEel => "smoked eel",
+        ItemKind::Bread => "bread",
         ItemKind::Bar => "bronze bar",
         ItemKind::IronBar => "iron bar",
         ItemKind::SteelBar => "steel bar",
@@ -586,6 +588,8 @@ pub(crate) fn item_phrase(kind: ItemKind, count: u32) -> String {
         (ItemKind::Fish, n) => format!("{n} fish"),
         (ItemKind::CookedFish, 1) => "a cooked fish".into(),
         (ItemKind::CookedFish, n) => format!("{n} cooked fish"),
+        (ItemKind::Bread, 1) => "a loaf of bread".into(),
+        (ItemKind::Bread, n) => format!("{n} loaves of bread"),
         (ItemKind::Arrow, 1) => "an arrow".into(),
         (ItemKind::Arrow, n) => format!("{n} arrows"),
         (ItemKind::Greaves, 1) => "a pair of greaves".into(),
@@ -638,6 +642,7 @@ pub(crate) fn stackable(kind: ItemKind) -> bool {
         | ItemKind::CookedFish
         | ItemKind::Eel
         | ItemKind::SmokedEel
+        | ItemKind::Bread
         | ItemKind::Bar
         | ItemKind::IronBar
         | ItemKind::SteelBar
@@ -824,6 +829,7 @@ fn meal_of(kind: ItemKind) -> i32 {
         ItemKind::Meat => MEAL,
         ItemKind::CookedFish => COOKED,
         ItemKind::SmokedEel => SMOKED,
+        ItemKind::Bread => LOAF,
         _ => 0,
     }
 }
@@ -832,6 +838,7 @@ fn food_name(kind: ItemKind) -> &'static str {
     match kind {
         ItemKind::CookedFish => "fish",
         ItemKind::SmokedEel => "eel",
+        ItemKind::Bread => "bread",
         _ => "meat",
     }
 }

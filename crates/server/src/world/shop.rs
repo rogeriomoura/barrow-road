@@ -2,7 +2,7 @@ use crate::proto::{Channel, ItemKind, Offer, QuestId, SideStage};
 use crate::quests::RING_KEPT;
 
 use crate::world::items::{add_stack, can_hold, count_items, item_name, take_items};
-use crate::world::npcs::ID_NED;
+use crate::world::npcs::{ID_HOB, ID_NED};
 use crate::world::World;
 
 pub(crate) const THANE_RING_PRICE: u32 = 150;
@@ -18,16 +18,28 @@ pub(crate) struct Shopkeeper {
     pub(crate) buys: Prices,
 }
 
-pub(crate) const SHOPKEEPERS: [Shopkeeper; 1] = [Shopkeeper {
-    npc: ID_NED,
-    sells: &[(ItemKind::Meat, 5), (ItemKind::Lantern, 30)],
-    buys: &[
-        (ItemKind::Hide, 3),
-        (ItemKind::Bone, 1),
-        (ItemKind::Herb, 2),
-        (ItemKind::Meat, 2),
-    ],
-}];
+pub(crate) const SHOPKEEPERS: [Shopkeeper; 2] = [
+    Shopkeeper {
+        npc: ID_NED,
+        sells: &[(ItemKind::Meat, 5), (ItemKind::Lantern, 30)],
+        buys: &[
+            (ItemKind::Hide, 3),
+            (ItemKind::Bone, 1),
+            (ItemKind::Herb, 2),
+            (ItemKind::Meat, 2),
+        ],
+    },
+    Shopkeeper {
+        npc: ID_HOB,
+        sells: &[(ItemKind::Bread, 5)],
+        buys: &[
+            (ItemKind::Fish, 1),
+            (ItemKind::CookedFish, 2),
+            (ItemKind::Eel, 2),
+            (ItemKind::SmokedEel, 4),
+        ],
+    },
+];
 
 impl World {
     /// Opens a shopkeeper's counter under their words.

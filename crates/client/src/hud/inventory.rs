@@ -222,6 +222,13 @@ pub(crate) fn bag_menu(you: &SelfView, slot: u8) -> Vec<MenuRow> {
     rows
 }
 
+fn cooked(kind: ItemKind) -> bool {
+    matches!(
+        kind,
+        ItemKind::CookedFish | ItemKind::SmokedEel | ItemKind::Bread
+    )
+}
+
 fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
     let name = item_title(item.kind);
     match bag_action(you, slot) {
@@ -245,7 +252,7 @@ fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
             parts: vec![(format!("Eat {name}"), INK)],
             act: MenuAct::UseSlot(slot),
         },
-        _ if matches!(item.kind, ItemKind::CookedFish | ItemKind::SmokedEel) => MenuRow {
+        _ if cooked(item.kind) => MenuRow {
             parts: vec![(format!("Eat {}", piece_label(item)), INK)],
             act: MenuAct::UseSlot(slot),
         },
@@ -477,7 +484,7 @@ pub(crate) fn item_hover(
             (format!(" \u{2014} {} won't buy this", shop.name), DIM),
         ],
         None if item.kind == ItemKind::Meat => vec![(format!("Eat {name}"), INK)],
-        None if matches!(item.kind, ItemKind::CookedFish | ItemKind::SmokedEel) => {
+        None if cooked(item.kind) => {
             vec![(format!("Eat {}", piece_label(item)), INK)]
         }
         None if slot_of(item.kind).is_some() => {

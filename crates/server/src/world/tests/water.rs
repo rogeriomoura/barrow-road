@@ -324,3 +324,71 @@ fn smoked_eel_heals_eighteen_and_raw_eel_is_not_food() {
     world.eat(id);
     assert_eq!(world.players[&id].hp, 40);
 }
+
+#[test]
+fn hob_opens_his_counter_after_the_harvest_supper() {
+    let mut world = world("harvest");
+    let id = worker(&mut world, "Ada", &BEFORE_RACE);
+    mark(&mut world, id, QuestId::Millrace, SideStage::Done);
+    talk_to(&mut world, id, ID_HOB);
+    assert!(said(&world, id).contains("the stones never stop"));
+    mark(&mut world, id, QuestId::Smokerack, SideStage::Done);
+    talk_to(&mut world, id, ID_HOB);
+    assert!(said(&world, id).contains("Come back at Cooking 15"));
+    world.buy(id, ItemKind::Bread);
+    assert_eq!(count(&world, id, ItemKind::Bread), 0);
+
+    train(&mut world, id, Skill::Cooking, 15);
+    talk_to(&mut world, id, ID_HOB);
+    pick(&mut world, id, "What should I bring?");
+    pick(&mut world, id, "I'll bring the supper.");
+    give(&mut world, id, 1, ItemKind::SmokedEel, 4, 0, 0);
+    give(&mut world, id, 2, ItemKind::CookedFish, 1, 0, 0);
+    talk_to(&mut world, id, ID_HOB);
+    assert!(!offers(&world, id, "Take it for the table."));
+    give(&mut world, id, 2, ItemKind::CookedFish, 3, 0, 0);
+    let before = xp(&world, id, Skill::Cooking);
+    talk_to(&mut world, id, ID_HOB);
+    pick(&mut world, id, "Take it for the table.");
+    assert_eq!(said(&world, id), "Bread's on. Come by when you're hungry.");
+    assert_eq!(side(&world, id, QuestId::Harvest), SideStage::Done);
+    assert_eq!(xp(&world, id, Skill::Cooking), before + 300);
+    assert_eq!(count(&world, id, ItemKind::SmokedEel), 1);
+    assert_eq!(count(&world, id, ItemKind::CookedFish), 1);
+
+    world.buy(id, ItemKind::Bread);
+    assert_eq!(count(&world, id, ItemKind::Bread), 1);
+    assert_eq!(count(&world, id, ItemKind::Coin), 15 - 5);
+    talk_to(&mut world, id, ID_HOB);
+    world.sell(id, ItemKind::SmokedEel);
+    world.sell(id, ItemKind::CookedFish);
+    assert_eq!(count(&world, id, ItemKind::Coin), 10 + 4 + 2);
+    world.sell(id, ItemKind::Bread);
+    assert!(heard(&world, id, "Hob won't buy that."));
+    world.buy(id, ItemKind::Lantern);
+    assert_eq!(count(&world, id, ItemKind::Lantern), 0);
+    assert_eq!(count(&world, id, ItemKind::Coin), 16);
+
+    world.players.get_mut(&id).unwrap().hp = 1;
+    world.eat(id);
+    assert_eq!(world.players[&id].hp, 11);
+    assert!(heard(&world, id, "You eat the bread."));
+}
+
+#[test]
+fn the_whole_arc_survives_a_save() {
+    let mut world = world("water-save");
+    let id = worker(&mut world, "Ada", &BEFORE_EELS);
+    for quest in [QuestId::Eels, QuestId::Smokerack, QuestId::Harvest] {
+        mark(&mut world, id, quest, SideStage::Done);
+    }
+    give(&mut world, id, 1, ItemKind::Eel, 2, 0, 0);
+    give(&mut world, id, 2, ItemKind::SmokedEel, 3, 0, 0);
+    give(&mut world, id, 3, ItemKind::Bread, 4, 0, 0);
+    world.disconnect(id);
+    let id = world.connect("Ada", "").unwrap().id;
+    assert_eq!(side(&world, id, QuestId::Harvest), SideStage::Done);
+    assert_eq!(count(&world, id, ItemKind::Eel), 2);
+    assert_eq!(count(&world, id, ItemKind::SmokedEel), 3);
+    assert_eq!(count(&world, id, ItemKind::Bread), 4);
+}

@@ -485,6 +485,28 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 cloth(0x4e7480),
             );
         }
+        ItemKind::Bread => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.04),
+                axes,
+                k3((0.11, 0.075, 0.055)),
+                (9, 4),
+                FULL_TURN,
+                cloth(0xc8863a),
+            );
+            for slash in [-0.045, 0.0, 0.045] {
+                draw_ellipsoid(
+                    p,
+                    at(slash, 0.0, 0.084),
+                    axes,
+                    k3((0.01, 0.035, 0.012)),
+                    (5, 2),
+                    FULL_TURN,
+                    cloth(0xf2d49a),
+                );
+            }
+        }
         ItemKind::Eel | ItemKind::SmokedEel => {
             let skin = cloth(if spot.kind == ItemKind::Eel {
                 0x3c5142

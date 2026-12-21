@@ -1,7 +1,7 @@
 use crate::proto::{combat_level, QuestId, QuestProgress, QuestStage, SideStage, Skill};
 
 impl QuestId {
-    pub const ALL: [QuestId; 26] = [
+    pub const ALL: [QuestId; 27] = [
         QuestId::Hides,
         QuestId::Lantern,
         QuestId::Herbs,
@@ -28,6 +28,7 @@ impl QuestId {
         QuestId::Millrace,
         QuestId::Eels,
         QuestId::Smokerack,
+        QuestId::Harvest,
     ];
 
     pub fn index(self) -> usize {
@@ -60,6 +61,8 @@ pub const SLUICE_LOGS: u32 = 4;
 pub const EELS_FOR_NIM: u32 = 4;
 pub const RACK_LOGS: u32 = 5;
 pub const RACK_HIDES: u32 = 1;
+pub const HARVEST_EELS: u32 = 3;
+pub const HARVEST_FISH: u32 = 2;
 
 pub fn title(quest: QuestId) -> &'static str {
     match quest {
@@ -89,6 +92,7 @@ pub fn title(quest: QuestId) -> &'static str {
         QuestId::Millrace => "The Thin Race",
         QuestId::Eels => "Eels in the East Pond",
         QuestId::Smokerack => "Dorr's Smoke Rack",
+        QuestId::Harvest => "The Harvest Supper",
     }
 }
 
@@ -125,6 +129,7 @@ pub fn needs(id: QuestId) -> Needs {
                 false,
             ),
             QuestId::Smokerack => (&[QuestId::Eels], &[(Skill::Woodworking, 10)], false),
+            QuestId::Harvest => (&[QuestId::Smokerack], &[(Skill::Cooking, 15)], false),
             QuestId::Hides
             | QuestId::Lantern
             | QuestId::Herbs
@@ -185,6 +190,7 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
         QuestId::Millrace => &[(Skill::Woodworking, 100)],
         QuestId::Eels => &[(Skill::Fishing, 150)],
         QuestId::Smokerack => &[(Skill::Woodworking, 100), (Skill::Cooking, 100)],
+        QuestId::Harvest => &[(Skill::Cooking, 300)],
     }
 }
 
