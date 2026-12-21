@@ -98,3 +98,22 @@ fn an_old_save_with_ore_bars_and_redmetal_gear_still_loads() {
     assert_eq!(gear_phrase(&weapon), "crude steel blade");
     assert_eq!(pos(&world, id), (90, 35));
 }
+
+#[test]
+fn a_save_on_a_tile_that_became_a_prop_loads_at_spawn() {
+    let dir = std::env::temp_dir().join(format!("barrow-save-prop-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut world = World::new(dir.clone());
+    let id = world.connect("Ada").unwrap().id;
+    {
+        let player = world.players.get_mut(&id).unwrap();
+        player.x = 5;
+        player.y = 5;
+    }
+    world.save_player(id);
+    drop(world);
+    assert!(crate::map::is_wall(5, 5));
+    let mut world = World::new(dir);
+    let id = world.connect("Ada").unwrap().id;
+    assert_eq!(pos(&world, id), SPAWN_TILE);
+}
