@@ -1,5 +1,7 @@
 use barrow_proto::anim;
-use barrow_proto::proto::{Gear, ItemKind, ResourceKind};
+use std::time::Instant;
+
+use barrow_proto::proto::{Gear, ItemKind, ResourceKind, ResourceView};
 
 use crate::camera::Camera;
 use crate::layout::Viewport;
@@ -8,14 +10,14 @@ use crate::net::Cmd;
 use crate::pick::{interact, peaceful};
 use crate::render::actors::{
     bend, draw_figure, draw_look, gear_color, grade_trim, held, mail_color, mail_tones, npc_look,
-    Breed, Garb, Hat, Held, Look, Prop, Trinket,
+    player_aim, Breed, Garb, Hat, Held, Look, Prop, Trinket,
 };
 use crate::render::materials::GroundCache;
 use crate::render::painter::Painter;
 use crate::render::raster::{rasterize, split_layer, Prefill, Sky};
 use crate::render::terrain::surface_at;
 use crate::shot::encode_png;
-use crate::tests::NPC_KINDS;
+use crate::tests::{tiny_world, NPC_KINDS};
 use crate::theme::{kind_color, INK, OTHER, SKIN, YOU};
 
 #[test]
@@ -427,4 +429,33 @@ fn models_stay_within_their_triangle_budget() {
         let budget = if name == "rat" { 400 } else { 600 };
         assert!(count <= budget, "{name} draws {count} front triangles");
     }
+}
+
+#[test]
+fn a_working_player_faces_the_node_in_hand() {
+    let mut view = tiny_world();
+    let node = |id, kind, x, y| ResourceView {
+        id,
+        kind,
+        x,
+        y,
+        tier: 0,
+        down: false,
+    };
+    view.resources = vec![
+        node(1, ResourceKind::Tree, 5, 3),
+        node(2, ResourceKind::Rock, 9, 3),
+        node(3, ResourceKind::Rock, 7, 4),
+    ];
+    let now = Instant::now();
+    let tick = view.tick();
+    assert_eq!(player_aim(&view, now, tick), None);
+    if let Some(you) = view.you.as_mut() {
+        you.work = Some(ResourceKind::Rock);
+    }
+    assert_eq!(player_aim(&view, now, tick), Some((1.0, 1.0)));
+    if let Some(you) = view.you.as_mut() {
+        you.work = Some(ResourceKind::Tree);
+    }
+    assert_eq!(player_aim(&view, now, tick), Some((-1.0, 0.0)));
 }

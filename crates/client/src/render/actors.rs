@@ -462,7 +462,7 @@ fn draw_human(
     match dress.garb {
         Garb::Apron(color) => {
             let apron = cloth(color);
-            let inner = cloth(shade(color, 70));
+            let inner = cloth(shade(color, 60));
             draw_panel(
                 p,
                 [
@@ -471,8 +471,8 @@ fn draw_human(
                     chest((0.124, 0.1, 0.5)),
                     chest((0.124, -0.1, 0.5)),
                 ],
-                apron,
                 inner,
+                apron,
             );
             draw_panel(
                 p,
@@ -482,8 +482,8 @@ fn draw_human(
                     chest((0.158, 0.118, 0.22)),
                     chest((0.158, -0.118, 0.22)),
                 ],
-                apron,
                 inner,
+                apron,
             );
         }
         Garb::Tunic | Garb::Robe => {}
@@ -604,7 +604,7 @@ fn draw_human(
         _ => {}
     }
     match dress.prop {
-        Prop::Sack => left = chest((0.03, -0.15, 0.83)),
+        Prop::Sack => left = chest((0.04, -0.22, 0.8)),
         Prop::Book => left = chest((0.17, -0.05, 0.52)),
         Prop::Bucket => left = body.at((0.02, -0.21, 0.38), offset(Limb::LeftArm)),
         _ => {}
@@ -781,9 +781,9 @@ fn draw_human(
             let sack = cloth(0xd8c8a0);
             draw_ellipsoid(
                 p,
-                chest((-0.07, -0.12, 0.8)),
+                chest((-0.06, -0.2, 0.76)),
                 axes,
-                (0.13, 0.1, 0.1),
+                (0.13, 0.095, 0.1),
                 7,
                 4,
                 FULL_TURN,
@@ -791,8 +791,8 @@ fn draw_human(
             );
             draw_prism(
                 p,
-                chest((-0.19, -0.12, 0.83)),
-                chest((-0.24, -0.12, 0.86)),
+                chest((-0.18, -0.2, 0.79)),
+                chest((-0.23, -0.2, 0.82)),
                 round(0.03),
                 round(0.042),
                 f,
@@ -942,7 +942,7 @@ fn draw_cloak(p: &mut Painter, body: &Body, torso: P3, color: u32, pose: &anim::
         chest((back + extra, y, z))
     };
     let outside = cloth(color);
-    let inside = cloth(shade(color, 78));
+    let inside = cloth(shade(color, 60));
     for row in 0..2 {
         for col in 0..2 {
             draw_panel(
@@ -953,8 +953,8 @@ fn draw_cloak(p: &mut Painter, body: &Body, torso: P3, color: u32, pose: &anim::
                     point(row + 1, col),
                     point(row + 1, col + 1),
                 ],
-                outside,
                 inside,
+                outside,
             );
         }
     }
@@ -1308,9 +1308,9 @@ fn draw_skull(p: &mut Painter, body: &Body, head: P3, bone: Paint) {
     for side in [-1.0, 1.0] {
         draw_block(
             p,
-            near((0.074, side * 0.034, 0.008)),
+            near((0.076, side * 0.032, 0.01)),
             axes,
-            (0.016, 0.02, 0.02),
+            (0.014, 0.015, 0.015),
             hollow,
         );
     }
