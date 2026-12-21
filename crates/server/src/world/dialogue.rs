@@ -60,7 +60,13 @@ impl World {
             | NpcKind::Captain
             | NpcKind::Boar
             | NpcKind::Skeleton
-            | NpcKind::Rat => {}
+            | NpcKind::Rat
+            | NpcKind::Fox
+            | NpcKind::DireWolf
+            | NpcKind::Brute
+            | NpcKind::Bear
+            | NpcKind::Spider
+            | NpcKind::Wight => {}
         }
     }
 
@@ -146,7 +152,13 @@ impl World {
             | NpcKind::Captain
             | NpcKind::Boar
             | NpcKind::Skeleton
-            | NpcKind::Rat => {}
+            | NpcKind::Rat
+            | NpcKind::Fox
+            | NpcKind::DireWolf
+            | NpcKind::Brute
+            | NpcKind::Bear
+            | NpcKind::Spider
+            | NpcKind::Wight => {}
         }
     }
 
