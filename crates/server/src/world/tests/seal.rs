@@ -1,5 +1,3 @@
-use std::fs;
-
 use crate::map;
 use crate::proto::{xp_for_level, Channel, Gear, ItemKind, QuestId, QuestStage, SideStage, Skill};
 use crate::quests::{
@@ -14,7 +12,7 @@ use crate::world::npcs::{
 use crate::world::quests::staging::{AMBUSH_REACH, AMBUSH_WAIT, CAPTAINS_TENT, SOUTH_TRACK};
 use crate::world::tests::{
     boost, count, dropped, give, heard, mark, open_ned, options, pick, place, quiet_mobs, said,
-    side, stand, take_all, talk_to, world,
+    side, stand, stored, take_all, talk_to, world,
 };
 use crate::world::{Intent, World, ID_MARSHAL};
 
@@ -694,24 +692,18 @@ fn an_ambush_foe_takes_no_harm_from_a_bystanders_spray() {
 }
 
 #[test]
-fn the_choice_about_ansel_is_written_to_the_save_file() {
+fn the_choice_about_ansel_is_saved() {
     let mut world = world("carter-save");
     let id = confronting(&mut world, "Ada");
     pick(&mut world, id, "You sold the cart days.");
     pick(&mut world, id, "What did they want?");
     pick(&mut world, id, "I'm turning you in.");
     world.disconnect(id);
-    let text = fs::read_dir(&world.saves_dir)
-        .unwrap()
-        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
-        .find(|text| text.contains("carter"))
-        .unwrap();
-    let save: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let carter = save["journal"]
-        .as_array()
-        .unwrap()
+    let save = stored(&world, "Ada").unwrap();
+    let carter = save
+        .journal
         .iter()
-        .find(|entry| entry["id"] == "carter")
+        .find(|entry| entry.id == QuestId::Carter)
         .unwrap();
-    assert_eq!(carter["step"], TURNED_IN);
+    assert_eq!(carter.step, TURNED_IN);
 }
