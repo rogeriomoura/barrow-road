@@ -46,8 +46,11 @@ kill $SERVER_PID
 - Then open `target/a.png` and look at it. If your agent cannot view images, say so in your report instead of claiming the visuals are fine.
 - Shot flags: `--size WxH`, `--scale N`, `--say TEXT` (repeatable, sent in order), `--use SLOT` (repeatable; uses a bag slot, which equips gear), `--talk NPC_ID`, `--choose N` (repeatable), `--sheet inventory|equipment|skills|quests`, `--cursor X,Y` (shows hover), `--yaw`, `--pitch`, `--distance` (8 is closest), `--wait MS`.
 - Dev chat commands (only when the server runs with `BARROW_DEV` set): `::tp x y`, `::give kind [count] [tier] [grade]` with a snake_case `ItemKind`. Gear (blade, mail, bow) needs tier and grade. Bag slot 0 holds the starting coins, so the first given item usually lands in slot 1.
-- NPC ids for `--talk` are the `ID_*` constants in `world.rs`.
+- NPC ids for `--talk` are the `ID_*` constants in `world.rs`. `--talk` waits until that NPC's dialogue is open, so `--choose` after it works.
+- `cargo test --release --bin client icon_sheet -- --ignored` writes `target/icon_sheet.png`: every item icon at 24/48/96px plus metal tiers. Check it after touching icons.
 - A player name can join a server only once at a time: use a new name per shot.
+- Quest marks, icons and text are drawn at screen resolution after the HUD. A HUD box painted into the frame must call `hide_text_under(rect)`, or they draw on top of it.
+- New `ItemKind` variants must be added to the test-only `ALL_ITEMS` list and given a picture in `icon_layers`; use the `METAL`/`WOOD` placeholder colours to get tier tinting.
 - Shot mode cannot press keys. Check keyboard behaviour with unit tests, or by running the real client (`./target/release/client Name 127.0.0.1:7171`).
 
 ## Working alongside other agents
