@@ -75,7 +75,7 @@ const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 36] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 37] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -112,6 +112,7 @@ pub(crate) const ALL_ITEMS: [ItemKind; 36] = [
     ItemKind::Rubbing,
     ItemKind::Ledger,
     ItemKind::Orders,
+    ItemKind::Letter,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -264,6 +265,15 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (Capsule((0.34, 0.56), (0.5, 0.56), 0.02), 0x4a3c2c),
             (Circle((0.63, 0.66), 0.085), 0x9a2a22),
             (Circle((0.61, 0.64), 0.035), 0xc8584a),
+        ],
+        ItemKind::Letter => vec![
+            (Rect((0.5, 0.53), (0.37, 0.25), 0.03), 0xe9dfc4),
+            (Capsule((0.16, 0.76), (0.4, 0.53), 0.012), 0xb9ab88),
+            (Capsule((0.84, 0.76), (0.6, 0.53), 0.012), 0xb9ab88),
+            (tri((0.13, 0.28), (0.87, 0.28), (0.5, 0.6)), 0xcabd9a),
+            (tri((0.17, 0.28), (0.83, 0.28), (0.5, 0.55)), 0xf6efdb),
+            (Circle((0.5, 0.56), 0.085), 0x3f7a3a),
+            (Circle((0.48, 0.54), 0.035), 0x7ab86a),
         ],
         ItemKind::Lantern => vec![
             (Ring((0.5, 0.17), 0.1, 0.04), 0x3a3530),

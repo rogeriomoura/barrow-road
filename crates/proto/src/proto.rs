@@ -60,6 +60,7 @@ pub enum ItemKind {
     Rubbing,
     Ledger,
     Orders,
+    Letter,
 }
 
 impl ItemKind {
@@ -76,6 +77,7 @@ impl ItemKind {
                 | ItemKind::Rubbing
                 | ItemKind::Ledger
                 | ItemKind::Orders
+                | ItemKind::Letter
         )
     }
 }
@@ -111,6 +113,7 @@ pub enum QuestId {
     Tally,
     Ambush,
     Carter,
+    Letter,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

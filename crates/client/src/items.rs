@@ -39,6 +39,7 @@ pub(crate) fn item_title(kind: ItemKind) -> &'static str {
         ItemKind::Rubbing => "Rubbing",
         ItemKind::Ledger => "Ledger",
         ItemKind::Orders => "Orders",
+        ItemKind::Letter => "Letter",
     }
 }
 

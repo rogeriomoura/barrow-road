@@ -115,6 +115,7 @@ pub(crate) fn giver(kind: &str, name: &str) -> String {
 }
 
 pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
+    let letter = carried(you, ItemKind::Letter) > 0;
     let after = |id: QuestId| journal_stage(you, id) == SideStage::Done;
     match kind {
         "marshal" => match you.quest {
@@ -123,6 +124,9 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
             QuestStage::Done => foremost([marshal_forge_mark(you), marshal_seal_mark(you)]),
             _ => None,
         },
+        "quarryhand" if letter && awaited(you, QuestId::Letter).is_some() => {
+            Some(QuestMark::TurnIn)
+        }
         "quarryhand" => match journal_stage(you, QuestId::DeepCut) {
             SideStage::NotStarted => offered(you, QuestId::DeepCut),
             SideStage::Accepted => (carried(you, ItemKind::Coal) > 0).then_some(QuestMark::TurnIn),
@@ -143,8 +147,13 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
             awaited(you, QuestId::Seal).filter(|_| mark)
         }
         "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
-        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1)
-            .or_else(|| goods_offer(you, QuestId::Ledger, &[(ItemKind::Ledger, 1)])),
+        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1).or_else(|| {
+            foremost([
+                goods_offer(you, QuestId::Ledger, &[(ItemKind::Ledger, 1)]),
+                step_offer(you, QuestId::Letter)
+                    .filter(|mark| *mark == QuestMark::Available || letter),
+            ])
+        }),
         "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2).or_else(|| {
             goods_offer(
                 you,

@@ -69,6 +69,7 @@ pub fn slot_of(kind: ItemKind) -> Option<GearSlot> {
         | ItemKind::Rubbing
         | ItemKind::Ledger
         | ItemKind::Orders
+        | ItemKind::Letter
         | ItemKind::Lantern
         | ItemKind::Bone
         | ItemKind::Axe

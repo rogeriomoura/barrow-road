@@ -1,13 +1,14 @@
 use crate::map;
 use crate::proto::{xp_for_level, Channel, Gear, ItemKind, QuestId, QuestStage, SideStage, Skill};
 use crate::quests::{
-    ASKED_NELL, LEDGER_FOUND, MARK_READ, ORDERS_HELD, PAID_BACK, TURNED_IN, VASK_DOWN,
+    ASKED_NELL, LEDGER_FOUND, LETTER_ANSWERED, MARK_READ, ORDERS_HELD, PAID_BACK, TURNED_IN,
+    VASK_DOWN,
 };
 
 use crate::world::items::LOOT_DESPAWN_TICKS;
 use crate::world::npcs::{
-    NpcKind, CORPSE_TICKS, ID_ANSEL, ID_BRAM, ID_NED, ID_NELL, ID_ROWAN, ID_VASK, ID_VASK_MAN,
-    ID_VASK_MAN_TWO,
+    NpcKind, CORPSE_TICKS, ID_ANSEL, ID_BRAM, ID_NED, ID_NELL, ID_ROWAN, ID_TAM, ID_VASK,
+    ID_VASK_MAN, ID_VASK_MAN_TWO,
 };
 use crate::world::quests::staging::{AMBUSH_REACH, AMBUSH_WAIT, CAPTAINS_TENT, SOUTH_TRACK};
 use crate::world::tests::{
@@ -658,7 +659,12 @@ fn a_warden_gets_a_steel_coat_once_there_is_room_for_it() {
 fn quest_papers_cannot_be_dropped_or_sold() {
     let mut world = world("papers");
     let id = traveler(&mut world, "Ada", &[]);
-    for kind in [ItemKind::Rubbing, ItemKind::Ledger, ItemKind::Orders] {
+    for kind in [
+        ItemKind::Rubbing,
+        ItemKind::Ledger,
+        ItemKind::Orders,
+        ItemKind::Letter,
+    ] {
         give(&mut world, id, 5, kind, 1, 0, 0);
         world.drop_slot(id, 5);
         assert_eq!(count(&world, id, kind), 1, "{kind:?}");
@@ -706,4 +712,47 @@ fn the_choice_about_ansel_is_saved() {
         .find(|entry| entry.id == QuestId::Carter)
         .unwrap();
     assert_eq!(carter.step, TURNED_IN);
+}
+
+#[test]
+fn brams_letter_goes_to_tam_and_her_reply_comes_back() {
+    let mut world = world("letter");
+    let id = traveler(&mut world, "Ada", &[QuestId::Seal]);
+    fill_pack(&mut world, id);
+    talk_to(&mut world, id, ID_BRAM);
+    assert!(offers(&world, id, "What does it come for?"));
+    pick(&mut world, id, "I could take her a letter.");
+    assert_eq!(side(&world, id, QuestId::Letter), SideStage::NotStarted);
+    world.players.get_mut(&id).unwrap().slots[7] = None;
+    talk_to(&mut world, id, ID_BRAM);
+    pick(&mut world, id, "I could take her a letter.");
+    assert_eq!(count(&world, id, ItemKind::Letter), 1);
+    talk_to(&mut world, id, ID_BRAM);
+    assert!(!offers(&world, id, "I could take her a letter."));
+    assert!(!offers(&world, id, "She wrote back."));
+
+    bank(&mut world, id, ItemKind::Letter);
+    talk_to(&mut world, id, ID_TAM);
+    assert!(!offers(&world, id, "Bram sent you this."));
+    mark(&mut world, id, QuestId::Ledger, SideStage::Done);
+    talk_to(&mut world, id, ID_BRAM);
+    assert!(said(&world, id).contains("in the bank"));
+    let player = world.players.get_mut(&id).unwrap();
+    player.slots[7] = player.bank.pop();
+
+    let id = relog(&mut world, id, "Ada");
+    talk_to(&mut world, id, ID_TAM);
+    pick(&mut world, id, "Bram sent you this.");
+    assert_eq!(step_of(&world, id, QuestId::Letter), LETTER_ANSWERED);
+    assert_eq!(count(&world, id, ItemKind::Letter), 1);
+    talk_to(&mut world, id, ID_TAM);
+    assert!(!offers(&world, id, "Bram sent you this."));
+    let id = relog(&mut world, id, "Ada");
+    talk_to(&mut world, id, ID_BRAM);
+    pick(&mut world, id, "She wrote back.");
+    assert_eq!(side(&world, id, QuestId::Letter), SideStage::Done);
+    assert_eq!(count(&world, id, ItemKind::Letter), 0);
+    assert_eq!(count(&world, id, ItemKind::Coin), 15 + 25);
+    talk_to(&mut world, id, ID_BRAM);
+    assert!(said(&world, id).contains("stays lit"));
 }

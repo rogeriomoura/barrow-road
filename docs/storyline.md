@@ -468,6 +468,8 @@ new cooking recipe. It needs nothing from the concurrent branches.
 
 **Status:** `rope` and `wolves` are implemented in `crates/server/src/world/quests/square.rs`.
 `wolves` counts only the wolves by town, not dire wolves.
+`letter` is implemented in `bram.rs`, beside Bram's other business, with tests in
+`tests/seal.rs`. The letter and the reply are one item: the quest's `step` says which.
 
 These are deliberately unconnected to the arcs. Most are one-step. They suit new players
 and test engine features in isolation.
@@ -575,7 +577,7 @@ steps run on today's `main` and which wait on a concurrent branch.
 4. **`wolves`**, with F3 (done). Then **Arc D**, which needs F3 again for D1.
 5. **Arc C** (done), last. It needs the most new systems, and its finale reads flags from A4 and
    B4.
-6. **`letter`** after F5 lands for C1. **`goat`** only if a follower system is built for
+6. **`letter`** (done). **`goat`** only if a follower system is built for
    other reasons.
 
 ## 8. Checklist for each new quest

@@ -1,7 +1,7 @@
 use crate::proto::{combat_level, QuestId, QuestProgress, QuestStage, SideStage, Skill};
 
 impl QuestId {
-    pub const ALL: [QuestId; 28] = [
+    pub const ALL: [QuestId; 29] = [
         QuestId::Hides,
         QuestId::Lantern,
         QuestId::Herbs,
@@ -30,6 +30,7 @@ impl QuestId {
         QuestId::Tally,
         QuestId::Ambush,
         QuestId::Carter,
+        QuestId::Letter,
     ];
 
     pub fn index(self) -> usize {
@@ -74,6 +75,7 @@ pub const ORDERS_HELD: u8 = 2;
 /// What was done about Ansel: the step of `Carter` from the choice onward.
 pub const TURNED_IN: u8 = 1;
 pub const PAID_BACK: u8 = 2;
+pub const LETTER_ANSWERED: u8 = 1;
 
 /// The people a `Tally` count says are still to be asked.
 pub fn still_to_ask(count: u32) -> impl Iterator<Item = &'static str> {
@@ -113,6 +115,7 @@ pub fn title(quest: QuestId) -> &'static str {
         QuestId::Tally => "Cart Days",
         QuestId::Ambush => "The South Track",
         QuestId::Carter => "The Carter",
+        QuestId::Letter => "A Letter to Tam",
     }
 }
 
@@ -147,6 +150,7 @@ pub fn needs(id: QuestId) -> Needs {
             QuestId::Tally => (&[QuestId::Ledger], &[], false),
             QuestId::Ambush => (&[QuestId::Tally], &[], false),
             QuestId::Carter => (&[QuestId::Ambush], &[], false),
+            QuestId::Letter => (&[QuestId::Lantern], &[], false),
             QuestId::Hides
             | QuestId::Lantern
             | QuestId::Herbs
@@ -208,6 +212,7 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
         QuestId::Ledger => &[(Skill::Defence, 100)],
         QuestId::Tally => &[(Skill::Hitpoints, 100)],
         QuestId::Ambush => &[(Skill::Strength, 200)],
+        QuestId::Letter => &[(Skill::Hitpoints, 100)],
         QuestId::Carter => &[
             (Skill::Attack, 200),
             (Skill::Defence, 200),

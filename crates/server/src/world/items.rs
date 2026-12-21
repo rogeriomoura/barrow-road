@@ -578,6 +578,7 @@ pub(crate) fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::Rubbing => "rubbing",
         ItemKind::Ledger => "ledger",
         ItemKind::Orders => "orders",
+        ItemKind::Letter => "letter",
     }
 }
 
@@ -632,6 +633,7 @@ pub(crate) fn stackable(kind: ItemKind) -> bool {
         | ItemKind::Rubbing
         | ItemKind::Ledger
         | ItemKind::Orders
+        | ItemKind::Letter
         | ItemKind::Lantern
         | ItemKind::Axe
         | ItemKind::Pickaxe

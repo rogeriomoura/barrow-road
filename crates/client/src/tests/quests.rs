@@ -111,7 +111,7 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
         &with(QuestId::Lantern, SideStage::Accepted, ItemKind::Lantern, 1),
         "scout",
     ));
-    assert!(!offers_quest(
+    assert!(offers_quest(
         &with(QuestId::Lantern, SideStage::Done, ItemKind::Lantern, 1),
         "scout",
     ));
@@ -539,7 +539,7 @@ fn the_seal_arc_marks_whoever_is_wanted_next() {
     assert_eq!(quest_mark(&you, "shop"), None);
     assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
 
-    you.journal = done(&[QuestId::Seal, QuestId::Lantern]);
+    you.journal = done(&[QuestId::Seal, QuestId::Lantern, QuestId::Letter]);
     assert_eq!(quest_mark(&you, "marshal"), None);
     assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::Available));
     you.journal.push(at(QuestId::Ledger, 1, 0));
@@ -578,4 +578,25 @@ fn the_seal_arc_marks_whoever_is_wanted_next() {
     you.journal[2].step = 2;
     assert_eq!(quest_mark(&you, "carter"), None);
     assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn the_letter_marks_bram_then_tam_then_bram() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        vec![side(QuestId::Lantern, SideStage::Done)],
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Letter, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "quarryhand"), None);
+    you.slots = vec![stack(ItemKind::Letter, 1)];
+    assert_eq!(quest_mark(&you, "scout"), None);
+    assert_eq!(quest_mark(&you, "quarryhand"), Some(QuestMark::TurnIn));
+    you.journal[1].step = 1;
+    assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::TurnIn));
+    assert_eq!(quest_mark(&you, "quarryhand"), None);
+    assert!(quest_tracker(&you, 400)
+        .iter()
+        .any(|line| line.text == "bring Tam's reply to Bram"));
 }

@@ -1,8 +1,8 @@
 use barrow_proto::proto::{QuestId, QuestProgress, QuestStage, SelfView, SideStage};
 
 use barrow_proto::quests::{
-    progress_in, still_to_ask, DEEP_CUT_COAL, LEDGER_FOUND, MARK_READ, ORDERS_HELD, THANE_DOWN,
-    VASK_DOWN, WARDEN_MARKED, WOKEN, WOLVES_TO_CULL,
+    progress_in, still_to_ask, DEEP_CUT_COAL, LEDGER_FOUND, LETTER_ANSWERED, MARK_READ,
+    ORDERS_HELD, THANE_DOWN, VASK_DOWN, WARDEN_MARKED, WOKEN, WOLVES_TO_CULL,
 };
 
 use crate::hud::quest_marks::quest_objective;
@@ -16,7 +16,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 28] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 29] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -89,6 +89,11 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 28] = [
         "wait on the south track, where the hideout path meets it",
     ),
     (QuestId::Carter, "carter", "confront Ansel in the square"),
+    (
+        QuestId::Letter,
+        "letter",
+        "carry Bram's letter to Tam at the quarry",
+    ),
 ];
 
 fn objective(progress: &QuestProgress, base: &str) -> String {
@@ -115,6 +120,7 @@ fn objective(progress: &QuestProgress, base: &str) -> String {
             "take Vask's orders from the south track".into()
         }
         QuestId::Carter if progress.step > 0 => "tell the Marshal how it ended".into(),
+        QuestId::Letter if progress.step >= LETTER_ANSWERED => "bring Tam's reply to Bram".into(),
         QuestId::Stones if progress.step >= 1 => "tell Oss the spark ran through".into(),
         _ => base.into(),
     }

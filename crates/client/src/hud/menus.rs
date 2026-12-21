@@ -239,6 +239,7 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::Rubbing => "The seal's mark, in charcoal on paper.",
         ItemKind::Ledger => "The captain's book. Cart days, page after page.",
         ItemKind::Orders => "Orders for Vask, in a carter's hand.",
+        ItemKind::Letter => "A folded letter, sealed with green wax. Not yours to read.",
     }
 }
 

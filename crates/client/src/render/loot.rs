@@ -279,7 +279,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 flat(0x3fb8a4),
             );
         }
-        ItemKind::Rubbing | ItemKind::Orders => {
+        ItemKind::Rubbing | ItemKind::Orders | ItemKind::Letter => {
             draw_block(
                 p,
                 at(0.0, 0.0, 0.006),
@@ -287,10 +287,10 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 k3((0.075, 0.095, 0.004)),
                 cloth(0xe6dcc0),
             );
-            let mark = if spot.kind == ItemKind::Rubbing {
-                0x6a645c
-            } else {
-                0x9a2a22
+            let mark = match spot.kind {
+                ItemKind::Rubbing => 0x6a645c,
+                ItemKind::Letter => 0x3f7a3a,
+                _ => 0x9a2a22,
             };
             draw_block(
                 p,
