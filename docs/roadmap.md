@@ -53,6 +53,7 @@ These facts shape every item below.
 | 7 | Accessibility basics | near | S | everyone |
 | 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
 | 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
+| 9a | Elemental casting: a queued mix, a shape, and statuses the next tick can see | mid | M | a magician's loop that sits on the 600 ms tick |
 | 10 | Crafting leftovers (tanning rack, a use for bones) and the Firemaking question. Hide armour, including on the figure, has shipped | mid | S–M | uses for `Hide`, `Bone`, logs |
 | 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
 | 12 | Road Warden contracts (slayer-like) | mid | S–M | repeatable combat goals |
@@ -209,6 +210,36 @@ use their own Ranged skill. Styles and specials are still open.
   roots an NPC for 3 ticks.
 - Add NPC attack variety, such as a skeleton that hits harder every fourth swing. This
   ties into the Hollow Thane in Arc B.
+
+### 9a. Elemental casting
+**Why:** The tick is already when a click becomes a result. A short queue of elements,
+loosed as one shape, is a magician's skill that uses that tick instead of fighting it.
+It is inspired by the way Magicka lets you build a spell and then choose what to do
+with it. The elements, the names, and the mix chart are our own. This is not Rites
+(item 11), which stays a prayer-like sink for bones at the shrine.
+
+**Scope, in order:**
+1. **Queue.** Four or five element stones, clicked in order, then cast. The server
+   stores the queue. Opposites cancel. A bad mix fizzles and nicks the caster. A cast
+   that connects trains the skill.
+2. **Statuses.** Soaked, burning, chilled, and charged stick to a body or a tile until
+   a later tick. The river, rain, and a campfire can set them. The next cast reads
+   them: soaked takes more from a spark and less from flame.
+3. **Shapes.** The same queue does different work. A bolt at one mob. A spray on your
+   tile. A ward on yourself for a few ticks. An imbue on the blade you are holding, so
+   the next melee hit carries the element. Imbue is how this meets smithing instead of
+   replacing it.
+4. **Remembered mixes.** A queue you have cast once becomes a line in the journal you
+   can loose again in one click. Mixes you have not earned still work if you queue
+   them by hand.
+
+**First slice:** the queue, three elements, and a bolt. Soaked and burning on the
+target. One teacher, the hermit or someone on the shrine road. Recipes, the other
+shapes, and imbue come after a bolt reads well in a fight.
+
+**Open:** friendly fire. A spray that also hits whoever is standing in it, ally or
+not, and a death line such as "Ada was killed by Bram's casting." This may stay out.
+Decide it before the spray shape is built, not before the bolt.
 
 ### 10. Crafting, and the Firemaking question
 **Why:** `Hide` and `Bone` pile up with nowhere to go except Hob, Willa, and Ned.
