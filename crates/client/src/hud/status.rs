@@ -5,7 +5,7 @@ use winit::dpi::PhysicalPosition;
 use crate::hud::inventory::ItemHover;
 use crate::hud::journal::quest_title;
 use crate::hud::tracker::{main_objective, tracker_lines_that_fit, TrackerLine};
-use crate::hud::widgets::{inset, paint_chrome, paint_meter, paint_panel};
+use crate::hud::widgets::{inset, paint_chrome, paint_meter, paint_panel, Canvas};
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{HitBox, Layout, HUD_INSET};
@@ -180,18 +180,12 @@ pub(crate) fn hp_color(hp: i32, max_hp: i32) -> u32 {
     }
 }
 
-pub(crate) fn paint_vitals(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    view: &View,
-    layout: &Layout,
-) {
+pub(crate) fn paint_vitals(canvas: &mut Canvas, view: &View, layout: &Layout) {
     let Some(you) = view.you.as_ref() else {
         return;
     };
     let plate = status_plate(layout, you);
-    paint_chrome(buffer, width, height, plate.frame);
+    paint_chrome(canvas, plate.frame);
     paint_icon(Picture::Hud(HudIcon::Medal), plate.medal);
     let level = if you.level > 0 {
         you.level.to_string()
@@ -207,9 +201,7 @@ pub(crate) fn paint_vitals(
     draw_text_bold(plate.name_at.0, plate.name_at.1, &you.name, PARCHMENT);
     paint_icon(Picture::Hud(HudIcon::Heart), plate.heart);
     paint_meter(
-        buffer,
-        width,
-        height,
+        canvas,
         plate.hp,
         you.hp.max(0) as f32 / you.max_hp.max(1) as f32,
         hp_color(you.hp, you.max_hp),
@@ -224,13 +216,13 @@ pub(crate) fn paint_vitals(
     );
     for (chip, status) in status_chips(layout, you) {
         hide_text_under(chip);
-        paint_chrome(buffer, width, height, chip);
+        paint_chrome(canvas, chip);
         paint_icon(Picture::Hud(status_icon(status)), inset(chip, 3));
     }
     let mut bottom = plate.frame.y + plate.frame.h;
     if let Some(tracker) = tracker(layout, you) {
         let frame = tracker.frame;
-        paint_panel(buffer, width, height, frame, 0.86);
+        paint_panel(canvas, frame, 0.86);
         draw_text(frame.x + 9, frame.y + 5, "Objectives", DIM);
         let mut y = frame.y + 18;
         for line in &tracker.lines {

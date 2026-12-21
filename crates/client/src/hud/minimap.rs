@@ -6,6 +6,7 @@ use barrow_proto::settings::SettingKey;
 
 use crate::camera::Camera;
 use crate::hud::quest_marks::quest_marks;
+use crate::hud::widgets::Canvas;
 use crate::layout::{HitBox, Layout, MARGIN};
 use crate::net::Cmd;
 use crate::pick::peaceful;
@@ -137,9 +138,7 @@ pub(crate) fn player_origin(view: &View, now: Instant) -> (f32, f32) {
 }
 
 pub(crate) fn paint_map(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     view: &View,
     camera: &Camera,
     layout: &Layout,
@@ -157,83 +156,39 @@ pub(crate) fn paint_map(
         h: bottom - top,
     });
     let basis = screen_basis(*camera);
-    paint_compass(buffer, width, height, chrome, basis);
-    paint_minimap(buffer, width, height, view, chrome, basis, now);
+    paint_compass(canvas, chrome, basis);
+    paint_minimap(canvas, view, chrome, basis, now);
 }
 
-fn paint_compass(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    chrome: MapChrome,
-    basis: ((f32, f32), (f32, f32)),
-) {
+fn paint_compass(canvas: &mut Canvas, chrome: MapChrome, basis: ((f32, f32), (f32, f32))) {
     let (cx, cy) = chrome.compass;
     let r = chrome.compass_r;
-    fill_disc(buffer, width, height, cx, cy, r - 1, DISC);
+    fill_disc(canvas, cx, cy, r - 1, DISC);
     let len = (r - 5) as f32;
     let north = screen_offset(basis, 0.0, -1.0);
     let east = screen_offset(basis, 1.0, 0.0);
-    paint_spoke(
-        buffer,
-        width,
-        height,
-        (cx, cy),
-        north,
-        -0.62 * len,
-        -0.16 * len,
-        DIM,
-    );
-    paint_spoke(
-        buffer,
-        width,
-        height,
-        (cx, cy),
-        east,
-        0.42 * len,
-        0.74 * len,
-        DIM,
-    );
-    paint_spoke(
-        buffer,
-        width,
-        height,
-        (cx, cy),
-        east,
-        -0.74 * len,
-        -0.42 * len,
-        DIM,
-    );
-    paint_needle(
-        buffer,
-        width,
-        height,
-        (cx, cy),
-        north,
-        0.1 * len,
-        len,
-        NEEDLE,
-    );
-    fill_disc(buffer, width, height, cx, cy, 2, DISC);
-    put_px(buffer, width, height, cx, cy, BRASS);
-    bezel(buffer, width, height, cx, cy, r);
+    paint_spoke(canvas, (cx, cy), north, -0.62 * len, -0.16 * len, DIM);
+    paint_spoke(canvas, (cx, cy), east, 0.42 * len, 0.74 * len, DIM);
+    paint_spoke(canvas, (cx, cy), east, -0.74 * len, -0.42 * len, DIM);
+    paint_needle(canvas, (cx, cy), north, 0.1 * len, len, NEEDLE);
+    fill_disc(canvas, cx, cy, 2, DISC);
+    put_px(canvas, cx, cy, BRASS);
+    bezel(canvas, cx, cy, r);
     let reach = (r + 7) as f32;
     let label_x = cx as f32 + north.0 * reach - text_width_bold("N") as f32 / 2.0;
     let label_y = cy as f32 + north.1 * reach - 4.0;
     draw_text_bold(label_x.round() as i32, label_y.round() as i32 - 1, "N", SUN);
 }
 
-fn bezel(buffer: &mut [u32], width: u32, height: u32, cx: i32, cy: i32, r: i32) {
-    stroke_ring(buffer, width, height, cx, cy, r - 1, 0x0e0c0a);
-    stroke_ring(buffer, width, height, cx, cy, r, BRASS);
-    stroke_ring(buffer, width, height, cx, cy, r + 1, 0x8a6c34);
-    stroke_ring(buffer, width, height, cx, cy, r + 2, PANEL_RIM);
+fn bezel(canvas: &mut Canvas, cx: i32, cy: i32, r: i32) {
+    stroke_ring(canvas, cx, cy, r - 1, 0x0e0c0a);
+    stroke_ring(canvas, cx, cy, r, BRASS);
+    stroke_ring(canvas, cx, cy, r + 1, 0x8a6c34);
+    stroke_ring(canvas, cx, cy, r + 2, PANEL_RIM);
 }
 
 fn paint_minimap(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     view: &View,
     chrome: MapChrome,
     basis: ((f32, f32), (f32, f32)),
@@ -242,7 +197,7 @@ fn paint_minimap(
     let (cx, cy) = chrome.map;
     let r = chrome.map_r;
     let safe = minimap_safe(view);
-    fill_disc(buffer, width, height, cx, cy, r - 1, DISC);
+    fill_disc(canvas, cx, cy, r - 1, DISC);
     let origin = player_origin(view, now);
     let scale = map_scale(r);
     let inner = r - 2;
@@ -259,7 +214,7 @@ fn paint_minimap(
             } else {
                 map_ink(view, tx, ty)
             };
-            put_px(buffer, width, height, cx + dx, cy + dy, ink);
+            put_px(canvas, cx + dx, cy + dy, ink);
         }
     }
     if let (Some(goal), Some(motion)) = (view.destination, view.you_motion) {
@@ -269,9 +224,7 @@ fn paint_minimap(
                 continue;
             }
             stamp(
-                buffer,
-                width,
-                height,
+                canvas,
                 chrome,
                 basis,
                 origin,
@@ -281,9 +234,7 @@ fn paint_minimap(
             );
         }
         stamp(
-            buffer,
-            width,
-            height,
+            canvas,
             chrome,
             basis,
             origin,
@@ -294,9 +245,7 @@ fn paint_minimap(
     }
     for item in &view.ground {
         stamp(
-            buffer,
-            width,
-            height,
+            canvas,
             chrome,
             basis,
             origin,
@@ -312,22 +261,10 @@ fn paint_minimap(
         let marked =
             stage.is_some_and(|stage| quest_marks(stage).iter().any(|kind| sprite.kind == *kind));
         if marked {
-            stamp(
-                buffer,
-                width,
-                height,
-                chrome,
-                basis,
-                origin,
-                (x + 0.5, y + 0.5),
-                HOVER,
-                2,
-            );
+            stamp(canvas, chrome, basis, origin, (x + 0.5, y + 0.5), HOVER, 2);
         }
         stamp(
-            buffer,
-            width,
-            height,
+            canvas,
             chrome,
             basis,
             origin,
@@ -338,25 +275,15 @@ fn paint_minimap(
     }
     for sprite in view.others.values() {
         let (x, y) = sprite.motion.at(now, tick);
-        stamp(
-            buffer,
-            width,
-            height,
-            chrome,
-            basis,
-            origin,
-            (x + 0.5, y + 0.5),
-            OTHER,
-            1,
-        );
+        stamp(canvas, chrome, basis, origin, (x + 0.5, y + 0.5), OTHER, 1);
     }
-    bezel(buffer, width, height, cx, cy, r);
+    bezel(canvas, cx, cy, r);
     let notch = cy - (r - 3);
-    put_px(buffer, width, height, cx, notch, SUN);
-    put_px(buffer, width, height, cx - 1, notch + 1, SUN);
-    put_px(buffer, width, height, cx + 1, notch + 1, SUN);
-    fill_disc(buffer, width, height, cx, cy, 3, 0x100e0c);
-    fill_disc(buffer, width, height, cx, cy, 2, player_ink(safe));
+    put_px(canvas, cx, notch, SUN);
+    put_px(canvas, cx - 1, notch + 1, SUN);
+    put_px(canvas, cx + 1, notch + 1, SUN);
+    fill_disc(canvas, cx, cy, 3, 0x100e0c);
+    fill_disc(canvas, cx, cy, 2, player_ink(safe));
 }
 
 fn minimap_safe(view: &View) -> bool {
@@ -488,9 +415,7 @@ fn tile_ink(ch: char) -> u32 {
 }
 
 fn stamp(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     chrome: MapChrome,
     basis: ((f32, f32), (f32, f32)),
     origin: (f32, f32),
@@ -511,16 +436,14 @@ fn stamp(
             let px = x + dx;
             let py = y + dy;
             if in_disc_i(chrome.map, keep, px, py) {
-                put_px(buffer, width, height, px, py, color);
+                put_px(canvas, px, py, color);
             }
         }
     }
 }
 
 fn paint_spoke(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     center: (i32, i32),
     dir: (f32, f32),
     from: f32,
@@ -531,9 +454,7 @@ fn paint_spoke(
     for i in 0..=steps {
         let t = from + (to - from) * (i as f32 / steps as f32);
         put_px(
-            buffer,
-            width,
-            height,
+            canvas,
             (center.0 as f32 + dir.0 * t).round() as i32,
             (center.1 as f32 + dir.1 * t).round() as i32,
             color,
@@ -542,9 +463,7 @@ fn paint_spoke(
 }
 
 fn paint_needle(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     center: (i32, i32),
     dir: (f32, f32),
     from: f32,
@@ -556,18 +475,9 @@ fn paint_needle(
         let t = from + (to - from) * (i as f32 / steps as f32);
         let x = center.0 as f32 + dir.0 * t;
         let y = center.1 as f32 + dir.1 * t;
+        put_px(canvas, x.round() as i32, y.round() as i32, color);
         put_px(
-            buffer,
-            width,
-            height,
-            x.round() as i32,
-            y.round() as i32,
-            color,
-        );
-        put_px(
-            buffer,
-            width,
-            height,
+            canvas,
             (x + dir.1).round() as i32,
             (y - dir.0).round() as i32,
             color,
@@ -575,47 +485,33 @@ fn paint_needle(
     }
 }
 
-fn fill_disc(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    cx: i32,
-    cy: i32,
-    radius: i32,
-    color: u32,
-) {
+fn fill_disc(canvas: &mut Canvas, cx: i32, cy: i32, radius: i32, color: u32) {
     let r2 = radius * radius;
     for dy in -radius..=radius {
         for dx in -radius..=radius {
             if dx * dx + dy * dy <= r2 {
-                put_px(buffer, width, height, cx + dx, cy + dy, color);
+                put_px(canvas, cx + dx, cy + dy, color);
             }
         }
     }
 }
 
-fn stroke_ring(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    cx: i32,
-    cy: i32,
-    radius: i32,
-    color: u32,
-) {
+fn stroke_ring(canvas: &mut Canvas, cx: i32, cy: i32, radius: i32, color: u32) {
     let r = radius as f32;
     let limit = radius + 1;
     for dy in -limit..=limit {
         for dx in -limit..=limit {
             let dist = ((dx * dx + dy * dy) as f32).sqrt();
             if (dist - r).abs() < 0.65 {
-                put_px(buffer, width, height, cx + dx, cy + dy, color);
+                put_px(canvas, cx + dx, cy + dy, color);
             }
         }
     }
 }
 
-fn put_px(buffer: &mut [u32], width: u32, height: u32, x: i32, y: i32, color: u32) {
+fn put_px(canvas: &mut Canvas, x: i32, y: i32, color: u32) {
+    let (width, height) = (canvas.width, canvas.height);
+    let buffer = &mut *canvas.buffer;
     if x < 0 || y < 0 || x as u32 >= width || y as u32 >= height {
         return;
     }

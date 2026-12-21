@@ -13,7 +13,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 use crate::camera::{focus_point, Camera};
-use crate::frame::paint;
+use crate::frame::{paint, Hud};
 use crate::hud::buttons::{button_at, toggle_sheet};
 use crate::hud::create::{apply_choice, create_hit};
 use crate::hud::death::death_hit;
@@ -28,7 +28,8 @@ use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
 use crate::hud::shop::{shop_window, shopping};
 use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
-use crate::hud::worldmap::{paint_world_map, world_map};
+use crate::hud::widgets::Canvas;
+use crate::hud::worldmap::world_map;
 use crate::items::item_title;
 use crate::layout::{
     frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
@@ -610,32 +611,28 @@ impl App {
         self.last_frame = now;
         self.view.settle_destination(now);
         let time_secs = now.saturating_duration_since(self.epoch).as_secs_f32();
+        let hud = Hud {
+            say: &self.say,
+            cursor: self.cursor,
+            sheet: self.sheet,
+            menu: self.menu.as_ref(),
+            drag: self.drag.as_ref().map(|drag| (drag.slot, self.cursor)),
+            world_map: self.world_map,
+        };
+        let mut canvas = Canvas {
+            buffer: &mut self.frame,
+            width: size.width,
+            height: size.height,
+        };
         paint(
-            &mut self.frame,
-            size.width,
-            size.height,
+            &mut canvas,
             &mut self.scene,
             &mut self.view,
             &self.camera,
-            &self.say,
-            self.cursor,
+            hud,
             now,
             time_secs,
-            self.sheet,
-            self.menu.as_ref(),
-            self.drag.as_ref().map(|drag| (drag.slot, self.cursor)),
         );
-        if self.world_map && self.view.you.is_some() {
-            let layout = layout(size.width, size.height);
-            paint_world_map(
-                &mut self.frame,
-                size.width,
-                size.height,
-                &layout,
-                &self.view,
-                now,
-            );
-        }
         if self.scene.live {
             let layout = layout(size.width, size.height);
             composite(&self.frame, size, Some((&self.scene, &layout)), &mut buffer);

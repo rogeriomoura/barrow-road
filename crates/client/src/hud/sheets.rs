@@ -13,7 +13,7 @@ use crate::hud::shop::{shop_window, shopping};
 use crate::hud::skills::{paint_skills, skills_chrome};
 use crate::hud::status::status_covers;
 use crate::hud::stones::stone_hit;
-use crate::hud::widgets::{paint_chrome, paint_title, paint_well, TITLE_H};
+use crate::hud::widgets::{paint_chrome, paint_title, paint_well, Canvas, TITLE_H};
 use crate::icons::{paint_icon, Picture};
 use crate::items::{gear_label, worn_gear};
 use crate::layout::{
@@ -117,9 +117,7 @@ pub(crate) fn blocks_ground(
 }
 
 pub(crate) fn paint_sheet(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
     you: &SelfView,
     sheet: Option<Sheet>,
@@ -130,22 +128,22 @@ pub(crate) fn paint_sheet(
     match sheet {
         Sheet::Inventory => {
             let bag = bag_chrome(layout);
-            paint_chrome(buffer, width, height, bag.frame);
-            paint_title(buffer, width, height, bag.frame, "Inventory");
-            paint_worn(buffer, width, height, layout, you);
-            draw_inventory(buffer, width, height, bag.grid_x, bag.grid_y, &you.slots);
+            paint_chrome(canvas, bag.frame);
+            paint_title(canvas, bag.frame, "Inventory");
+            paint_worn(canvas, layout, you);
+            draw_inventory(canvas, bag.grid_x, bag.grid_y, &you.slots);
         }
-        Sheet::Equipment => paint_equipment(buffer, width, height, layout, you),
-        Sheet::Skills => paint_skills(buffer, width, height, layout, you),
-        Sheet::Quests => paint_journal(buffer, width, height, layout, you),
-        Sheet::Settings => paint_settings(buffer, width, height, layout, you),
-        Sheet::Mixes => paint_mixbook(buffer, width, height, layout, you),
+        Sheet::Equipment => paint_equipment(canvas, layout, you),
+        Sheet::Skills => paint_skills(canvas, layout, you),
+        Sheet::Quests => paint_journal(canvas, layout, you),
+        Sheet::Settings => paint_settings(canvas, layout, you),
+        Sheet::Mixes => paint_mixbook(canvas, layout, you),
     }
 }
 
-fn paint_worn(buffer: &mut [u32], width: u32, height: u32, layout: &Layout, you: &SelfView) {
+fn paint_worn(canvas: &mut Canvas, layout: &Layout, you: &SelfView) {
     let strip = worn_line_box(layout);
-    paint_well(buffer, width, height, strip);
+    paint_well(canvas, strip);
     let text_y = strip.y + (strip.h - 8) / 2;
     draw_text(strip.x + 6, text_y, "Worn", DIM);
     let worn: Vec<Gear> = worn_gear(you).into_iter().map(|(_, gear)| gear).collect();

@@ -108,10 +108,8 @@ pub(crate) fn draw_lamp_post(p: &mut Painter, x: f32, y: f32) {
     let hang = x - 0.34;
     draw_prism(
         p,
-        (hang, y, z + 1.42),
-        (hang, y, z + 1.24),
-        round(0.012),
-        round(0.012),
+        ((hang, y, z + 1.42), (hang, y, z + 1.24)),
+        (round(0.012), round(0.012)),
         (1.0, 0.0, 0.0),
         5,
         iron,
@@ -152,10 +150,8 @@ fn draw_hanging_lantern(p: &mut Painter, at: P3) {
     );
     draw_prism(
         p,
-        (x, y - 0.035, z + 0.2),
-        (x, y + 0.035, z + 0.2),
-        round(0.008),
-        round(0.008),
+        ((x, y - 0.035, z + 0.2), (x, y + 0.035, z + 0.2)),
+        (round(0.008), round(0.008)),
         UP,
         4,
         frame,
@@ -183,10 +179,8 @@ pub(crate) fn draw_mill_wheel(
     let iron = Paint::of(Material::Flat(0x3a342c));
     draw_prism(
         p,
-        (x + 0.1, y, z),
-        (x - 0.04, y, z),
-        round(0.5),
-        round(0.5),
+        ((x + 0.1, y, z), (x - 0.04, y, z)),
+        (round(0.5), round(0.5)),
         UP,
         14,
         wood,
@@ -194,10 +188,8 @@ pub(crate) fn draw_mill_wheel(
     );
     draw_prism(
         p,
-        (x + 0.24, y, z),
-        (x - 0.1, y, z),
-        round(0.08),
-        round(0.08),
+        ((x + 0.24, y, z), (x - 0.1, y, z)),
+        (round(0.08), round(0.08)),
         UP,
         8,
         iron,
@@ -208,10 +200,8 @@ pub(crate) fn draw_mill_wheel(
         let (dy, dz) = (angle.sin() * 0.44, angle.cos() * 0.44);
         draw_prism(
             p,
-            (x - 0.06, y - dy, z - dz),
-            (x - 0.06, y + dy, z + dz),
-            round(0.025),
-            round(0.025),
+            ((x - 0.06, y - dy, z - dz), (x - 0.06, y + dy, z + dz)),
+            (round(0.025), round(0.025)),
             (1.0, 0.0, 0.0),
             4,
             iron,
@@ -243,10 +233,8 @@ fn draw_draught(p: &mut Painter, x: f32, y: f32) {
     );
     draw_prism(
         p,
-        (x, y, z + 0.08),
-        (x, y, z + 0.28),
-        round(0.055),
-        round(0.05),
+        ((x, y, z + 0.08), (x, y, z + 0.28)),
+        (round(0.055), round(0.05)),
         (1.0, 0.0, 0.0),
         8,
         glass,
@@ -254,10 +242,8 @@ fn draw_draught(p: &mut Painter, x: f32, y: f32) {
     );
     draw_prism(
         p,
-        (x, y, z + 0.28),
-        (x, y, z + 0.38),
-        round(0.02),
-        round(0.018),
+        ((x, y, z + 0.28), (x, y, z + 0.38)),
+        (round(0.02), round(0.018)),
         (1.0, 0.0, 0.0),
         6,
         Paint::of(Material::Flat(0x2f6d38)),
@@ -277,10 +263,8 @@ fn draw_locket_home(p: &mut Painter, x: f32, y: f32) {
     );
     draw_prism(
         p,
-        (x, y, z + 0.2),
-        (x, y, z + 0.46),
-        round(0.01),
-        round(0.01),
+        ((x, y, z + 0.2), (x, y, z + 0.46)),
+        (round(0.01), round(0.01)),
         (1.0, 0.0, 0.0),
         4,
         gold,
@@ -288,10 +272,8 @@ fn draw_locket_home(p: &mut Painter, x: f32, y: f32) {
     );
     draw_prism(
         p,
-        (x, y, z + 0.46),
-        (x, y, z + 0.6),
-        round(0.04),
-        round(0.032),
+        ((x, y, z + 0.46), (x, y, z + 0.6)),
+        (round(0.04), round(0.032)),
         (1.0, 0.0, 0.0),
         8,
         gold,
@@ -299,10 +281,8 @@ fn draw_locket_home(p: &mut Painter, x: f32, y: f32) {
     );
     draw_prism(
         p,
-        (x, y, z + 0.5),
-        (x, y, z + 0.56),
-        round(0.016),
-        round(0.016),
+        ((x, y, z + 0.5), (x, y, z + 0.56)),
+        (round(0.016), round(0.016)),
         (1.0, 0.0, 0.0),
         6,
         Paint::of(Material::Flat(0xb3263a)),
@@ -339,10 +319,8 @@ fn draw_town_banner(p: &mut Painter, x: f32, y: f32) {
     let z = surface_at(x, y);
     draw_prism(
         p,
-        (x, y, z),
-        (x, y, z + 1.7),
-        round(0.03),
-        round(0.022),
+        ((x, y, z), (x, y, z + 1.7)),
+        (round(0.03), round(0.022)),
         (1.0, 0.0, 0.0),
         6,
         Paint::of(Material::Timber),

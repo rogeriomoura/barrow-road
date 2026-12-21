@@ -125,12 +125,12 @@ pub(crate) fn draw_box(p: &mut Painter, low: P3, high: P3, paint: Paint) {
     );
 }
 
+/// A tapered prism from end `a` to end `b`, elliptical radii `ra` and `rb`
+/// at each end, with its first side turned toward `hint`.
 pub(crate) fn draw_prism(
     p: &mut Painter,
-    a: P3,
-    b: P3,
-    ra: (f32, f32),
-    rb: (f32, f32),
+    (a, b): (P3, P3),
+    (ra, rb): ((f32, f32), (f32, f32)),
     hint: P3,
     sides: usize,
     paint: Paint,
@@ -185,8 +185,7 @@ pub(crate) fn draw_ellipsoid(
     center: P3,
     axes: [P3; 3],
     radii: P3,
-    sides: usize,
-    rings: usize,
+    (sides, rings): (usize, usize),
     lat: (f32, f32),
     paint: Paint,
 ) {

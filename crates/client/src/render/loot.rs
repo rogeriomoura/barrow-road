@@ -120,10 +120,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 let base = at(a, b, h + 0.004);
                 draw_prism(
                     p,
-                    base,
-                    add(base, (0.0, 0.0, k(0.018))),
-                    round(k(0.05)),
-                    round(k(0.05)),
+                    (base, add(base, (0.0, 0.0, k(0.018)))),
+                    (round(k(0.05)), round(k(0.05))),
                     f,
                     10,
                     flat(0xe2b340),
@@ -137,8 +135,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.045),
                 axes,
                 k3((0.1, 0.07, 0.045)),
-                9,
-                4,
+                (9, 4),
                 FULL_TURN,
                 cloth(0x9c3b2e),
             );
@@ -147,17 +144,14 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(-0.02, 0.0, 0.07),
                 axes,
                 k3((0.06, 0.045, 0.02)),
-                8,
-                3,
+                (8, 3),
                 FULL_TURN,
                 cloth(0xc0705a),
             );
             draw_prism(
                 p,
-                at(0.08, 0.0, 0.045),
-                at(0.16, 0.0, 0.05),
-                round(k(0.016)),
-                round(k(0.013)),
+                (at(0.08, 0.0, 0.045), at(0.16, 0.0, 0.05)),
+                (round(k(0.016)), round(k(0.013))),
                 r,
                 6,
                 flat(0xeee6d0),
@@ -168,8 +162,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.17, 0.0, 0.05),
                 axes,
                 k3((0.022, 0.026, 0.022)),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 flat(0xeee6d0),
             );
@@ -203,10 +196,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 let tip = at(a + 0.02, b, 0.15);
                 draw_prism(
                     p,
-                    root,
-                    tip,
-                    round(k(0.008)),
-                    round(k(0.005)),
+                    (root, tip),
+                    (round(k(0.008)), round(k(0.005))),
                     f,
                     4,
                     flat(0x3f7a2e),
@@ -217,8 +208,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                     tip,
                     axes,
                     k3((0.035, 0.02, 0.012)),
-                    6,
-                    2,
+                    (6, 2),
                     FULL_TURN,
                     cloth(0x5d9a3c),
                 );
@@ -227,10 +217,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
         ItemKind::Bone => {
             draw_prism(
                 p,
-                at(-0.12, 0.0, 0.03),
-                at(0.12, 0.0, 0.03),
-                round(k(0.02)),
-                round(k(0.02)),
+                (at(-0.12, 0.0, 0.03), at(0.12, 0.0, 0.03)),
+                (round(k(0.02)), round(k(0.02))),
                 UP,
                 6,
                 cloth(0xe8e0c8),
@@ -243,8 +231,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                         at(end, side, 0.03),
                         axes,
                         k3((0.03, 0.028, 0.026)),
-                        6,
-                        3,
+                        (6, 3),
                         FULL_TURN,
                         cloth(0xe8e0c8),
                     );
@@ -257,8 +244,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.018),
                 axes,
                 k3((0.055, 0.045, 0.016)),
-                10,
-                3,
+                (10, 3),
                 FULL_TURN,
                 flat(0xd8b24a),
             );
@@ -291,10 +277,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
             let base = at(0.0, 0.0, 0.004);
             draw_prism(
                 p,
-                base,
-                add(base, (0.0, 0.0, k(0.026))),
-                round(k(0.07)),
-                round(k(0.066)),
+                (base, add(base, (0.0, 0.0, k(0.026)))),
+                (round(k(0.07)), round(k(0.066))),
                 f,
                 12,
                 cloth(0xa8262a),
@@ -303,10 +287,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
             let boss = at(0.0, 0.0, 0.03);
             draw_prism(
                 p,
-                boss,
-                add(boss, (0.0, 0.0, k(0.008))),
-                round(k(0.032)),
-                round(k(0.03)),
+                (boss, add(boss, (0.0, 0.0, k(0.008)))),
+                (round(k(0.032)), round(k(0.03))),
                 f,
                 10,
                 flat(0xc9a24a),
@@ -335,10 +317,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
             );
             draw_prism(
                 p,
-                at(0.0, -0.04, 0.16),
-                at(0.0, 0.04, 0.16),
-                round(k(0.006)),
-                round(k(0.006)),
+                (at(0.0, -0.04, 0.16), at(0.0, 0.04, 0.16)),
+                (round(k(0.006)), round(k(0.006))),
                 UP,
                 4,
                 frame,
@@ -348,10 +328,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
         ItemKind::Axe => {
             draw_prism(
                 p,
-                at(-0.08, 0.06, 0.02),
-                at(0.08, -0.06, 0.1),
-                round(k(0.018)),
-                round(k(0.016)),
+                (at(-0.08, 0.06, 0.02), at(0.08, -0.06, 0.1)),
+                (round(k(0.018)), round(k(0.016))),
                 UP,
                 5,
                 cloth(0x6b4428),
@@ -368,10 +346,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
         ItemKind::Pickaxe => {
             draw_prism(
                 p,
-                at(0.0, 0.08, 0.02),
-                at(0.0, -0.02, 0.12),
-                round(k(0.016)),
-                round(k(0.014)),
+                (at(0.0, 0.08, 0.02), at(0.0, -0.02, 0.12)),
+                (round(k(0.016)), round(k(0.014))),
                 UP,
                 5,
                 cloth(0x6b4428),
@@ -379,10 +355,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
             );
             draw_prism(
                 p,
-                at(-0.09, -0.02, 0.12),
-                at(0.09, -0.02, 0.12),
-                round(k(0.012)),
-                round(k(0.02)),
+                (at(-0.09, -0.02, 0.12), at(0.09, -0.02, 0.12)),
+                (round(k(0.012)), round(k(0.02))),
                 f,
                 4,
                 flat(0xb7c0c8),
@@ -392,10 +366,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
         ItemKind::Rod => {
             draw_prism(
                 p,
-                at(-0.1, 0.06, 0.02),
-                at(0.1, -0.08, 0.05),
-                round(k(0.01)),
-                round(k(0.008)),
+                (at(-0.1, 0.06, 0.02), at(0.1, -0.08, 0.05)),
+                (round(k(0.01)), round(k(0.008))),
                 UP,
                 5,
                 cloth(0x8a5a32),
@@ -406,8 +378,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(-0.08, 0.05, 0.03),
                 axes,
                 k3((0.02, 0.02, 0.012)),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 flat(0x4a4038),
             );
@@ -415,10 +386,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
         ItemKind::Log => {
             draw_prism(
                 p,
-                at(-0.12, 0.0, 0.04),
-                at(0.12, 0.0, 0.04),
-                round(k(0.045)),
-                round(k(0.045)),
+                (at(-0.12, 0.0, 0.04), at(0.12, 0.0, 0.04)),
+                (round(k(0.045)), round(k(0.045))),
                 f,
                 8,
                 cloth(0x8a5a32),
@@ -426,10 +395,8 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
             );
             draw_prism(
                 p,
-                at(0.12, 0.0, 0.04),
-                at(0.125, 0.0, 0.04),
-                round(k(0.04)),
-                round(k(0.04)),
+                (at(0.12, 0.0, 0.04), at(0.125, 0.0, 0.04)),
+                (round(k(0.04)), round(k(0.04))),
                 f,
                 8,
                 cloth(0xd2b48a),
@@ -443,8 +410,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.04),
                 axes,
                 k3((0.08, 0.06, 0.04)),
-                7,
-                3,
+                (7, 3),
                 FULL_TURN,
                 flat(rock),
             );
@@ -453,8 +419,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.05, 0.03, 0.05),
                 axes,
                 k3((0.04, 0.03, 0.025)),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 flat(vein),
             );
@@ -465,8 +430,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.03),
                 axes,
                 k3((0.12, 0.04, 0.025)),
-                8,
-                3,
+                (8, 3),
                 FULL_TURN,
                 cloth(0x6a8e9a),
             );
@@ -475,8 +439,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(-0.11, 0.0, 0.03),
                 axes,
                 k3((0.035, 0.03, 0.012)),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 cloth(0x4e7480),
             );
@@ -487,8 +450,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.03),
                 axes,
                 k3((0.12, 0.045, 0.028)),
-                8,
-                3,
+                (8, 3),
                 FULL_TURN,
                 cloth(0xc46a32),
             );
@@ -497,8 +459,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(-0.1, 0.0, 0.035),
                 axes,
                 k3((0.03, 0.028, 0.014)),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 cloth(0x8a3e22),
             );
@@ -524,8 +485,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.04),
                 axes,
                 k3((0.02, 0.11, 0.012)),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 flat(0xd5dbe2),
             );
@@ -534,8 +494,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.07, 0.04),
                 axes,
                 k3((0.045, 0.012, 0.012)),
-                6,
-                2,
+                (6, 2),
                 FULL_TURN,
                 cloth(0x6b4428),
             );
@@ -546,8 +505,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.05),
                 axes,
                 k3((0.07, 0.05, 0.04)),
-                8,
-                3,
+                (8, 3),
                 FULL_TURN,
                 flat(0x9aa4ae),
             );
@@ -558,8 +516,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.03),
                 axes,
                 k3((0.06, 0.055, 0.05)),
-                8,
-                3,
+                (8, 3),
                 FULL_TURN,
                 flat(0x9aa4ae),
             );
@@ -577,8 +534,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                     at(0.0, side, 0.025),
                     axes,
                     k3((0.1, 0.028, 0.022)),
-                    7,
-                    3,
+                    (7, 3),
                     FULL_TURN,
                     flat(0x9aa4ae),
                 );
@@ -590,8 +546,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.015),
                 axes,
                 k3((0.09, 0.09, 0.015)),
-                10,
-                2,
+                (10, 2),
                 FULL_TURN,
                 cloth(0x6b4428),
             );
@@ -600,8 +555,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.03),
                 axes,
                 k3((0.025, 0.025, 0.015)),
-                6,
-                2,
+                (6, 2),
                 FULL_TURN,
                 flat(0x9aa4ae),
             );
@@ -618,8 +572,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                     at(0.0, side, 0.025),
                     axes,
                     k3(size),
-                    8,
-                    3,
+                    (8, 3),
                     FULL_TURN,
                     cloth(0x8a5a32),
                 );
@@ -631,8 +584,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.05),
                 axes,
                 k3((0.03, 0.1, 0.012)),
-                8,
-                3,
+                (8, 3),
                 FULL_TURN,
                 cloth(0x8a5a32),
             );
@@ -643,8 +595,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.0, 0.0, 0.025),
                 axes,
                 k3((0.12, 0.012, 0.008)),
-                6,
-                2,
+                (6, 2),
                 FULL_TURN,
                 cloth(0xc4a574),
             );
@@ -653,8 +604,7 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 at(0.1, 0.0, 0.03),
                 axes,
                 k3((0.02, 0.016, 0.01)),
-                5,
-                2,
+                (5, 2),
                 FULL_TURN,
                 flat(0xd5dbe2),
             );

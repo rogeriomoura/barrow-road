@@ -3,7 +3,9 @@ use winit::dpi::PhysicalPosition;
 
 use crate::hud::inventory::ItemHover;
 use crate::hud::sheets::{sheet_box, skill_name, xp_color, SHEET_PAD};
-use crate::hud::widgets::{engrave, paint_chrome, paint_meter, paint_title, paint_well, TITLE_H};
+use crate::hud::widgets::{
+    engrave, paint_chrome, paint_meter, paint_title, paint_well, Canvas, TITLE_H,
+};
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{HitBox, Layout};
@@ -80,19 +82,13 @@ pub(crate) fn skills_chrome(layout: &Layout, you: Option<&SelfView>) -> SkillsCh
     }
 }
 
-pub(crate) fn paint_skills(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    layout: &Layout,
-    you: &SelfView,
-) {
+pub(crate) fn paint_skills(canvas: &mut Canvas, layout: &Layout, you: &SelfView) {
     let chrome = skills_chrome(layout, Some(you));
     let frame = chrome.frame;
-    paint_chrome(buffer, width, height, frame);
-    paint_title(buffer, width, height, frame, "Skills");
+    paint_chrome(canvas, frame);
+    paint_title(canvas, frame, "Skills");
     for (cell, skill) in &chrome.cells {
-        paint_well(buffer, width, height, *cell);
+        paint_well(canvas, *cell);
         let icon = cell.h - 10;
         paint_icon(
             skill_picture(skill.skill),
@@ -112,9 +108,7 @@ pub(crate) fn paint_skills(
         );
         let color = xp_color(skill.skill);
         paint_meter(
-            buffer,
-            width,
-            height,
+            canvas,
             HitBox {
                 x: cell.x + 4,
                 y: cell.y + cell.h - 7,
@@ -126,14 +120,7 @@ pub(crate) fn paint_skills(
             shade(color, 22),
         );
     }
-    engrave(
-        buffer,
-        width,
-        height,
-        frame.x + 6,
-        chrome.footer_y - 5,
-        frame.w - 12,
-    );
+    engrave(canvas, frame.x + 6, chrome.footer_y - 5, frame.w - 12);
     let total: u32 = you.skills.iter().map(|skill| skill.level).sum();
     let x = frame.x + SHEET_PAD + 2;
     draw_text(x, chrome.footer_y, "Total level", DIM);

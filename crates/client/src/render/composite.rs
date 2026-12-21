@@ -81,12 +81,12 @@ pub(crate) fn composite(
     run_parallel(chunks, |(fy0, chunk)| {
         let mut runs = Vec::new();
         for (offset, rows) in chunk.chunks_mut(band).enumerate() {
+            let fy = fy0 + offset;
             compose_rows(
-                frame,
-                fw,
+                &frame[fy * fw..(fy + 1) * fw],
+                fy,
                 s,
                 sw,
-                fy0 + offset,
                 scene.map(|scene| (scene, &columns[..], &taps[..])),
                 rows,
                 &mut runs,
@@ -99,17 +99,18 @@ pub(crate) fn composite(
 /// The live scene, with the frame rows each screen row samples and its taps.
 type SceneRows<'a> = ((&'a SceneBuffer, &'a Layout), &'a [usize], &'a [Tap]);
 
+/// Fills the screen rows that frame row `fy` (`line`) covers at scale `s`,
+/// sampling the live scene where the row crosses it.
 fn compose_rows(
-    frame: &[u32],
-    fw: usize,
+    line: &[u32],
+    fy: usize,
     s: usize,
     sw: usize,
-    fy: usize,
     scene: Option<SceneRows>,
     rows: &mut [u32],
     runs: &mut Vec<(usize, usize)>,
 ) {
-    let line = &frame[fy * fw..(fy + 1) * fw];
+    let fw = line.len();
     let used = (fw * s).min(sw);
     let count = rows.len() / sw;
     let (first, rest) = rows.split_at_mut(sw);

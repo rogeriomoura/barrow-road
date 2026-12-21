@@ -8,7 +8,7 @@ use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::hud_buttons;
 use crate::hud::inventory::ItemHover;
-use crate::hud::widgets::{fill_rect, inset, paint_chrome, paint_raised, paint_well};
+use crate::hud::widgets::{fill_rect, inset, paint_chrome, paint_raised, paint_well, Canvas};
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{message_panel, HitBox, Layout};
@@ -215,9 +215,7 @@ pub(crate) fn stone_hit(
 }
 
 pub(crate) fn paint_stones(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
     you: &SelfView,
     cursor: Option<PhysicalPosition<f64>>,
@@ -227,12 +225,12 @@ pub(crate) fn paint_stones(
         return;
     };
     hide_text_under(bar.frame);
-    paint_chrome(buffer, width, height, bar.frame);
+    paint_chrome(canvas, bar.frame);
     let level = casting_level(you);
     for (cell, element) in bar.stones {
         let open = level >= stone_level(element);
         let lit = open && cursor.is_some_and(|position| cell.contains(position));
-        paint_raised(buffer, width, height, cell, lit);
+        paint_raised(canvas, cell, lit);
         if open {
             paint_icon(Picture::Hud(icon_of(element)), inset(cell, 3));
             let key = KEYS
@@ -248,9 +246,7 @@ pub(crate) fn paint_stones(
     }
     let rule_x = bar.queue.x - DIVIDE / 2;
     fill_rect(
-        buffer,
-        width,
-        height,
+        canvas,
         rule_x,
         bar.frame.y + PAD + 2,
         1,
@@ -271,7 +267,7 @@ pub(crate) fn paint_stones(
     );
     let room = queue_room(level);
     for (index, socket) in bar.sockets.iter().enumerate() {
-        paint_well(buffer, width, height, *socket);
+        paint_well(canvas, *socket);
         if let Some(element) = you.stones.get(index) {
             paint_icon(Picture::Hud(icon_of(*element)), inset(*socket, 1));
         } else if index >= room {
@@ -286,9 +282,7 @@ pub(crate) fn paint_stones(
         }
     }
     fill_rect(
-        buffer,
-        width,
-        height,
+        canvas,
         bar.queue.x + bar.queue.w + DIVIDE / 2,
         bar.frame.y + PAD + 2,
         1,
@@ -300,7 +294,7 @@ pub(crate) fn paint_stones(
         let open = level >= shape_level(shape);
         let ready = ready && open;
         let lit = ready && cursor.is_some_and(|position| cell.contains(position));
-        paint_raised(buffer, width, height, cell, lit);
+        paint_raised(canvas, cell, lit);
         let side = cell.w - 6;
         let icon = HitBox {
             x: cell.x + 3,
@@ -326,12 +320,10 @@ pub(crate) fn paint_stones(
         }
     }
     let lit = book_open || cursor.is_some_and(|position| bar.book.contains(position));
-    paint_raised(buffer, width, height, bar.book, lit);
+    paint_raised(canvas, bar.book, lit);
     if book_open {
         fill_rect(
-            buffer,
-            width,
-            height,
+            canvas,
             bar.book.x + 3,
             bar.book.y + bar.book.h - 3,
             bar.book.w - 6,

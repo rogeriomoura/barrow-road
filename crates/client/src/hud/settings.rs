@@ -4,7 +4,9 @@ use winit::dpi::PhysicalPosition;
 
 use crate::hud::inventory::{ItemHover, UiAction};
 use crate::hud::sheets::{sheet_box, SHEET_PAD};
-use crate::hud::widgets::{engrave, paint_chrome, paint_raised, paint_title, paint_well, TITLE_H};
+use crate::hud::widgets::{
+    engrave, paint_chrome, paint_raised, paint_title, paint_well, Canvas, TITLE_H,
+};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, LINE};
 use crate::theme::{DIM, GOLD, INK, QUEST_DONE};
@@ -51,22 +53,16 @@ pub(crate) fn settings_chrome(layout: &Layout) -> SettingsChrome {
     }
 }
 
-pub(crate) fn paint_settings(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    layout: &Layout,
-    you: &SelfView,
-) {
+pub(crate) fn paint_settings(canvas: &mut Canvas, layout: &Layout, you: &SelfView) {
     let chrome = settings_chrome(layout);
     let frame = chrome.frame;
-    paint_chrome(buffer, width, height, frame);
-    paint_title(buffer, width, height, frame, "Settings");
+    paint_chrome(canvas, frame);
+    paint_title(canvas, frame, "Settings");
     for (key, row, switch) in &chrome.rows {
         let on = you.settings.get(*key);
-        paint_well(buffer, width, height, *row);
+        paint_well(canvas, *row);
         draw_text(row.x + 6, row.y + (row.h - 8) / 2, key.title(), INK);
-        paint_raised(buffer, width, height, *switch, on);
+        paint_raised(canvas, *switch, on);
         let (label, color) = if on { ("On", QUEST_DONE) } else { ("Off", DIM) };
         draw_text_bold(
             switch.x + (switch.w - text_width_bold(label)) / 2,
@@ -75,14 +71,7 @@ pub(crate) fn paint_settings(
             color,
         );
     }
-    engrave(
-        buffer,
-        width,
-        height,
-        frame.x + 6,
-        chrome.footer_y - 5,
-        frame.w - 12,
-    );
+    engrave(canvas, frame.x + 6, chrome.footer_y - 5, frame.w - 12);
     let hint = "Click a setting to change it";
     draw_text(
         frame.x + (frame.w - text_width(hint)) / 2,

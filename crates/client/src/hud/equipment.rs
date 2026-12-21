@@ -9,7 +9,7 @@ use crate::hud::inventory::ItemHover;
 use crate::hud::sheets::skill_name;
 use crate::hud::sheets::{sheet_box, SHEET_PAD};
 use crate::hud::widgets::{
-    engrave, fill_rect, inset, paint_chrome, paint_title, paint_well, stroke_rect, TITLE_H,
+    engrave, fill_rect, inset, paint_chrome, paint_title, paint_well, stroke_rect, Canvas, TITLE_H,
 };
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
@@ -126,23 +126,15 @@ pub(crate) fn equipment_chrome(layout: &Layout, you: Option<&SelfView>) -> Equip
     }
 }
 
-pub(crate) fn paint_equipment(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    layout: &Layout,
-    you: &SelfView,
-) {
+pub(crate) fn paint_equipment(canvas: &mut Canvas, layout: &Layout, you: &SelfView) {
     let gear = equipment_chrome(layout, Some(you));
     let frame = gear.frame;
-    paint_chrome(buffer, width, height, frame);
-    paint_title(buffer, width, height, frame, "Equipment");
+    paint_chrome(canvas, frame);
+    paint_title(canvas, frame, "Equipment");
     let mid = |rect: HitBox| (rect.x + rect.w / 2, rect.y + rect.h / 2);
     let (cx, cy) = mid(gear.armor);
     fill_rect(
-        buffer,
-        width,
-        height,
+        canvas,
         gear.weapon.x + gear.weapon.w,
         cy,
         gear.shield.x - gear.weapon.x - gear.weapon.w,
@@ -150,9 +142,7 @@ pub(crate) fn paint_equipment(
         GOLD_DIM,
     );
     fill_rect(
-        buffer,
-        width,
-        height,
+        canvas,
         cx,
         gear.head.y + gear.head.h,
         1,
@@ -160,7 +150,7 @@ pub(crate) fn paint_equipment(
         GOLD_DIM,
     );
     for (slot, hit) in gear.slots() {
-        paint_well(buffer, width, height, hit);
+        paint_well(canvas, hit);
         let picture = match worn_in(you, slot) {
             Some(piece) => Picture::Item(piece.kind, piece.tier),
             None => Picture::Ghost(ghost(slot)),
@@ -169,23 +159,9 @@ pub(crate) fn paint_equipment(
     }
     let x = frame.x + SHEET_PAD + 2;
     let right = frame.x + frame.w - SHEET_PAD - 2;
-    engrave(
-        buffer,
-        width,
-        height,
-        frame.x + 6,
-        gear.stats_y - 5,
-        frame.w - 12,
-    );
+    engrave(canvas, frame.x + 6, gear.stats_y - 5, frame.w - 12);
     paint_stat_table(&you_stats(you), x, right, gear.stats_y);
-    engrave(
-        buffer,
-        width,
-        height,
-        frame.x + 6,
-        gear.pack_y - 4,
-        frame.w - 12,
-    );
+    engrave(canvas, frame.x + 6, gear.pack_y - 4, frame.w - 12);
     if gear.pack.is_empty() {
         draw_text(x, gear.pack_y + 2, "No other gear in your bag", DIM);
         return;
@@ -194,13 +170,11 @@ pub(crate) fn paint_equipment(
     let hint = "click to wear";
     draw_text(right - text_width(hint), gear.pack_y + 1, hint, DIM);
     for (slot, hit, _) in &gear.pack {
-        paint_well(buffer, width, height, *hit);
+        paint_well(canvas, *hit);
         if let Some(item) = you.slots.iter().find(|item| item.index == *slot) {
             paint_icon(Picture::Item(item.kind, item.tier), inset(*hit, 3));
             if !needs_met(you, item.kind, item.tier) {
-                stroke_rect(
-                    buffer, width, height, hit.x, hit.y, hit.w, hit.h, QUEST_TODO,
-                );
+                stroke_rect(canvas, hit.x, hit.y, hit.w, hit.h, QUEST_TODO);
             }
         }
     }

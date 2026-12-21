@@ -25,10 +25,9 @@ opt-level = 3
 opt-level = 3
 
 # Warnings are errors in every crate and target: a build that warns does not build.
+# No lint is allowed; bundle arguments into a named type instead of silencing one.
 [workspace.lints.rust]
 warnings = "deny"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
-# HUD and render painters take (buffer, width, height, ...) by design.
-too_many_arguments = "allow"

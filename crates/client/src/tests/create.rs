@@ -5,8 +5,9 @@ use barrow_proto::proto::Appearance;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::Camera;
-use crate::frame::paint;
+use crate::frame::{paint, Hud};
 use crate::hud::create::{apply_choice, create_frame, create_hit, CreateChoice};
+use crate::hud::widgets::Canvas;
 use crate::layout::layout;
 use crate::render::raster::SceneBuffer;
 use crate::shot::encode_png;
@@ -69,20 +70,23 @@ fn death_notice() {
     let height = 800u32;
     let mut scene = SceneBuffer::new();
     let mut buffer = vec![BG; (width * height) as usize];
-    paint(
-        &mut buffer,
+    let mut canvas = Canvas {
+        buffer: &mut buffer,
         width,
         height,
+    };
+    let hud = Hud {
+        cursor: Some(PhysicalPosition::new(640.0, 430.0)),
+        ..Hud::default()
+    };
+    paint(
+        &mut canvas,
         &mut scene,
         &mut view,
         &Camera::new(),
-        "",
-        Some(PhysicalPosition::new(640.0, 430.0)),
+        hud,
         Instant::now(),
         4.0,
-        None,
-        None,
-        None,
     );
     flush_text(
         &mut buffer,
@@ -109,20 +113,23 @@ fn creator_panel() {
     let height = 800u32;
     let mut scene = SceneBuffer::new();
     let mut buffer = vec![BG; (width * height) as usize];
-    paint(
-        &mut buffer,
+    let mut canvas = Canvas {
+        buffer: &mut buffer,
         width,
         height,
+    };
+    let hud = Hud {
+        cursor: Some(PhysicalPosition::new(180.0, 160.0)),
+        ..Hud::default()
+    };
+    paint(
+        &mut canvas,
         &mut scene,
         &mut view,
         &Camera::new(),
-        "",
-        Some(PhysicalPosition::new(180.0, 160.0)),
+        hud,
         Instant::now(),
         4.0,
-        None,
-        None,
-        None,
     );
     flush_text(
         &mut buffer,

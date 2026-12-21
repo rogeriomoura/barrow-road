@@ -1,6 +1,6 @@
 use barrow_proto::proto::{Channel, Message};
 
-use crate::hud::widgets::{engrave, fill_rect, paint_chrome, paint_well};
+use crate::hud::widgets::{engrave, fill_rect, paint_chrome, paint_well, Canvas};
 use crate::layout::{message_panel, HitBox, Layout, MARGIN, SAY_BAND};
 use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, wrap, LINE};
 use crate::theme::{DIM, GOLD, INK, PARCHMENT};
@@ -24,9 +24,9 @@ pub(crate) fn log_lines(log: &[Message], text_w: i32) -> Vec<(String, u32)> {
     lines
 }
 
-pub(crate) fn paint_log(buffer: &mut [u32], width: u32, height: u32, view: &View, layout: &Layout) {
+pub(crate) fn paint_log(canvas: &mut Canvas, view: &View, layout: &Layout) {
     let frame = message_panel(layout);
-    paint_chrome(buffer, width, height, frame);
+    paint_chrome(canvas, frame);
     let x = frame.x + CHAT_PAD;
     draw_text_bold(x + 1, frame.y + 5, "Messages", GOLD);
     let legend = [
@@ -40,26 +40,19 @@ pub(crate) fn paint_log(buffer: &mut [u32], width: u32, height: u32, view: &View
     if lx > x + text_width_bold("Messages") + 16 {
         for (label, channel) in legend {
             let color = channel_color(channel);
-            fill_rect(buffer, width, height, lx, frame.y + 9, 5, 5, color);
+            fill_rect(canvas, lx, frame.y + 9, 5, 5, color);
             draw_text(lx + 8, frame.y + 5, label, DIM);
             lx += text_width(label) + 16;
         }
     }
-    engrave(
-        buffer,
-        width,
-        height,
-        frame.x + 6,
-        frame.y + HEADER_H,
-        frame.w - 12,
-    );
+    engrave(canvas, frame.x + 6, frame.y + HEADER_H, frame.w - 12);
     let well = HitBox {
         x: frame.x + 5,
         y: frame.y + HEADER_H + 4,
         w: frame.w - 10,
         h: frame.h - HEADER_H - 9,
     };
-    paint_well(buffer, width, height, well);
+    paint_well(canvas, well);
     let text_w = (well.w - 12).max(40);
     let rows = ((well.h - 8) / LINE).max(0) as usize;
     let lines = log_lines(&view.log, text_w);
@@ -71,14 +64,15 @@ pub(crate) fn paint_log(buffer: &mut [u32], width: u32, height: u32, view: &View
     }
 }
 
-pub(crate) fn paint_say_bar(buffer: &mut [u32], width: u32, height: u32, say: &str) {
+pub(crate) fn paint_say_bar(canvas: &mut Canvas, say: &str) {
+    let (width, height) = (canvas.width, canvas.height);
     let band = HitBox {
         x: 0,
         y: height as i32 - SAY_BAND,
         w: width as i32,
         h: SAY_BAND,
     };
-    paint_chrome(buffer, width, height, band);
+    paint_chrome(canvas, band);
     let label_y = band.y + SAY_BAND / 2 - 5;
     draw_text_bold(MARGIN, label_y, "Say", GOLD);
     let left = MARGIN + text_width_bold("Say") + 10;
@@ -88,20 +82,11 @@ pub(crate) fn paint_say_bar(buffer: &mut [u32], width: u32, height: u32, say: &s
         w: (width as i32 - MARGIN - left).max(40),
         h: SAY_BAND - 12,
     };
-    paint_well(buffer, width, height, well);
+    paint_well(canvas, well);
     let text_x = well.x + 8;
     let caret_x = text_x + text_width(say) + 1;
     draw_text(text_x, label_y, say, PARCHMENT);
-    fill_rect(
-        buffer,
-        width,
-        height,
-        caret_x,
-        well.y + 6,
-        1,
-        well.h - 12,
-        GOLD,
-    );
+    fill_rect(canvas, caret_x, well.y + 6, 1, well.h - 12, GOLD);
     if say.is_empty() {
         draw_text(caret_x + 6, label_y, "Type to talk, Enter to send", DIM);
     }

@@ -4,7 +4,7 @@ use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::minimap::{terrain_ink, BRASS};
-use crate::hud::widgets::{fill_rect, paint_chrome, paint_title, stroke_rect, TITLE_H};
+use crate::hud::widgets::{fill_rect, paint_chrome, paint_title, stroke_rect, Canvas, TITLE_H};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold};
 use crate::theme::{DIM, GOLD, HOVER, OTHER, PARCHMENT};
@@ -83,20 +83,13 @@ impl WorldMap {
     }
 }
 
-pub(crate) fn paint_world_map(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    layout: &Layout,
-    view: &View,
-    now: Instant,
-) {
+pub(crate) fn paint_world_map(canvas: &mut Canvas, layout: &Layout, view: &View, now: Instant) {
     let Some(chart) = world_map(layout, view) else {
         return;
     };
     hide_text_under(chart.frame);
-    paint_chrome(buffer, width, height, chart.frame);
-    paint_title(buffer, width, height, chart.frame, "The valley");
+    paint_chrome(canvas, chart.frame);
+    paint_title(canvas, chart.frame, "The valley");
     let safe = view
         .you
         .as_ref()
@@ -105,13 +98,11 @@ pub(crate) fn paint_world_map(
         for x in 0..view.width {
             let (px, py) = chart.spot(x as f32, y as f32);
             let ink = terrain_ink(view.tile_at(x, y), safe);
-            fill_rect(buffer, width, height, px, py, chart.cell, chart.cell, ink);
+            fill_rect(canvas, px, py, chart.cell, chart.cell, ink);
         }
     }
     stroke_rect(
-        buffer,
-        width,
-        height,
+        canvas,
         chart.map.x - 1,
         chart.map.y - 1,
         chart.map.w + 2,
@@ -123,24 +114,15 @@ pub(crate) fn paint_world_map(
         let start = occupied(&motion, now, view.tick());
         for (tx, ty) in walk_path(view, start, goal) {
             let (px, py) = chart.spot(tx as f32 + 0.5, ty as f32 + 0.5);
-            fill_rect(buffer, width, height, px - 1, py - 1, 2, 2, 0xf3e6c0);
+            fill_rect(canvas, px - 1, py - 1, 2, 2, 0xf3e6c0);
         }
         let (px, py) = chart.spot(goal.0 as f32 + 0.5, goal.1 as f32 + 0.5);
-        fill_rect(
-            buffer,
-            width,
-            height,
-            px - dot / 2,
-            py - dot / 2,
-            dot,
-            dot,
-            HOVER,
-        );
+        fill_rect(canvas, px - dot / 2, py - dot / 2, dot, dot, HOVER);
     }
     for sprite in view.others.values() {
         let (x, y) = sprite.motion.at(now, view.tick());
         let (px, py) = chart.spot(x + 0.5, y + 0.5);
-        fill_rect(buffer, width, height, px - 2, py - 2, 4, 4, OTHER);
+        fill_rect(canvas, px - 2, py - 2, 4, 4, OTHER);
     }
     for (name, (x, y)) in PLACES {
         let (px, py) = chart.spot(x as f32 + 0.5, y as f32 + 0.5);
@@ -151,25 +133,14 @@ pub(crate) fn paint_world_map(
         let (x, y) = motion.at(now, view.tick());
         let (px, py) = chart.spot(x + 0.5, y + 0.5);
         fill_rect(
-            buffer,
-            width,
-            height,
+            canvas,
             px - dot / 2 - 1,
             py - dot / 2 - 1,
             dot + 2,
             dot + 2,
             0x100e0c,
         );
-        fill_rect(
-            buffer,
-            width,
-            height,
-            px - dot / 2,
-            py - dot / 2,
-            dot,
-            dot,
-            GOLD,
-        );
+        fill_rect(canvas, px - dot / 2, py - dot / 2, dot, dot, GOLD);
         draw_text_bold(px + dot, py - 4, "You", GOLD);
     }
     let hint_y = chart.map.y + chart.map.h + 5;

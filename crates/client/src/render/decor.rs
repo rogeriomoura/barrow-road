@@ -42,7 +42,7 @@ impl Frame {
 }
 
 fn bar(p: &mut Painter, a: P3, b: P3, r: f32, paint: Paint) {
-    draw_prism(p, a, b, round(r), round(r), UP, 4, paint, false);
+    draw_prism(p, (a, b), (round(r), round(r)), UP, 4, paint, false);
 }
 
 fn spike(p: &mut Painter, base: P3, r: f32, h: f32, lean: (f32, f32), turn: f32, paint: Paint) {
@@ -170,10 +170,8 @@ fn draw_palisade(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
             let h = 1.1 + hashf(x, y, k as i32 + if run_x { 0 } else { 5 }) * 0.35;
             draw_prism(
                 p,
-                (sx, sy, g - 0.05),
-                (sx, sy, g + h),
-                round(0.11),
-                round(0.1),
+                ((sx, sy, g - 0.05), (sx, sy, g + h)),
+                (round(0.11), round(0.1)),
                 X_AXIS,
                 5,
                 bark,
@@ -181,10 +179,8 @@ fn draw_palisade(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
             );
             draw_prism(
                 p,
-                (sx, sy, g + h),
-                (sx, sy, g + h + 0.22),
-                round(0.1),
-                round(0.01),
+                ((sx, sy, g + h), (sx, sy, g + h + 0.22)),
+                (round(0.1), round(0.01)),
                 X_AXIS,
                 5,
                 tip,
@@ -213,10 +209,8 @@ fn draw_standing_stone(p: &mut Painter, x: i32, y: i32, dim: bool) {
     let turn = hashf(x, y, 4) * PI;
     draw_prism(
         p,
-        (cx, cy, z - 0.1),
-        (cx + lean.0, cy + lean.1, z + h),
-        (0.27, 0.16),
-        (0.18, 0.1),
+        ((cx, cy, z - 0.1), (cx + lean.0, cy + lean.1, z + h)),
+        ((0.27, 0.16), (0.18, 0.1)),
         (turn.cos(), turn.sin(), 0.0),
         5,
         Paint::dim(Material::Rock, dim),
@@ -236,10 +230,8 @@ fn draw_well(p: &mut Painter, x: i32, y: i32, dim: bool) {
     let wood = Paint::dim(Material::Timber, dim);
     draw_prism(
         p,
-        (cx, cy, z - 0.05),
-        (cx, cy, z + 0.52),
-        round(0.42),
-        round(0.42),
+        ((cx, cy, z - 0.05), (cx, cy, z + 0.52)),
+        (round(0.42), round(0.42)),
         X_AXIS,
         10,
         stone,
@@ -247,10 +239,8 @@ fn draw_well(p: &mut Painter, x: i32, y: i32, dim: bool) {
     );
     draw_prism(
         p,
-        (cx, cy, z + 0.38),
-        (cx, cy, z + 0.42),
-        round(0.36),
-        round(0.36),
+        ((cx, cy, z + 0.38), (cx, cy, z + 0.42)),
+        (round(0.36), round(0.36)),
         X_AXIS,
         10,
         Paint::dim(Material::Flat(0x1a2a32), dim),
@@ -288,10 +278,8 @@ fn draw_well(p: &mut Painter, x: i32, y: i32, dim: bool) {
     bar(p, (cx, cy, z + 1.2), (cx, cy, z + 0.85), 0.008, wood);
     draw_prism(
         p,
-        (cx, cy, z + 0.7),
-        (cx, cy, z + 0.86),
-        round(0.07),
-        round(0.08),
+        ((cx, cy, z + 0.7), (cx, cy, z + 0.86)),
+        (round(0.07), round(0.08)),
         X_AXIS,
         6,
         Paint::dim(Material::Cloth(0x6a4a2e), dim),
@@ -364,10 +352,8 @@ fn draw_crates(p: &mut Painter, x: i32, y: i32, dim: bool) {
     let hoop = Paint::dim(Material::Flat(0x3a3632), dim);
     draw_prism(
         p,
-        barrel,
-        add(barrel, (0.0, 0.0, 0.26)),
-        round(0.16),
-        round(0.18),
+        (barrel, add(barrel, (0.0, 0.0, 0.26))),
+        (round(0.16), round(0.18)),
         X_AXIS,
         8,
         stave,
@@ -375,10 +361,8 @@ fn draw_crates(p: &mut Painter, x: i32, y: i32, dim: bool) {
     );
     draw_prism(
         p,
-        add(barrel, (0.0, 0.0, 0.26)),
-        add(barrel, (0.0, 0.0, 0.52)),
-        round(0.18),
-        round(0.16),
+        (add(barrel, (0.0, 0.0, 0.26)), add(barrel, (0.0, 0.0, 0.52))),
+        (round(0.18), round(0.16)),
         X_AXIS,
         8,
         stave,
@@ -387,10 +371,11 @@ fn draw_crates(p: &mut Painter, x: i32, y: i32, dim: bool) {
     for h in [0.1, 0.42] {
         draw_prism(
             p,
-            add(barrel, (0.0, 0.0, h)),
-            add(barrel, (0.0, 0.0, h + 0.04)),
-            round(0.185),
-            round(0.185),
+            (
+                add(barrel, (0.0, 0.0, h)),
+                add(barrel, (0.0, 0.0, h + 0.04)),
+            ),
+            (round(0.185), round(0.185)),
             X_AXIS,
             8,
             hoop,
@@ -410,14 +395,12 @@ fn draw_log_pile(p: &mut Painter, x: i32, y: i32, dim: bool) {
             let h = z + r + level as f32 * r * 1.75;
             let a = (xf + 0.06, cy + dy, h);
             let b = (xf + 0.94 - hashf(x, y, level as i32) * 0.1, cy + dy, h);
-            draw_prism(p, a, b, round(r), round(r), UP, 6, bark, false);
+            draw_prism(p, (a, b), (round(r), round(r)), UP, 6, bark, false);
             for (from, to) in [(b, (b.0 + 0.005, b.1, b.2)), (a, (a.0 - 0.005, a.1, a.2))] {
                 draw_prism(
                     p,
-                    from,
-                    to,
-                    round(r * 0.95),
-                    round(r * 0.95),
+                    (from, to),
+                    (round(r * 0.95), round(r * 0.95)),
                     UP,
                     6,
                     end,
@@ -432,10 +415,8 @@ fn draw_chopping_block(p: &mut Painter, x: i32, y: i32, dim: bool) {
     let (cx, cy, z) = centre(x, y);
     draw_prism(
         p,
-        (cx, cy, z - 0.05),
-        (cx, cy, z + 0.36),
-        round(0.24),
-        round(0.22),
+        ((cx, cy, z - 0.05), (cx, cy, z + 0.36)),
+        (round(0.24), round(0.22)),
         X_AXIS,
         8,
         Paint::dim(Material::Bark, dim),
@@ -443,10 +424,8 @@ fn draw_chopping_block(p: &mut Painter, x: i32, y: i32, dim: bool) {
     );
     draw_prism(
         p,
-        (cx, cy, z + 0.36),
-        (cx, cy, z + 0.37),
-        round(0.215),
-        round(0.215),
+        ((cx, cy, z + 0.36), (cx, cy, z + 0.37)),
+        (round(0.215), round(0.215)),
         X_AXIS,
         8,
         Paint::dim(Material::Flat(0xc8a878), dim),
@@ -492,10 +471,8 @@ fn draw_dummy(p: &mut Painter, x: i32, y: i32, dim: bool) {
     for (z0, z1, r0, r1) in [(0.5, 1.08, 0.17, 0.15), (1.12, 1.36, 0.12, 0.1)] {
         draw_prism(
             p,
-            (cx, cy, z + z0),
-            (cx, cy, z + z1),
-            round(r0),
-            round(r1),
+            ((cx, cy, z + z0), (cx, cy, z + z1)),
+            (round(r0), round(r1)),
             X_AXIS,
             6,
             straw,
@@ -619,10 +596,8 @@ fn draw_dead_tree(p: &mut Painter, x: i32, y: i32, dim: bool) {
     let top = (cx + 0.08, cy - 0.04, z + h);
     draw_prism(
         p,
-        (cx, cy, z - 0.05),
-        top,
-        round(0.13),
-        round(0.05),
+        ((cx, cy, z - 0.05), top),
+        (round(0.13), round(0.05)),
         X_AXIS,
         6,
         bark,
@@ -638,13 +613,29 @@ fn draw_dead_tree(p: &mut Painter, x: i32, y: i32, dim: bool) {
             base.1 + angle.sin() * reach,
             base.2 + 0.2 + hashf(x, y, 30 + k) * 0.3,
         );
-        draw_prism(p, base, tip, round(0.04), round(0.012), UP, 4, bark, false);
+        draw_prism(
+            p,
+            (base, tip),
+            (round(0.04), round(0.012)),
+            UP,
+            4,
+            bark,
+            false,
+        );
         let twig = (
             tip.0 + (angle + 0.8).cos() * 0.18,
             tip.1 + (angle + 0.8).sin() * 0.18,
             tip.2 + 0.16,
         );
-        draw_prism(p, tip, twig, round(0.012), round(0.006), UP, 3, bark, false);
+        draw_prism(
+            p,
+            (tip, twig),
+            (round(0.012), round(0.006)),
+            UP,
+            3,
+            bark,
+            false,
+        );
     }
 }
 
@@ -660,9 +651,9 @@ fn draw_cart(p: &mut Painter, x: i32, y: i32, dim: bool) {
         f.block(p, 0.0, side * 0.25, 0.62, (0.42, 0.02, 0.1), wood);
         let hub = f.at(-0.05, side * 0.3, 0.3);
         let rim = f.at(-0.05, side * 0.36, 0.3);
-        draw_prism(p, hub, rim, round(0.3), round(0.3), UP, 10, wood, true);
+        draw_prism(p, (hub, rim), (round(0.3), round(0.3)), UP, 10, wood, true);
         let cap = f.at(-0.05, side * 0.38, 0.3);
-        draw_prism(p, rim, cap, round(0.06), round(0.06), UP, 6, iron, true);
+        draw_prism(p, (rim, cap), (round(0.06), round(0.06)), UP, 6, iron, true);
         bar(
             p,
             f.at(0.4, side * 0.18, 0.5),
@@ -677,10 +668,8 @@ fn draw_cart(p: &mut Painter, x: i32, y: i32, dim: bool) {
         for (b, h) in [(-0.12f32, 0.66), (0.12, 0.66), (0.0, 0.84)] {
             draw_prism(
                 p,
-                f.at(-0.38, b, h),
-                f.at(0.38, b, h),
-                round(0.11),
-                round(0.11),
+                (f.at(-0.38, b, h), f.at(0.38, b, h)),
+                (round(0.11), round(0.11)),
                 UP,
                 6,
                 bark,
@@ -699,8 +688,7 @@ fn draw_cart(p: &mut Painter, x: i32, y: i32, dim: bool) {
                 f.at(a, b, 0.68),
                 [f.u, f.v, UP],
                 (0.16, 0.12, 0.12),
-                7,
-                3,
+                (7, 3),
                 FULL_TURN,
                 sack,
             );
@@ -722,10 +710,8 @@ fn draw_lamp(p: &mut Painter, x: i32, y: i32, dim: bool) {
     }
     draw_prism(
         p,
-        (cx, cy, z + 1.82),
-        (cx, cy, z + 1.94),
-        round(0.12),
-        round(0.01),
+        ((cx, cy, z + 1.82), (cx, cy, z + 1.94)),
+        (round(0.12), round(0.01)),
         X_AXIS,
         4,
         iron,
@@ -769,8 +755,7 @@ fn draw_bush(p: &mut Painter, x: i32, y: i32, dim: bool) {
             (cx + dx, cy + dy, z + r * 0.55),
             axes,
             (r, r * 0.95, r * 0.8),
-            7,
-            3,
+            (7, 3),
             (-0.4, FRAC_PI_2),
             leaves,
         );
@@ -897,10 +882,8 @@ fn draw_lookout(p: &mut Painter, x: i32, y: i32, dim: bool) {
     }
     draw_prism(
         p,
-        (cx, cy, deck + 0.6),
-        (cx, cy, deck + 1.15),
-        round(0.72),
-        round(0.02),
+        ((cx, cy, deck + 0.6), (cx, cy, deck + 1.15)),
+        (round(0.72), round(0.02)),
         (1.0, 1.0, 0.0),
         4,
         Paint::dim(Material::Cloth(0x9a7e48), dim),
@@ -930,10 +913,8 @@ fn draw_hut(p: &mut Painter, x: i32, y: i32, dim: bool) {
     let (cx, cy, z) = centre(x, y);
     draw_prism(
         p,
-        (cx, cy, z - 0.05),
-        (cx, cy, z + 0.78),
-        round(0.44),
-        round(0.42),
+        ((cx, cy, z - 0.05), (cx, cy, z + 0.78)),
+        (round(0.44), round(0.42)),
         X_AXIS,
         10,
         Paint::dim(Material::Cloth(0x8c7656), dim),
@@ -941,10 +922,8 @@ fn draw_hut(p: &mut Painter, x: i32, y: i32, dim: bool) {
     );
     draw_prism(
         p,
-        (cx, cy, z + 0.72),
-        (cx, cy, z + 1.65),
-        round(0.6),
-        round(0.04),
+        ((cx, cy, z + 0.72), (cx, cy, z + 1.65)),
+        (round(0.6), round(0.04)),
         X_AXIS,
         10,
         Paint::dim(Material::Cloth(0xa88a48), dim),
@@ -958,10 +937,11 @@ fn draw_hut(p: &mut Painter, x: i32, y: i32, dim: bool) {
     );
     draw_prism(
         p,
-        (cx + 0.12, cy - 0.1, z + 1.4),
-        (cx + 0.12, cy - 0.1, z + 1.78),
-        round(0.05),
-        round(0.04),
+        (
+            (cx + 0.12, cy - 0.1, z + 1.4),
+            (cx + 0.12, cy - 0.1, z + 1.78),
+        ),
+        (round(0.05), round(0.04)),
         X_AXIS,
         5,
         Paint::dim(Material::Rock, dim),
@@ -1030,8 +1010,7 @@ fn draw_boat(p: &mut Painter, x: i32, y: i32, dim: bool) {
         f.at(0.0, 0.0, 0.12),
         [f.u, f.v, UP],
         (0.46, 0.22, 0.2),
-        12,
-        3,
+        (12, 3),
         (-FRAC_PI_2, 0.0),
         Paint::dim(Material::Cloth(0x5e4028), dim),
     );
@@ -1097,17 +1076,14 @@ fn draw_haystack(p: &mut Painter, x: i32, y: i32, dim: bool) {
         (cx, cy, z - 0.02),
         [X_AXIS, (0.0, 1.0, 0.0), UP],
         (r, r, 0.85),
-        9,
-        4,
+        (9, 4),
         (0.0, FRAC_PI_2),
         Paint::dim(Material::Cloth(0xc8a64e), dim),
     );
     draw_prism(
         p,
-        (cx, cy, z + 0.78),
-        (cx, cy, z + 0.98),
-        round(0.03),
-        round(0.02),
+        ((cx, cy, z + 0.78), (cx, cy, z + 0.98)),
+        (round(0.03), round(0.02)),
         X_AXIS,
         4,
         Paint::dim(Material::Timber, dim),

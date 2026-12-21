@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{focus_point, Camera};
+use crate::camera::{focus_point, Camera, Sight};
 use crate::hud::bars::paint_bars;
 use crate::hud::buttons::paint_buttons;
 use crate::hud::chat::{paint_log, paint_say_bar};
@@ -17,6 +17,8 @@ use crate::hud::quest_marks::paint_quest_marks;
 use crate::hud::sheets::{blocks_ground, paint_sheet, Sheet};
 use crate::hud::status::paint_vitals;
 use crate::hud::stones::paint_stones;
+use crate::hud::widgets::Canvas;
+use crate::hud::worldmap::paint_world_map;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, MARGIN, SLOT_PX};
 use crate::pick::ground_tile;
@@ -28,24 +30,38 @@ use crate::text::{clear_text, draw_text, LINE};
 use crate::theme::{BG, DIM, INK};
 use crate::view::View;
 
+/// What the player is doing with the interface this frame.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Hud<'a> {
+    pub(crate) say: &'a str,
+    pub(crate) cursor: Option<PhysicalPosition<f64>>,
+    pub(crate) sheet: Option<Sheet>,
+    pub(crate) menu: Option<&'a ActionMenu>,
+    pub(crate) drag: Option<(u8, Option<PhysicalPosition<f64>>)>,
+    pub(crate) world_map: bool,
+}
+
 pub(crate) fn paint(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     scene: &mut SceneBuffer,
     view: &mut View,
     camera: &Camera,
-    say: &str,
-    cursor: Option<PhysicalPosition<f64>>,
+    hud: Hud,
     now: Instant,
     time_secs: f32,
-    sheet: Option<Sheet>,
-    menu: Option<&ActionMenu>,
-    drag: Option<(u8, Option<PhysicalPosition<f64>>)>,
 ) {
+    let Hud {
+        say,
+        cursor,
+        sheet,
+        menu,
+        drag,
+        world_map,
+    } = hud;
+    let (width, height) = (canvas.width, canvas.height);
     clear_text();
     if view.width <= 0 || view.you.is_none() {
-        buffer.fill(BG);
+        canvas.buffer.fill(BG);
         scene.live = false;
         draw_text(MARGIN, MARGIN, &view.status, INK);
         draw_text(
@@ -68,37 +84,36 @@ pub(crate) fn paint(
     scene.fit(layout.view_w, layout.view_h);
     render_world(scene, view, camera, focus, hover, now, time_secs);
     scene.live = true;
-    clear_outside_view(buffer, width, &layout);
-    blit_scene(buffer, width, &layout, scene);
-    paint_bars(
-        buffer, width, height, &layout, view, camera, focus, viewport, now,
-    );
+    clear_outside_view(canvas.buffer, width, &layout);
+    blit_scene(canvas.buffer, width, &layout, scene);
+    let sight = Sight {
+        camera,
+        focus,
+        viewport,
+    };
+    paint_bars(canvas, &layout, view, sight, now);
     paint_quest_marks(&layout, view, camera, focus, viewport, now, time_secs);
-    paint_popups(
-        buffer, width, height, &layout, view, camera, focus, viewport, now,
-    );
+    paint_popups(canvas, &layout, view, sight, now);
     let shaping = view.you.as_ref().is_some_and(|you| !you.shaped);
     let dead = view.you.as_ref().is_some_and(|you| you.hp <= 0);
     if drag.is_none() && !over_menu && !shaping && !dead {
-        paint_hover(
-            buffer, width, height, &layout, view, camera, focus, viewport, cursor, now, sheet,
-        );
+        paint_hover(canvas, &layout, view, sight, cursor, now, sheet);
     }
-    paint_map(buffer, width, height, view, camera, &layout, now);
-    paint_vitals(buffer, width, height, view, &layout);
+    paint_map(canvas, view, camera, &layout, now);
+    paint_vitals(canvas, view, &layout);
     if let Some(dialogue) = view.you.as_ref().and_then(|you| you.dialogue.as_ref()) {
-        paint_dialogue(buffer, width, height, &layout, dialogue, cursor);
+        paint_dialogue(canvas, &layout, dialogue, cursor);
     } else {
-        paint_log(buffer, width, height, view, &layout);
+        paint_log(canvas, view, &layout);
     }
     if let Some(you) = view.you.as_ref() {
         let book_open = sheet == Some(Sheet::Mixes);
-        paint_stones(buffer, width, height, &layout, you, cursor, book_open);
-        paint_sheet(buffer, width, height, &layout, you, sheet);
+        paint_stones(canvas, &layout, you, cursor, book_open);
+        paint_sheet(canvas, &layout, you, sheet);
     }
-    paint_buttons(buffer, width, height, &layout, sheet);
+    paint_buttons(canvas, &layout, sheet);
     if let Some(menu) = menu {
-        paint_menu(buffer, width, height, menu, cursor);
+        paint_menu(canvas, menu, cursor);
     }
     if let Some((slot, Some(at))) = drag {
         if let Some((kind, tier)) = view.you.as_ref().and_then(|you| {
@@ -121,13 +136,16 @@ pub(crate) fn paint(
     }
     if shaping {
         if let Some(you) = view.you.as_ref() {
-            paint_create(buffer, width, height, &layout, you, cursor);
+            paint_create(canvas, &layout, you, cursor);
         }
     }
     if dead && fall_amount(view.you_down, now) >= 1.0 {
         if let Some(you) = view.you.as_ref() {
-            paint_death(buffer, width, height, &layout, you, cursor);
+            paint_death(canvas, &layout, you, cursor);
         }
     }
-    paint_say_bar(buffer, width, height, say);
+    paint_say_bar(canvas, say);
+    if world_map {
+        paint_world_map(canvas, &layout, view, now);
+    }
 }

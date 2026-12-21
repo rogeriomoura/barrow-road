@@ -4,7 +4,7 @@ use barrow_proto::look::{BodyKind, FaceStyle, HairStyle, CLOTHS, HAIRS, SKINS};
 use barrow_proto::proto::{Appearance, SelfView};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::widgets::{paint_chrome, paint_raised, paint_title};
+use crate::hud::widgets::{paint_chrome, paint_raised, paint_title, Canvas};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, hide_text_under};
 use crate::theme::{DIM, GOLD, INK, PARCHMENT};
@@ -121,9 +121,7 @@ fn swatches(x: i32, y: i32, count: usize) -> Vec<HitBox> {
 }
 
 pub(crate) fn paint_create(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     layout: &Layout,
     you: &SelfView,
     cursor: Option<PhysicalPosition<f64>>,
@@ -131,20 +129,14 @@ pub(crate) fn paint_create(
     let frame = create_frame(layout);
     let rows = rows(frame);
     hide_text_under(frame);
-    paint_chrome(buffer, width, height, frame);
-    paint_title(buffer, width, height, frame, "A new traveller");
+    paint_chrome(canvas, frame);
+    paint_title(canvas, frame, "A new traveller");
 
     let look = you.appearance;
     let hover = |rect: HitBox| cursor.is_some_and(|position| rect.contains(position));
     label(frame.x + 14, rows.body[0].y - 14, "Body");
     for (rect, kind) in rows.body.iter().zip(BodyKind::ALL) {
-        paint_raised(
-            buffer,
-            width,
-            height,
-            *rect,
-            look.body == kind || hover(*rect),
-        );
+        paint_raised(canvas, *rect, look.body == kind || hover(*rect));
         let text = kind.label();
         draw_text_bold(
             rect.x + 18,
@@ -155,25 +147,18 @@ pub(crate) fn paint_create(
     }
 
     label(frame.x + 14, rows.hair.0.y - 14, "Hair");
-    paint_choice(buffer, width, height, rows.hair, look.hair.label(), hover);
+    paint_choice(canvas, rows.hair, look.hair.label(), hover);
     label(frame.x + 14, rows.face.0.y - 14, "Face");
-    paint_choice(buffer, width, height, rows.face, look.face.label(), hover);
+    paint_choice(canvas, rows.face, look.face.label(), hover);
 
     label(frame.x + 14, rows.skin[0].y - 14, "Skin");
-    paint_swatches(buffer, width, height, &rows.skin, &SKINS, look.skin);
+    paint_swatches(canvas, &rows.skin, &SKINS, look.skin);
     label(frame.x + 14, rows.hair_color[0].y - 14, "Hair colour");
-    paint_swatches(
-        buffer,
-        width,
-        height,
-        &rows.hair_color,
-        &HAIRS,
-        look.hair_color,
-    );
+    paint_swatches(canvas, &rows.hair_color, &HAIRS, look.hair_color);
     label(frame.x + 14, rows.cloth[0].y - 14, "Cloth");
-    paint_swatches(buffer, width, height, &rows.cloth, &CLOTHS, look.cloth);
+    paint_swatches(canvas, &rows.cloth, &CLOTHS, look.cloth);
 
-    paint_raised(buffer, width, height, rows.done, hover(rows.done));
+    paint_raised(canvas, rows.done, hover(rows.done));
     draw_text_bold(rows.done.x + 78, rows.done.y + 7, "Enter the valley", GOLD);
 }
 
@@ -182,42 +167,27 @@ fn label(x: i32, y: i32, text: &str) {
 }
 
 fn paint_choice(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+    canvas: &mut Canvas,
     arrows: (HitBox, HitBox),
     name: &str,
     hover: impl Fn(HitBox) -> bool,
 ) {
-    paint_raised(buffer, width, height, arrows.0, hover(arrows.0));
-    paint_raised(buffer, width, height, arrows.1, hover(arrows.1));
+    paint_raised(canvas, arrows.0, hover(arrows.0));
+    paint_raised(canvas, arrows.1, hover(arrows.1));
     draw_text_bold(arrows.0.x + 8, arrows.0.y + 6, "<", PARCHMENT);
     draw_text_bold(arrows.1.x + 8, arrows.1.y + 6, ">", PARCHMENT);
     draw_text_bold(arrows.0.x + 40, arrows.0.y + 6, name, INK);
 }
 
-fn paint_swatches(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    rects: &[HitBox],
-    colors: &[u32],
-    selected: u8,
-) {
+fn paint_swatches(canvas: &mut Canvas, rects: &[HitBox], colors: &[u32], selected: u8) {
     for (i, rect) in rects.iter().enumerate() {
         let color = colors[i];
-        crate::hud::widgets::fill_rect(
-            buffer, width, height, rect.x, rect.y, rect.w, rect.h, color,
-        );
+        crate::hud::widgets::fill_rect(canvas, rect.x, rect.y, rect.w, rect.h, color);
         let rim = if i as u8 == selected { GOLD } else { 0x1a1612 };
-        crate::hud::widgets::stroke_rect(
-            buffer, width, height, rect.x, rect.y, rect.w, rect.h, rim,
-        );
+        crate::hud::widgets::stroke_rect(canvas, rect.x, rect.y, rect.w, rect.h, rim);
         if i as u8 == selected {
             crate::hud::widgets::stroke_rect(
-                buffer,
-                width,
-                height,
+                canvas,
                 rect.x - 1,
                 rect.y - 1,
                 rect.w + 2,

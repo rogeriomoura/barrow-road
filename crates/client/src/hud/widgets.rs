@@ -7,17 +7,20 @@ use crate::theme::{
 
 pub(crate) const TITLE_H: i32 = LINE + 8;
 
-pub(crate) fn paint_chrome(buffer: &mut [u32], width: u32, height: u32, frame: HitBox) {
-    paint_panel(buffer, width, height, frame, 1.0);
+/// The frame the HUD paints into: its pixels, row length and row count.
+pub(crate) struct Canvas<'a> {
+    pub(crate) buffer: &'a mut [u32],
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
-pub(crate) fn paint_panel(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    frame: HitBox,
-    opacity: f32,
-) {
+pub(crate) fn paint_chrome(canvas: &mut Canvas, frame: HitBox) {
+    paint_panel(canvas, frame, 1.0);
+}
+
+pub(crate) fn paint_panel(canvas: &mut Canvas, frame: HitBox, opacity: f32) {
+    let (width, height) = (canvas.width, canvas.height);
+    let buffer = &mut *canvas.buffer;
     hide_text_under(frame);
     if frame.w <= 2 || frame.h <= 2 {
         return;
@@ -50,17 +53,8 @@ pub(crate) fn paint_panel(
             }
         }
     });
-    bevel(
-        buffer,
-        width,
-        height,
-        inset(frame, 1),
-        BEVEL_LIGHT,
-        BEVEL_DARK,
-    );
-    stroke_rect(
-        buffer, width, height, frame.x, frame.y, frame.w, frame.h, PANEL_RIM,
-    );
+    bevel(canvas, inset(frame, 1), BEVEL_LIGHT, BEVEL_DARK);
+    stroke_rect(canvas, frame.x, frame.y, frame.w, frame.h, PANEL_RIM);
 }
 
 /// `hash2(x, y) % 7` for every screen pixel, filled a row at a time on first
@@ -100,57 +94,24 @@ thread_local! {
     static GRAIN: std::cell::RefCell<Grain> = std::cell::RefCell::new(Grain::default());
 }
 
-pub(crate) fn bevel(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    rect: HitBox,
-    light: u32,
-    dark: u32,
-) {
-    fill_rect(buffer, width, height, rect.x, rect.y, rect.w, 1, light);
-    fill_rect(buffer, width, height, rect.x, rect.y, 1, rect.h, light);
-    fill_rect(
-        buffer,
-        width,
-        height,
-        rect.x,
-        rect.y + rect.h - 1,
-        rect.w,
-        1,
-        dark,
-    );
-    fill_rect(
-        buffer,
-        width,
-        height,
-        rect.x + rect.w - 1,
-        rect.y,
-        1,
-        rect.h,
-        dark,
-    );
+pub(crate) fn bevel(canvas: &mut Canvas, rect: HitBox, light: u32, dark: u32) {
+    fill_rect(canvas, rect.x, rect.y, rect.w, 1, light);
+    fill_rect(canvas, rect.x, rect.y, 1, rect.h, light);
+    fill_rect(canvas, rect.x, rect.y + rect.h - 1, rect.w, 1, dark);
+    fill_rect(canvas, rect.x + rect.w - 1, rect.y, 1, rect.h, dark);
 }
 
-pub(crate) fn paint_title(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    frame: HitBox,
-    title: &str,
-) -> i32 {
+pub(crate) fn paint_title(canvas: &mut Canvas, frame: HitBox, title: &str) -> i32 {
     draw_text_bold(frame.x + 9, frame.y + 6, title, GOLD);
     let rule = frame.y + TITLE_H - 2;
-    engrave(buffer, width, height, frame.x + 6, rule, frame.w - 12);
+    engrave(canvas, frame.x + 6, rule, frame.w - 12);
     rule + 2
 }
 
-pub(crate) fn engrave(buffer: &mut [u32], width: u32, height: u32, x: i32, y: i32, w: i32) {
-    fill_rect(buffer, width, height, x, y, w, 1, BEVEL_DARK);
+pub(crate) fn engrave(canvas: &mut Canvas, x: i32, y: i32, w: i32) {
+    fill_rect(canvas, x, y, w, 1, BEVEL_DARK);
     fill_rect(
-        buffer,
-        width,
-        height,
+        canvas,
         x,
         y + 1,
         w,
@@ -159,12 +120,12 @@ pub(crate) fn engrave(buffer: &mut [u32], width: u32, height: u32, x: i32, y: i3
     );
 }
 
-pub(crate) fn paint_well(buffer: &mut [u32], width: u32, height: u32, rect: HitBox) {
-    fill_rect(buffer, width, height, rect.x, rect.y, rect.w, rect.h, WELL);
-    bevel(buffer, width, height, rect, BEVEL_DARK, WELL_LIGHT);
+pub(crate) fn paint_well(canvas: &mut Canvas, rect: HitBox) {
+    fill_rect(canvas, rect.x, rect.y, rect.w, rect.h, WELL);
+    bevel(canvas, rect, BEVEL_DARK, WELL_LIGHT);
 }
 
-pub(crate) fn paint_raised(buffer: &mut [u32], width: u32, height: u32, rect: HitBox, lit: bool) {
+pub(crate) fn paint_raised(canvas: &mut Canvas, rect: HitBox, lit: bool) {
     let (top, bottom) = if lit {
         (0x5a4a32, 0x3e3324)
     } else {
@@ -173,43 +134,20 @@ pub(crate) fn paint_raised(buffer: &mut [u32], width: u32, height: u32, rect: Hi
     let span = (rect.h - 2).max(1) as f32;
     for row in 0..rect.h {
         let color = mix_color(top, bottom, row as f32 / span);
-        fill_rect(
-            buffer,
-            width,
-            height,
-            rect.x,
-            rect.y + row,
-            rect.w,
-            1,
-            color,
-        );
+        fill_rect(canvas, rect.x, rect.y + row, rect.w, 1, color);
     }
     if lit {
-        bevel(buffer, width, height, inset(rect, 1), GOLD, 0x6a5230);
+        bevel(canvas, inset(rect, 1), GOLD, 0x6a5230);
     } else {
-        bevel(buffer, width, height, inset(rect, 1), 0x605240, BEVEL_DARK);
+        bevel(canvas, inset(rect, 1), 0x605240, BEVEL_DARK);
     }
-    stroke_rect(
-        buffer, width, height, rect.x, rect.y, rect.w, rect.h, PANEL_RIM,
-    );
+    stroke_rect(canvas, rect.x, rect.y, rect.w, rect.h, PANEL_RIM);
 }
 
-pub(crate) fn paint_meter(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    rect: HitBox,
-    fraction: f32,
-    fill: u32,
-    back: u32,
-) {
-    stroke_rect(
-        buffer, width, height, rect.x, rect.y, rect.w, rect.h, PANEL_RIM,
-    );
+pub(crate) fn paint_meter(canvas: &mut Canvas, rect: HitBox, fraction: f32, fill: u32, back: u32) {
+    stroke_rect(canvas, rect.x, rect.y, rect.w, rect.h, PANEL_RIM);
     let inner = inset(rect, 1);
-    fill_rect(
-        buffer, width, height, inner.x, inner.y, inner.w, inner.h, back,
-    );
+    fill_rect(canvas, inner.x, inner.y, inner.w, inner.h, back);
     let filled = (inner.w as f32 * fraction.clamp(0.0, 1.0)).round() as i32;
     if filled <= 0 {
         return;
@@ -222,16 +160,7 @@ pub(crate) fn paint_meter(
         } else {
             mix_color(fill, 0x000000, (t - 0.4) * 0.45)
         };
-        fill_rect(
-            buffer,
-            width,
-            height,
-            inner.x,
-            inner.y + row,
-            filled,
-            1,
-            color,
-        );
+        fill_rect(canvas, inner.x, inner.y + row, filled, 1, color);
     }
 }
 
@@ -244,14 +173,9 @@ pub(crate) fn inset(rect: HitBox, by: i32) -> HitBox {
     }
 }
 
-pub(crate) fn blend_rect(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    frame: HitBox,
-    color: u32,
-    alpha: f32,
-) {
+pub(crate) fn blend_rect(canvas: &mut Canvas, frame: HitBox, color: u32, alpha: f32) {
+    let (width, height) = (canvas.width, canvas.height);
+    let buffer = &mut *canvas.buffer;
     let x0 = frame.x.max(0);
     let y0 = frame.y.max(0);
     let x1 = (frame.x + frame.w).min(width as i32);
@@ -264,35 +188,19 @@ pub(crate) fn blend_rect(
     }
 }
 
-pub(crate) fn stroke_rect(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    color: u32,
-) {
+pub(crate) fn stroke_rect(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
     if w <= 0 || h <= 0 {
         return;
     }
-    fill_rect(buffer, width, height, x, y, w, 1, color);
-    fill_rect(buffer, width, height, x, y + h - 1, w, 1, color);
-    fill_rect(buffer, width, height, x, y, 1, h, color);
-    fill_rect(buffer, width, height, x + w - 1, y, 1, h, color);
+    fill_rect(canvas, x, y, w, 1, color);
+    fill_rect(canvas, x, y + h - 1, w, 1, color);
+    fill_rect(canvas, x, y, 1, h, color);
+    fill_rect(canvas, x + w - 1, y, 1, h, color);
 }
 
-pub(crate) fn fill_rect(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    color: u32,
-) {
+pub(crate) fn fill_rect(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32) {
+    let (width, height) = (canvas.width, canvas.height);
+    let buffer = &mut *canvas.buffer;
     if w <= 0 || h <= 0 {
         return;
     }

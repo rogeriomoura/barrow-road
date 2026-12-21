@@ -4,11 +4,11 @@ use winit::dpi::PhysicalPosition;
 
 use crate::bench::{run_bench, BenchScene};
 use crate::camera::Camera;
-use crate::frame::paint;
+use crate::frame::{paint, Hud};
 use crate::hud::inventory::{bag_cell, bag_menu};
 use crate::hud::menus::open_menu;
 use crate::hud::sheets::{bag_chrome, Sheet};
-use crate::hud::worldmap::paint_world_map;
+use crate::hud::widgets::Canvas;
 use crate::layout::{layout, FrameSize};
 use crate::net::{spawn_net, Cmd};
 use crate::render::composite::{composite, upscale};
@@ -204,25 +204,27 @@ pub(crate) fn take_shot(name: String, addr: String, password: String, plan: Shot
         )
     });
     let cursor = plan.cursor.map(|(x, y)| PhysicalPosition::new(x, y));
+    let hud = Hud {
+        cursor,
+        sheet: plan.sheet,
+        menu: menu.as_ref(),
+        world_map: plan.world_map,
+        ..Hud::default()
+    };
+    let mut canvas = Canvas {
+        buffer: &mut frame,
+        width: size.width,
+        height: size.height,
+    };
     paint(
-        &mut frame,
-        size.width,
-        size.height,
+        &mut canvas,
         &mut scene,
         &mut view,
         &plan.camera,
-        "",
-        cursor,
+        hud,
         now,
         time_secs,
-        plan.sheet,
-        menu.as_ref(),
-        None,
     );
-    if plan.world_map && view.you.is_some() {
-        let layout = layout(size.width, size.height);
-        paint_world_map(&mut frame, size.width, size.height, &layout, &view, now);
-    }
     let mut screen = vec![0u32; (size.screen_w * size.screen_h) as usize];
     if scene.live {
         let layout = layout(size.width, size.height);

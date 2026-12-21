@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use barrow_proto::proto::ItemKind;
 
 use crate::hud::quest_marks::QuestMark;
-use crate::hud::widgets::{blend_rect, stroke_rect};
+use crate::hud::widgets::{blend_rect, stroke_rect, Canvas};
 use crate::icons::hud::{hud_layers, HudIcon, GHOST};
 use crate::icons::items::{icon_layers, tint, ICON_OUTLINE};
 use crate::layout::{FrameSize, HitBox};
@@ -392,25 +392,21 @@ pub(crate) fn flush_overlays(screen: &mut [u32], size: FrameSize) {
         h: rect.h * scale,
     };
     let mut texts = Vec::new();
+    let mut canvas = Canvas {
+        buffer: screen,
+        width: size.screen_w,
+        height: size.screen_h,
+    };
     for item in items {
         match item {
             Overlay::Shade(rect, color, alpha) => {
-                blend_rect(
-                    screen,
-                    size.screen_w,
-                    size.screen_h,
-                    physical(rect),
-                    color,
-                    alpha,
-                );
+                blend_rect(&mut canvas, physical(rect), color, alpha);
             }
             Overlay::Edge(rect, color) => {
                 let rect = physical(rect);
                 for ring in 0..scale {
                     stroke_rect(
-                        screen,
-                        size.screen_w,
-                        size.screen_h,
+                        &mut canvas,
                         rect.x + ring,
                         rect.y + ring,
                         rect.w - ring * 2,
@@ -422,5 +418,5 @@ pub(crate) fn flush_overlays(screen: &mut [u32], size: FrameSize) {
             Overlay::Text(run) => texts.push(run),
         }
     }
-    draw_runs(screen, size, &texts);
+    draw_runs(canvas.buffer, size, &texts);
 }

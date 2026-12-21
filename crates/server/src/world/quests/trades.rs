@@ -2,6 +2,7 @@ use crate::proto::{ItemKind, QuestId, SideStage};
 
 use crate::world::crafting::{grade_name, metal_name, wood_name};
 use crate::world::quests::Lend;
+use crate::world::quests::Line;
 use crate::world::World;
 
 pub(crate) const TIMBER_LOGS: u32 = 6;
@@ -83,9 +84,11 @@ impl World {
                     ItemKind::Log,
                     TIMBER_LOGS,
                     TIMBER_COINS,
-                    npc_id,
-                    "Holt",
-                    "Six logs. The fence will hold. Take these coins.",
+                    Line {
+                        npc: npc_id,
+                        name: "Holt",
+                        text: "Six logs. The fence will hold. Take these coins.",
+                    },
                 );
             }
             "Teach me." => self.accept_watch(id, npc_id),
@@ -182,9 +185,11 @@ impl World {
                     ItemKind::Ore,
                     QUARRY_ORE,
                     QUARRY_COINS,
-                    npc_id,
-                    "Sela",
-                    "Four copper ore. The footing will hold. Take these coins.",
+                    Line {
+                        npc: npc_id,
+                        name: "Sela",
+                        text: "Four copper ore. The footing will hold. Take these coins.",
+                    },
                 );
             }
             "Teach me." => self.accept_edge(id, npc_id),
@@ -297,9 +302,11 @@ impl World {
                     ItemKind::Fish,
                     CATCH_FISH,
                     CATCH_COINS,
-                    npc_id,
-                    "Nim",
-                    "Three fish. The wheel will quiet down. Take these coins.",
+                    Line {
+                        npc: npc_id,
+                        name: "Nim",
+                        text: "Three fish. The wheel will quiet down. Take these coins.",
+                    },
                 );
             }
             "Teach me." => self.accept_supper(id, npc_id),
@@ -320,9 +327,11 @@ impl World {
                     ItemKind::CookedFish,
                     3,
                     30,
-                    npc_id,
-                    "Nim",
-                    "Three cooked fish. The grease will keep. Take these coins.",
+                    Line {
+                        npc: npc_id,
+                        name: "Nim",
+                        text: "Three cooked fish. The grease will keep. Take these coins.",
+                    },
                 );
             }
             _ => self.clear_dialogue(id),
@@ -385,7 +394,17 @@ impl World {
             grade_name(grade),
             wood_name(tier)
         );
-        self.finish_piece(id, QuestId::Watch, index, pay, npc_id, "Holt", &text);
+        self.finish_piece(
+            id,
+            QuestId::Watch,
+            index,
+            pay,
+            Line {
+                npc: npc_id,
+                name: "Holt",
+                text: &text,
+            },
+        );
     }
 
     fn talk_sela_later(&mut self, id: u64, npc_id: u64) {
@@ -475,7 +494,17 @@ impl World {
         } else {
             QuestId::Edge
         };
-        self.finish_piece(id, quest, index, pay, npc_id, "Sela", &text);
+        self.finish_piece(
+            id,
+            quest,
+            index,
+            pay,
+            Line {
+                npc: npc_id,
+                name: "Sela",
+                text: &text,
+            },
+        );
     }
 
     fn talk_nim_later(&mut self, id: u64, npc_id: u64) {

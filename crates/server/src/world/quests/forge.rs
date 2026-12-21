@@ -7,6 +7,7 @@ use crate::quests::{
 use crate::world::crafting::{grade_name, metal_name};
 use crate::world::npcs::ID_MARSHAL;
 use crate::world::quests::Lend;
+use crate::world::quests::Line;
 use crate::world::World;
 
 const BELLOWS_COINS: u32 = 40;
@@ -153,9 +154,11 @@ impl World {
             ItemKind::Hide,
             BELLOWS_HIDES,
             BELLOWS_COINS,
-            npc_id,
-            "Sela",
-            "Hear it draw? Now it can melt anything you bring. Take these coins.",
+            Line {
+                npc: npc_id,
+                name: "Sela",
+                text: "Hear it draw? Now it can melt anything you bring. Take these coins.",
+            },
         );
     }
 
@@ -310,9 +313,11 @@ impl World {
             ItemKind::Coal,
             taken,
             DEEP_CUT_COINS,
-            npc_id,
-            "Tam",
-            "Six. That'll feed the furnace a week. Take these coins.",
+            Line {
+                npc: npc_id,
+                name: "Tam",
+                text: "Six. That'll feed the furnace a week. Take these coins.",
+            },
         );
     }
 
@@ -399,9 +404,11 @@ impl World {
             QuestId::WatchMail,
             index,
             pay,
-            ID_MARSHAL,
-            "Marshal",
-            &text,
+            Line {
+                npc: ID_MARSHAL,
+                name: "Marshal",
+                text: &text,
+            },
         );
     }
 

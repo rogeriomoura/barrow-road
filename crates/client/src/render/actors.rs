@@ -245,10 +245,7 @@ pub(crate) fn draw_look(p: &mut Painter, look: Look, at: P3, pose: &anim::Pose) 
             (tunic, trim, skin),
             &dress,
             pose,
-            None,
-            None,
-            Worn::default(),
-            None,
+            Kit::default(),
             Build::male(),
         ),
         Look::Beast {
@@ -260,19 +257,25 @@ pub(crate) fn draw_look(p: &mut Painter, look: Look, at: P3, pose: &anim::Pose) 
     }
 }
 
+/// What a figure wears, and the tool it works with (and how far through the
+/// stroke it is).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Kit {
+    pub(crate) weapon: Option<Gear>,
+    pub(crate) armor: Option<Gear>,
+    pub(crate) worn: Worn,
+    pub(crate) work: Option<(ResourceKind, f32)>,
+}
+
 pub(crate) fn draw_figure(
     p: &mut Painter,
-    x: f32,
-    y: f32,
-    feet: f32,
-    _look: (u32, u32, u32),
+    at: P3,
     pose: &anim::Pose,
-    weapon: Option<Gear>,
-    armor: Option<Gear>,
-    worn: Worn,
+    kit: Kit,
     appearance: Appearance,
-    work: Option<(ResourceKind, f32)>,
 ) {
+    let worn = kit.worn;
+    let armor = kit.armor;
     let appearance = appearance.sanitized();
     let hat = match worn.head {
         Some(gear) if gear.kind == ItemKind::Helm => {
@@ -313,14 +316,11 @@ pub(crate) fn draw_figure(
     };
     draw_human(
         p,
-        (x, y, feet),
+        at,
         (cloth, shade(cloth, 58), appearance.skin_rgb()),
         &dress,
         pose,
-        weapon,
-        armor,
-        worn,
-        work,
+        kit,
         build,
     );
 }
@@ -382,12 +382,15 @@ fn draw_human(
     colors: (u32, u32, u32),
     dress: &Dress,
     pose: &anim::Pose,
-    weapon: Option<Gear>,
-    armor: Option<Gear>,
-    worn: Worn,
-    work: Option<(ResourceKind, f32)>,
+    kit: Kit,
     build: Build,
 ) {
+    let Kit {
+        weapon,
+        armor,
+        worn,
+        work,
+    } = kit;
     let (x, y, feet) = at;
     let (tunic, trim, skin_color) = colors;
     let bones = dress.bones;
@@ -410,14 +413,28 @@ fn draw_human(
         let knee = bend(hip, ankle, 0.205, 0.205, f);
         let toe = add(sub(ankle, (0.0, 0.0, 0.045)), scale(f, 0.035));
         if bones {
-            draw_prism(p, hip, knee, round(0.02), round(0.016), f, 5, bone, false);
-            draw_ellipsoid(p, knee, axes, (0.026, 0.026, 0.026), 5, 2, FULL_TURN, bone);
             draw_prism(
                 p,
+                (hip, knee),
+                (round(0.02), round(0.016)),
+                f,
+                5,
+                bone,
+                false,
+            );
+            draw_ellipsoid(
+                p,
                 knee,
-                ankle,
-                round(0.017),
-                round(0.013),
+                axes,
+                (0.026, 0.026, 0.026),
+                (5, 2),
+                FULL_TURN,
+                bone,
+            );
+            draw_prism(
+                p,
+                (knee, ankle),
+                (round(0.017), round(0.013)),
                 f,
                 5,
                 bone,
@@ -431,10 +448,11 @@ fn draw_human(
         if !robe {
             draw_prism(
                 p,
-                hip,
-                knee,
-                (0.064 * build.hip, 0.056 * build.hip),
-                round(0.05 * build.hip),
+                (hip, knee),
+                (
+                    (0.064 * build.hip, 0.056 * build.hip),
+                    round(0.05 * build.hip),
+                ),
                 f,
                 7,
                 legs,
@@ -442,10 +460,8 @@ fn draw_human(
             );
             draw_prism(
                 p,
-                knee,
-                ankle,
-                round(0.048 * build.hip),
-                round(0.04 * build.hip),
+                (knee, ankle),
+                (round(0.048 * build.hip), round(0.04 * build.hip)),
                 f,
                 7,
                 legs,
@@ -454,10 +470,8 @@ fn draw_human(
         }
         draw_prism(
             p,
-            sub(ankle, (0.0, 0.0, 0.05)),
-            add(ankle, (0.0, 0.0, 0.09)),
-            round(0.05),
-            round(0.047),
+            (sub(ankle, (0.0, 0.0, 0.05)), add(ankle, (0.0, 0.0, 0.09))),
+            (round(0.05), round(0.047)),
             f,
             7,
             boots,
@@ -475,17 +489,14 @@ fn draw_human(
             chest((0.0, 0.0, 0.47)),
             axes,
             (0.06, 0.1, 0.04),
-            7,
-            3,
+            (7, 3),
             FULL_TURN,
             bone,
         );
         draw_prism(
             p,
-            chest((-0.02, 0.0, 0.47)),
-            chest((-0.03, 0.0, 0.74)),
-            round(0.024),
-            round(0.02),
+            (chest((-0.02, 0.0, 0.47)), chest((-0.03, 0.0, 0.74))),
+            (round(0.024), round(0.02)),
             f,
             5,
             bone,
@@ -495,10 +506,8 @@ fn draw_human(
             let w = 0.105 + i as f32 * 0.012;
             draw_prism(
                 p,
-                chest((0.0, 0.0, z)),
-                chest((0.0, 0.0, z + 0.022)),
-                (0.075, w),
-                (0.075, w),
+                (chest((0.0, 0.0, z)), chest((0.0, 0.0, z + 0.022))),
+                ((0.075, w), (0.075, w)),
                 f,
                 8,
                 bone,
@@ -516,10 +525,8 @@ fn draw_human(
         if robe {
             draw_prism(
                 p,
-                chest((0.0, 0.0, 0.07)),
-                chest((0.0, 0.0, 0.5)),
-                (0.17, 0.2),
-                (0.11, 0.15),
+                (chest((0.0, 0.0, 0.07)), chest((0.0, 0.0, 0.5))),
+                ((0.17, 0.2), (0.11, 0.15)),
                 f,
                 10,
                 shirt,
@@ -527,10 +534,8 @@ fn draw_human(
             );
             draw_prism(
                 p,
-                chest((0.0, 0.0, 0.07)),
-                chest((0.0, 0.0, 0.1)),
-                (0.174, 0.204),
-                (0.17, 0.2),
+                (chest((0.0, 0.0, 0.07)), chest((0.0, 0.0, 0.1))),
+                ((0.174, 0.204), (0.17, 0.2)),
                 f,
                 10,
                 cloth(shade(tunic, 72)),
@@ -539,10 +544,11 @@ fn draw_human(
         } else {
             draw_prism(
                 p,
-                chest((0.0, 0.0, 0.33)),
-                chest((0.0, 0.0, 0.5)),
-                (0.12 * build.hip, 0.16 * build.hip),
-                (0.1 * build.shoulder, 0.142 * build.shoulder),
+                (chest((0.0, 0.0, 0.33)), chest((0.0, 0.0, 0.5))),
+                (
+                    (0.12 * build.hip, 0.16 * build.hip),
+                    (0.1 * build.shoulder, 0.142 * build.shoulder),
+                ),
                 f,
                 10,
                 shirt,
@@ -554,10 +560,11 @@ fn draw_human(
         if bare_chest {
             draw_prism(
                 p,
-                chest((0.0, 0.0, 0.47)),
-                chest((0.0, 0.0, 0.73)),
-                (0.098 * build.shoulder, 0.138 * build.shoulder),
-                (0.108 * build.shoulder, 0.165 * build.shoulder),
+                (chest((0.0, 0.0, 0.47)), chest((0.0, 0.0, 0.73))),
+                (
+                    (0.098 * build.shoulder, 0.138 * build.shoulder),
+                    (0.108 * build.shoulder, 0.165 * build.shoulder),
+                ),
                 f,
                 10,
                 shirt,
@@ -569,8 +576,7 @@ fn draw_human(
                     chest((0.115, 0.0, 0.6)),
                     axes,
                     (0.045, 0.07, 0.04),
-                    8,
-                    4,
+                    (8, 4),
                     FULL_TURN,
                     shirt,
                 );
@@ -600,10 +606,8 @@ fn draw_human(
         };
         draw_prism(
             p,
-            chest((0.0, 0.0, 0.47)),
-            chest((0.0, 0.0, 0.512)),
-            band,
-            band,
+            (chest((0.0, 0.0, 0.47)), chest((0.0, 0.0, 0.512))),
+            (band, band),
             f,
             10,
             cloth(belt),
@@ -668,10 +672,8 @@ fn draw_human(
             ];
             draw_prism(
                 p,
-                path[0],
-                path[1],
-                round(0.013),
-                round(0.013),
+                (path[0], path[1]),
+                (round(0.013), round(0.013)),
                 f,
                 4,
                 strap,
@@ -679,10 +681,8 @@ fn draw_human(
             );
             draw_prism(
                 p,
-                path[1],
-                path[2],
-                round(0.013),
-                round(0.013),
+                (path[1], path[2]),
+                (round(0.013), round(0.013)),
                 f,
                 4,
                 strap,
@@ -790,13 +790,19 @@ fn draw_human(
             body.dir((-1.0, side * 0.5, -0.2)),
         );
         if bones {
-            draw_ellipsoid(p, shoulder, axes, (0.03, 0.03, 0.03), 5, 2, FULL_TURN, bone);
-            draw_prism(
+            draw_ellipsoid(
                 p,
                 shoulder,
-                elbow,
-                round(0.017),
-                round(0.014),
+                axes,
+                (0.03, 0.03, 0.03),
+                (5, 2),
+                FULL_TURN,
+                bone,
+            );
+            draw_prism(
+                p,
+                (shoulder, elbow),
+                (round(0.017), round(0.014)),
                 f,
                 5,
                 bone,
@@ -804,16 +810,14 @@ fn draw_human(
             );
             draw_prism(
                 p,
-                elbow,
-                hand,
-                round(0.015),
-                round(0.012),
+                (elbow, hand),
+                (round(0.015), round(0.012)),
                 f,
                 5,
                 bone,
                 false,
             );
-            draw_ellipsoid(p, hand, axes, (0.024, 0.02, 0.03), 5, 2, FULL_TURN, bone);
+            draw_ellipsoid(p, hand, axes, (0.024, 0.02, 0.03), (5, 2), FULL_TURN, bone);
             continue;
         }
         draw_ellipsoid(
@@ -821,17 +825,14 @@ fn draw_human(
             shoulder,
             axes,
             (0.058, 0.06, 0.05),
-            7,
-            3,
+            (7, 3),
             FULL_TURN,
             sleeve,
         );
         draw_prism(
             p,
-            shoulder,
-            elbow,
-            round(0.046),
-            round(0.041),
+            (shoulder, elbow),
+            (round(0.046), round(0.041)),
             f,
             7,
             sleeve,
@@ -839,10 +840,8 @@ fn draw_human(
         );
         draw_prism(
             p,
-            elbow,
-            hand,
-            round(0.04),
-            round(0.033),
+            (elbow, hand),
+            (round(0.04), round(0.033)),
             f,
             7,
             shirt,
@@ -853,8 +852,7 @@ fn draw_human(
             sub(hand, (0.0, 0.0, 0.015)),
             axes,
             (0.036, 0.032, 0.04),
-            6,
-            3,
+            (6, 3),
             FULL_TURN,
             skin,
         );
@@ -863,10 +861,11 @@ fn draw_human(
     let head = body.at((0.005, 0.0, 0.865), offset(Limb::Head));
     draw_prism(
         p,
-        chest((0.0, 0.0, 0.715)),
-        sub(head, (0.0, 0.0, 0.06)),
-        round(if bones { 0.022 } else { 0.04 }),
-        round(if bones { 0.02 } else { 0.036 }),
+        (chest((0.0, 0.0, 0.715)), sub(head, (0.0, 0.0, 0.06))),
+        (
+            round(if bones { 0.022 } else { 0.04 }),
+            round(if bones { 0.02 } else { 0.036 }),
+        ),
         f,
         6,
         skin,
@@ -900,10 +899,8 @@ fn draw_human(
                     let tip = add(left, scale(f, 0.12));
                     draw_prism(
                         p,
-                        nock,
-                        tip,
-                        round(0.006),
-                        round(0.006),
+                        (nock, tip),
+                        (round(0.006), round(0.006)),
                         f,
                         4,
                         flat(0x8a6a44),
@@ -911,10 +908,8 @@ fn draw_human(
                     );
                     draw_prism(
                         p,
-                        tip,
-                        add(tip, scale(f, 0.035)),
-                        round(0.011),
-                        round(0.001),
+                        (tip, add(tip, scale(f, 0.035))),
+                        (round(0.011), round(0.001)),
                         f,
                         4,
                         flat(0x9aa0a8),
@@ -961,17 +956,14 @@ fn draw_human(
                 chest((-0.06, -0.2, 0.76)),
                 axes,
                 (0.13, 0.095, 0.1),
-                7,
-                4,
+                (7, 4),
                 FULL_TURN,
                 sack,
             );
             draw_prism(
                 p,
-                chest((-0.18, -0.2, 0.79)),
-                chest((-0.23, -0.2, 0.82)),
-                round(0.03),
-                round(0.042),
+                (chest((-0.18, -0.2, 0.79)), chest((-0.23, -0.2, 0.82))),
+                (round(0.03), round(0.042)),
                 f,
                 5,
                 sack,
@@ -990,10 +982,8 @@ fn draw_human(
             let rim = sub(left, (0.0, 0.0, 0.07));
             draw_prism(
                 p,
-                sub(rim, (0.0, 0.0, 0.12)),
-                rim,
-                round(0.05),
-                round(0.062),
+                (sub(rim, (0.0, 0.0, 0.12)), rim),
+                (round(0.05), round(0.062)),
                 f,
                 7,
                 wood,
@@ -1001,10 +991,8 @@ fn draw_human(
             );
             draw_prism(
                 p,
-                add(rim, (0.0, 0.0, -0.035)),
-                add(rim, (0.0, 0.0, -0.02)),
-                round(0.06),
-                round(0.064),
+                (add(rim, (0.0, 0.0, -0.035)), add(rim, (0.0, 0.0, -0.02))),
+                (round(0.06), round(0.064)),
                 f,
                 7,
                 flat(0x4a4e54),
@@ -1013,10 +1001,8 @@ fn draw_human(
             for side in [-1.0, 1.0] {
                 draw_prism(
                     p,
-                    add(rim, scale(r, side * 0.06)),
-                    left,
-                    round(0.005),
-                    round(0.005),
+                    (add(rim, scale(r, side * 0.06)), left),
+                    (round(0.005), round(0.005)),
                     f,
                     3,
                     flat(0x4a4e54),
@@ -1060,10 +1046,8 @@ fn draw_leg_armour(
             let metal = flat(gear_color(&gear));
             draw_prism(
                 p,
-                hip,
-                knee,
-                (0.074, 0.066),
-                round(0.058),
+                (hip, knee),
+                ((0.074, 0.066), round(0.058)),
                 forward,
                 6,
                 metal,
@@ -1071,10 +1055,8 @@ fn draw_leg_armour(
             );
             draw_prism(
                 p,
-                knee,
-                ankle,
-                round(0.056),
-                round(0.048),
+                (knee, ankle),
+                (round(0.056), round(0.048)),
                 forward,
                 6,
                 metal,
@@ -1082,10 +1064,8 @@ fn draw_leg_armour(
             );
             draw_prism(
                 p,
-                sub(knee, (0.0, 0.0, 0.012)),
-                add(knee, (0.0, 0.0, 0.012)),
-                round(0.064),
-                round(0.064),
+                (sub(knee, (0.0, 0.0, 0.012)), add(knee, (0.0, 0.0, 0.012))),
+                (round(0.064), round(0.064)),
                 forward,
                 6,
                 trim,
@@ -1096,10 +1076,8 @@ fn draw_leg_armour(
             let leather = cloth(hide_leather(gear.tier));
             draw_prism(
                 p,
-                hip,
-                knee,
-                (0.072, 0.064),
-                round(0.056),
+                (hip, knee),
+                ((0.072, 0.064), round(0.056)),
                 forward,
                 6,
                 leather,
@@ -1125,10 +1103,8 @@ fn draw_hide_body(p: &mut Painter, body: &Body, torso: P3, gear: Gear) {
     let trim = flat(grade_trim(gear.grade));
     draw_prism(
         p,
-        chest((0.0, 0.0, 0.42)),
-        chest((0.0, 0.0, 0.74)),
-        (0.114, 0.158),
-        (0.12, 0.17),
+        (chest((0.0, 0.0, 0.42)), chest((0.0, 0.0, 0.74))),
+        ((0.114, 0.158), (0.12, 0.17)),
         f,
         8,
         leather,
@@ -1136,10 +1112,8 @@ fn draw_hide_body(p: &mut Painter, body: &Body, torso: P3, gear: Gear) {
     );
     draw_prism(
         p,
-        chest((0.0, 0.0, 0.4)),
-        chest((0.0, 0.0, 0.44)),
-        (0.122, 0.166),
-        (0.116, 0.16),
+        (chest((0.0, 0.0, 0.4)), chest((0.0, 0.0, 0.44))),
+        ((0.122, 0.166), (0.116, 0.16)),
         f,
         8,
         trim,
@@ -1161,10 +1135,8 @@ fn draw_hide_body(p: &mut Painter, body: &Body, torso: P3, gear: Gear) {
         for z in [0.56, 0.66] {
             draw_prism(
                 p,
-                chest((0.0, 0.0, z)),
-                chest((0.0, 0.0, z + 0.03)),
-                (0.124, 0.172),
-                (0.12, 0.166),
+                (chest((0.0, 0.0, z)), chest((0.0, 0.0, z + 0.03))),
+                ((0.124, 0.172), (0.12, 0.166)),
                 f,
                 8,
                 metal,
@@ -1179,10 +1151,8 @@ fn draw_hide_cap(p: &mut Painter, body: &Body, head: P3, gear: Gear) {
     let trim = flat(grade_trim(gear.grade));
     draw_prism(
         p,
-        near((-0.01, 0.0, 0.0)),
-        near((-0.01, 0.0, 0.018)),
-        (0.108, 0.098),
-        (0.104, 0.094),
+        (near((-0.01, 0.0, 0.0)), near((-0.01, 0.0, 0.018))),
+        ((0.108, 0.098), (0.104, 0.094)),
         body.forward,
         7,
         trim,
@@ -1205,10 +1175,8 @@ fn draw_hide_cap(p: &mut Painter, body: &Body, head: P3, gear: Gear) {
     } else {
         draw_prism(
             p,
-            near((-0.01, 0.0, 0.07)),
-            near((-0.01, 0.0, 0.09)),
-            (0.09, 0.08),
-            (0.07, 0.06),
+            (near((-0.01, 0.0, 0.07)), near((-0.01, 0.0, 0.09))),
+            ((0.09, 0.08), (0.07, 0.06)),
             body.forward,
             6,
             metal,
@@ -1233,8 +1201,7 @@ fn draw_shield(p: &mut Painter, at: P3, axes: [P3; 3], gear: Gear) {
         add(at, scale(axes[0], 0.016)),
         axes,
         (0.018, 0.018, 0.018),
-        5,
-        2,
+        (5, 2),
         FULL_TURN,
         rim,
     );
@@ -1249,10 +1216,8 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32, sli
     let trim = flat(edge);
     draw_prism(
         p,
-        chest((0.0, 0.0, 0.4)),
-        chest((0.0, 0.0, 0.745)),
-        w(0.108, 0.15),
-        w(0.112, 0.172),
+        (chest((0.0, 0.0, 0.4)), chest((0.0, 0.0, 0.745))),
+        (w(0.108, 0.15), w(0.112, 0.172)),
         f,
         10,
         rings,
@@ -1260,10 +1225,8 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32, sli
     );
     draw_prism(
         p,
-        chest((0.0, 0.0, 0.31)),
-        chest((0.0, 0.0, 0.41)),
-        w(0.136, 0.176),
-        w(0.112, 0.152),
+        (chest((0.0, 0.0, 0.31)), chest((0.0, 0.0, 0.41))),
+        (w(0.136, 0.176), w(0.112, 0.152)),
         f,
         10,
         rings,
@@ -1272,10 +1235,8 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32, sli
     for (z, width) in [(0.555, 0.162), (0.645, 0.169)] {
         draw_prism(
             p,
-            chest((0.0, 0.0, z)),
-            chest((0.0, 0.0, z + 0.012)),
-            w(0.113, width),
-            w(0.113, width),
+            (chest((0.0, 0.0, z)), chest((0.0, 0.0, z + 0.012))),
+            (w(0.113, width), w(0.113, width)),
             f,
             10,
             rows,
@@ -1284,10 +1245,8 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32, sli
     }
     draw_prism(
         p,
-        chest((0.0, 0.0, 0.305)),
-        chest((0.0, 0.0, 0.33)),
-        w(0.139, 0.179),
-        w(0.136, 0.176),
+        (chest((0.0, 0.0, 0.305)), chest((0.0, 0.0, 0.33))),
+        (w(0.139, 0.179), w(0.136, 0.176)),
         f,
         10,
         trim,
@@ -1295,10 +1254,8 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32, sli
     );
     draw_prism(
         p,
-        chest((0.0, 0.0, 0.725)),
-        chest((0.0, 0.0, 0.76)),
-        w(0.1, 0.13),
-        w(0.07, 0.085),
+        (chest((0.0, 0.0, 0.725)), chest((0.0, 0.0, 0.76))),
+        (w(0.1, 0.13), w(0.07, 0.085)),
         f,
         8,
         trim,
@@ -1310,8 +1267,7 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32, sli
             chest((0.0, side * 0.17 * slim, 0.705)),
             body.axes(),
             scale((0.072, 0.07, 0.052), slim),
-            7,
-            3,
+            (7, 3),
             (-0.35, FRAC_PI_2),
             flat(mix_color(metal, 0xffffff, 0.12)),
         );
@@ -1350,10 +1306,8 @@ fn draw_cloak(p: &mut Painter, body: &Body, torso: P3, color: u32, pose: &anim::
     }
     draw_prism(
         p,
-        chest((0.0, 0.0, 0.69)),
-        chest((0.0, 0.0, 0.765)),
-        (0.118, 0.176),
-        (0.07, 0.094),
+        (chest((0.0, 0.0, 0.69)), chest((0.0, 0.0, 0.765))),
+        ((0.118, 0.176), (0.07, 0.094)),
         body.forward,
         10,
         outside,
@@ -1379,15 +1333,14 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
         FaceShape::Narrow => ((0.078, 0.062, 0.112), 0.021),
         FaceShape::Open => ((0.088, 0.076, 0.1), 0.03),
     };
-    draw_ellipsoid(p, head, axes, head_r, 9, 5, FULL_TURN, skin);
+    draw_ellipsoid(p, head, axes, head_r, (9, 5), FULL_TURN, skin);
     for side in [-1.0, 1.0] {
         draw_ellipsoid(
             p,
             near((0.0, side * 0.078, 0.0)),
             axes,
             (0.016, 0.012, 0.024),
-            4,
-            2,
+            (4, 2),
             FULL_TURN,
             skin,
         );
@@ -1408,18 +1361,15 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
             near((0.008, 0.0, -0.004)),
             axes,
             (0.094, 0.083, 0.102),
-            9,
-            3,
+            (9, 3),
             (-FRAC_PI_2, -0.04),
             cloth(color),
         );
     } else {
         draw_prism(
             p,
-            near((0.075, 0.0, -0.012)),
-            near((0.106, 0.0, -0.03)),
-            round(0.015),
-            round(0.008),
+            (near((0.075, 0.0, -0.012)), near((0.106, 0.0, -0.03))),
+            (round(0.015), round(0.008)),
             f,
             5,
             skin,
@@ -1439,8 +1389,7 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
                 } else {
                     (0.058, 0.07, 0.06)
                 },
-                8,
-                3,
+                (8, 3),
                 (-FRAC_PI_2, 0.3),
                 beard,
             );
@@ -1460,8 +1409,7 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
             near((-0.04, 0.0, -0.006)),
             axes,
             (0.064, 0.082, 0.088),
-            8,
-            4,
+            (8, 4),
             FULL_TURN,
             hair,
         )
@@ -1472,8 +1420,7 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
             near((-0.012, 0.0, 0.024)),
             axes,
             (0.095, 0.083, 0.088),
-            9,
-            3,
+            (9, 3),
             (0.0, FRAC_PI_2),
             hair,
         )
@@ -1490,8 +1437,7 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
                 near((-0.006, 0.0, 0.04)),
                 axes,
                 (0.09, 0.078, 0.05),
-                8,
-                3,
+                (8, 3),
                 (0.0, FRAC_PI_2),
                 hair,
             );
@@ -1501,10 +1447,8 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
             back_hair(p);
             draw_prism(
                 p,
-                near((-0.05, 0.0, -0.02)),
-                near((-0.075, 0.0, -0.17)),
-                (0.055, 0.082),
-                (0.04, 0.09),
+                (near((-0.05, 0.0, -0.02)), near((-0.075, 0.0, -0.17))),
+                ((0.055, 0.082), (0.04, 0.09)),
                 f,
                 7,
                 hair,
@@ -1519,8 +1463,7 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
                 near((-0.085, 0.0, 0.07)),
                 axes,
                 (0.042, 0.042, 0.04),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 hair,
             );
@@ -1531,8 +1474,7 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
                 near((-0.008, 0.0, 0.0)),
                 axes,
                 (0.094, 0.082, 0.1),
-                9,
-                2,
+                (9, 2),
                 (-0.15, 0.45),
                 hair,
             );
@@ -1545,17 +1487,14 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
                 near((-0.03, 0.0, 0.012)),
                 axes,
                 (0.107, 0.097, 0.114),
-                9,
-                5,
+                (9, 5),
                 FULL_TURN,
                 hood,
             );
             draw_prism(
                 p,
-                near((-0.1, 0.0, 0.05)),
-                near((-0.17, 0.0, -0.02)),
-                round(0.045),
-                round(0.006),
+                (near((-0.1, 0.0, 0.05)), near((-0.17, 0.0, -0.02))),
+                (round(0.045), round(0.006)),
                 f,
                 5,
                 hood,
@@ -1563,10 +1502,8 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
             );
             draw_prism(
                 p,
-                near((0.0, 0.0, -0.18)),
-                near((0.0, 0.0, -0.09)),
-                (0.12, 0.172),
-                (0.072, 0.09),
+                (near((0.0, 0.0, -0.18)), near((0.0, 0.0, -0.09))),
+                ((0.12, 0.172), (0.072, 0.09)),
                 f,
                 10,
                 hood,
@@ -1581,17 +1518,14 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
                 near((-0.01, 0.0, 0.03)),
                 axes,
                 (0.097, 0.087, 0.082),
-                9,
-                3,
+                (9, 3),
                 (0.0, FRAC_PI_2),
                 cap,
             );
             draw_prism(
                 p,
-                near((-0.01, 0.0, 0.018)),
-                near((-0.01, 0.0, 0.042)),
-                (0.1, 0.09),
-                (0.1, 0.09),
+                (near((-0.01, 0.0, 0.018)), near((-0.01, 0.0, 0.042))),
+                ((0.1, 0.09), (0.1, 0.09)),
                 f,
                 9,
                 cloth(shade(color, 78)),
@@ -1603,10 +1537,8 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
             let felt = cloth(color);
             draw_prism(
                 p,
-                near((0.0, 0.0, 0.035)),
-                near((0.0, 0.0, 0.05)),
-                round(0.19),
-                round(0.175),
+                (near((0.0, 0.0, 0.035)), near((0.0, 0.0, 0.05))),
+                (round(0.19), round(0.175)),
                 f,
                 10,
                 felt,
@@ -1614,10 +1546,8 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
             );
             draw_prism(
                 p,
-                near((-0.005, 0.0, 0.04)),
-                near((-0.005, 0.0, 0.135)),
-                (0.088, 0.082),
-                (0.07, 0.066),
+                (near((-0.005, 0.0, 0.04)), near((-0.005, 0.0, 0.135))),
+                ((0.088, 0.082), (0.07, 0.066)),
                 f,
                 8,
                 felt,
@@ -1625,10 +1555,8 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
             );
             draw_prism(
                 p,
-                near((-0.005, 0.0, 0.05)),
-                near((-0.005, 0.0, 0.07)),
-                (0.088, 0.082),
-                (0.084, 0.078),
+                (near((-0.005, 0.0, 0.05)), near((-0.005, 0.0, 0.07))),
+                ((0.088, 0.082), (0.084, 0.078)),
                 f,
                 8,
                 cloth(shade(color, 55)),
@@ -1653,17 +1581,14 @@ fn draw_helm(p: &mut Painter, body: &Body, head: P3, metal: u32, plume: Option<u
         near((-0.005, 0.0, 0.016)),
         axes,
         (0.1, 0.092, 0.104),
-        9,
-        3,
+        (9, 3),
         (0.0, FRAC_PI_2),
         steel,
     );
     draw_prism(
         p,
-        near((-0.005, 0.0, 0.006)),
-        near((-0.005, 0.0, 0.026)),
-        (0.112, 0.104),
-        (0.108, 0.1),
+        (near((-0.005, 0.0, 0.006)), near((-0.005, 0.0, 0.026))),
+        ((0.112, 0.104), (0.108, 0.1)),
         f,
         9,
         flat(shade(metal, 80)),
@@ -1679,10 +1604,8 @@ fn draw_helm(p: &mut Painter, body: &Body, head: P3, metal: u32, plume: Option<u
     if let Some(color) = plume {
         draw_prism(
             p,
-            near((-0.01, 0.0, 0.11)),
-            near((-0.12, 0.0, 0.16)),
-            (0.022, 0.03),
-            (0.008, 0.012),
+            (near((-0.01, 0.0, 0.11)), near((-0.12, 0.0, 0.16))),
+            ((0.022, 0.03), (0.008, 0.012)),
             r,
             5,
             cloth(color),
@@ -1700,8 +1623,7 @@ fn draw_skull(p: &mut Painter, body: &Body, head: P3, bone: Paint, eyes: Option<
         near((-0.008, 0.0, 0.015)),
         axes,
         (0.09, 0.08, 0.09),
-        9,
-        5,
+        (9, 5),
         FULL_TURN,
         bone,
     );
@@ -1753,10 +1675,8 @@ fn draw_blade(p: &mut Painter, hand: P3, dir: P3, side: P3, metal: u32, guard: u
     let steel = flat(metal);
     draw_prism(
         p,
-        add(hand, scale(dir, -0.055)),
-        add(hand, scale(dir, 0.04)),
-        round(0.013),
-        round(0.013),
+        (add(hand, scale(dir, -0.055)), add(hand, scale(dir, 0.04))),
+        (round(0.013), round(0.013)),
         side,
         5,
         flat(LEATHER),
@@ -1767,8 +1687,7 @@ fn draw_blade(p: &mut Painter, hand: P3, dir: P3, side: P3, metal: u32, guard: u
         add(hand, scale(dir, -0.066)),
         [dir, side, normal],
         (0.02, 0.02, 0.02),
-        5,
-        3,
+        (5, 3),
         FULL_TURN,
         guard_paint,
     );
@@ -1784,10 +1703,8 @@ fn draw_blade(p: &mut Painter, hand: P3, dir: P3, side: P3, metal: u32, guard: u
     let tip = add(hand, scale(dir, 0.058 + reach));
     draw_prism(
         p,
-        base,
-        shoulder,
-        (0.042, 0.009),
-        (0.036, 0.008),
+        (base, shoulder),
+        ((0.042, 0.009), (0.036, 0.008)),
         side,
         4,
         steel,
@@ -1795,10 +1712,8 @@ fn draw_blade(p: &mut Painter, hand: P3, dir: P3, side: P3, metal: u32, guard: u
     );
     draw_prism(
         p,
-        shoulder,
-        tip,
-        (0.036, 0.008),
-        (0.002, 0.002),
+        (shoulder, tip),
+        ((0.036, 0.008), (0.002, 0.002)),
         side,
         4,
         steel,
@@ -1813,10 +1728,8 @@ fn draw_scabbard(p: &mut Painter, body: &Body, torso: P3) {
     let dir = normalize(sub(mouth, end));
     draw_prism(
         p,
-        end,
-        mouth,
-        (0.02, 0.012),
-        (0.026, 0.014),
+        (end, mouth),
+        ((0.02, 0.012), (0.026, 0.014)),
         body.right,
         5,
         cloth(0x3a2418),
@@ -1830,10 +1743,8 @@ fn draw_blade_hilt(p: &mut Painter, hand: P3, dir: P3, side: P3) {
     let side = normalize(cross(normal, dir));
     draw_prism(
         p,
-        add(hand, scale(dir, -0.06)),
-        add(hand, scale(dir, 0.05)),
-        round(0.012),
-        round(0.012),
+        (add(hand, scale(dir, -0.06)), add(hand, scale(dir, 0.05))),
+        (round(0.012), round(0.012)),
         side,
         5,
         flat(LEATHER),
@@ -1851,8 +1762,7 @@ fn draw_blade_hilt(p: &mut Painter, hand: P3, dir: P3, side: P3) {
         add(hand, scale(dir, 0.06)),
         [dir, side, normal],
         (0.018, 0.018, 0.018),
-        5,
-        3,
+        (5, 3),
         FULL_TURN,
         flat(BRASS),
     );
@@ -1866,10 +1776,8 @@ fn draw_bow(p: &mut Painter, grip: P3, up: P3, back: P3, wood: u32, nock: P3) {
     for arm in [upper, lower] {
         draw_prism(
             p,
-            arm[0],
-            arm[1],
-            round(0.022),
-            round(0.016),
+            (arm[0], arm[1]),
+            (round(0.022), round(0.016)),
             back,
             5,
             limb,
@@ -1877,10 +1785,8 @@ fn draw_bow(p: &mut Painter, grip: P3, up: P3, back: P3, wood: u32, nock: P3) {
         );
         draw_prism(
             p,
-            arm[1],
-            arm[2],
-            round(0.016),
-            round(0.009),
+            (arm[1], arm[2]),
+            (round(0.016), round(0.009)),
             back,
             5,
             limb,
@@ -1889,10 +1795,8 @@ fn draw_bow(p: &mut Painter, grip: P3, up: P3, back: P3, wood: u32, nock: P3) {
     }
     draw_prism(
         p,
-        at(-0.045, 0.0),
-        at(0.045, 0.0),
-        round(0.022),
-        round(0.022),
+        (at(-0.045, 0.0), at(0.045, 0.0)),
+        (round(0.022), round(0.022)),
         back,
         5,
         flat(LEATHER),
@@ -1901,10 +1805,8 @@ fn draw_bow(p: &mut Painter, grip: P3, up: P3, back: P3, wood: u32, nock: P3) {
     let string = flat(0xe0d8c8);
     draw_prism(
         p,
-        upper[2],
-        nock,
-        round(0.0035),
-        round(0.0035),
+        (upper[2], nock),
+        (round(0.0035), round(0.0035)),
         back,
         3,
         string,
@@ -1912,10 +1814,8 @@ fn draw_bow(p: &mut Painter, grip: P3, up: P3, back: P3, wood: u32, nock: P3) {
     );
     draw_prism(
         p,
-        nock,
-        lower[2],
-        round(0.0035),
-        round(0.0035),
+        (nock, lower[2]),
+        (round(0.0035), round(0.0035)),
         back,
         3,
         string,
@@ -1929,10 +1829,8 @@ fn draw_quiver(p: &mut Painter, body: &Body, torso: P3) {
     let top = chest((-0.16, 0.13, 0.8));
     draw_prism(
         p,
-        bottom,
-        top,
-        round(0.038),
-        round(0.044),
+        (bottom, top),
+        (round(0.038), round(0.044)),
         body.forward,
         6,
         cloth(0x6a4428),
@@ -1942,10 +1840,8 @@ fn draw_quiver(p: &mut Painter, body: &Body, torso: P3) {
         let base = add(top, scale(body.right, side));
         draw_prism(
             p,
-            base,
-            add(base, (0.0, 0.0, 0.06 + i as f32 * 0.01)),
-            (0.004, 0.014),
-            (0.002, 0.01),
+            (base, add(base, (0.0, 0.0, 0.06 + i as f32 * 0.01))),
+            ((0.004, 0.014), (0.002, 0.01)),
             body.right,
             3,
             flat(0xe8e0d0),
@@ -1968,10 +1864,11 @@ fn draw_tool(p: &mut Painter, tool: Prop, hand: P3, dir: P3, edge: P3) {
     let top = add(hand, scale(dir, high));
     draw_prism(
         p,
-        add(hand, scale(dir, low)),
-        top,
-        round(0.015),
-        round(if tool == Prop::Rod { 0.005 } else { 0.013 }),
+        (add(hand, scale(dir, low)), top),
+        (
+            round(0.015),
+            round(if tool == Prop::Rod { 0.005 } else { 0.013 }),
+        ),
         edge,
         5,
         wood,
@@ -2000,10 +1897,11 @@ fn draw_tool(p: &mut Painter, tool: Prop, hand: P3, dir: P3, edge: P3) {
             for side in [-1.0, 1.0] {
                 draw_prism(
                     p,
-                    head,
-                    add(head, add(scale(edge, side * 0.15), scale(dir, -0.04))),
-                    round(0.017),
-                    round(0.003),
+                    (
+                        head,
+                        add(head, add(scale(edge, side * 0.15), scale(dir, -0.04))),
+                    ),
+                    (round(0.017), round(0.003)),
                     dir,
                     5,
                     iron,
@@ -2017,8 +1915,7 @@ fn draw_tool(p: &mut Painter, tool: Prop, hand: P3, dir: P3, edge: P3) {
             top,
             [dir, edge, across],
             (0.03, 0.03, 0.03),
-            6,
-            3,
+            (6, 3),
             FULL_TURN,
             cloth(0x5a4028),
         ),
@@ -2026,10 +1923,8 @@ fn draw_tool(p: &mut Painter, tool: Prop, hand: P3, dir: P3, edge: P3) {
             let float = sub(top, (0.0, 0.0, 0.42));
             draw_prism(
                 p,
-                top,
-                float,
-                round(0.003),
-                round(0.003),
+                (top, float),
+                (round(0.003), round(0.003)),
                 edge,
                 3,
                 flat(0xe0e0e0),
@@ -2040,8 +1935,7 @@ fn draw_tool(p: &mut Painter, tool: Prop, hand: P3, dir: P3, edge: P3) {
                 float,
                 [dir, edge, across],
                 (0.018, 0.018, 0.018),
-                5,
-                2,
+                (5, 2),
                 FULL_TURN,
                 flat(0xd04030),
             );
@@ -2071,10 +1965,11 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
         for &(fx, z, tall) in points {
             draw_prism(
                 p,
-                at((fx, 0.0, z), torso),
-                at((fx - 0.04, 0.0, z + tall), torso),
-                (0.035 * s, 0.022 * s),
-                round(0.002),
+                (
+                    at((fx, 0.0, z), torso),
+                    at((fx - 0.04, 0.0, z + tall), torso),
+                ),
+                ((0.035 * s, 0.022 * s), round(0.002)),
                 f,
                 4,
                 paint,
@@ -2095,8 +1990,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((0.12, 0.0, 0.42), torso),
                 axes,
                 scale((0.18, 0.125, 0.15), s),
-                9,
-                5,
+                (9, 5),
                 FULL_TURN,
                 fur,
             );
@@ -2105,8 +1999,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((-0.15, 0.0, 0.4), torso),
                 axes,
                 scale((0.18, 0.1, 0.11), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
@@ -2115,8 +2008,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((0.0, 0.0, 0.34), torso),
                 axes,
                 scale((0.2, 0.08, 0.06), s),
-                7,
-                3,
+                (7, 3),
                 FULL_TURN,
                 pale,
             );
@@ -2135,10 +2027,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             let head = at((0.36, 0.0, 0.56), head_shift);
             draw_prism(
                 p,
-                at((0.2, 0.0, 0.47), torso),
-                head,
-                scale2(0.11, 0.1, s),
-                scale2(0.075, 0.07, s),
+                (at((0.2, 0.0, 0.47), torso), head),
+                (scale2(0.11, 0.1, s), scale2(0.075, 0.07, s)),
                 UP,
                 7,
                 fur,
@@ -2149,18 +2039,18 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 head,
                 axes,
                 scale((0.1, 0.085, 0.085), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
             let tip = add(head, lean((0.21, 0.0, -0.045)));
             draw_prism(
                 p,
-                add(head, lean((0.05, 0.0, -0.015))),
-                tip,
-                scale2(if fox { 0.045 } else { 0.055 }, 0.05, s),
-                scale2(if fox { 0.016 } else { 0.025 }, 0.022, s),
+                (add(head, lean((0.05, 0.0, -0.015))), tip),
+                (
+                    scale2(if fox { 0.045 } else { 0.055 }, 0.05, s),
+                    scale2(if fox { 0.016 } else { 0.025 }, 0.022, s),
+                ),
                 UP,
                 6,
                 fur,
@@ -2168,10 +2058,11 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             );
             draw_prism(
                 p,
-                add(head, lean((0.05, 0.0, -0.05))),
-                add(tip, lean((-0.02, 0.0, -0.02))),
-                scale2(0.03, 0.04, s),
-                round(0.012 * s),
+                (
+                    add(head, lean((0.05, 0.0, -0.05))),
+                    add(tip, lean((-0.02, 0.0, -0.02))),
+                ),
+                (scale2(0.03, 0.04, s), round(0.012 * s)),
                 UP,
                 5,
                 pale,
@@ -2182,8 +2073,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 tip,
                 axes,
                 scale((0.02, 0.024, 0.02), s),
-                5,
-                2,
+                (5, 2),
                 FULL_TURN,
                 flat(0x161010),
             );
@@ -2198,17 +2088,21 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 let ear = add(head, lean((-0.02, side * 0.05, 0.06)));
                 draw_prism(
                     p,
-                    ear,
-                    add(
+                    (
                         ear,
-                        lean((-0.015, side * 0.016, if fox { 0.11 } else { 0.085 })),
+                        add(
+                            ear,
+                            lean((-0.015, side * 0.016, if fox { 0.11 } else { 0.085 })),
+                        ),
                     ),
-                    if fox {
-                        scale2(0.045, 0.026, s)
-                    } else {
-                        scale2(0.03, 0.02, s)
-                    },
-                    round(0.002),
+                    (
+                        if fox {
+                            scale2(0.045, 0.026, s)
+                        } else {
+                            scale2(0.03, 0.02, s)
+                        },
+                        round(0.002),
+                    ),
                     f,
                     4,
                     dark,
@@ -2226,10 +2120,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             let end = add(mid, lean((-0.1 * bush, wag, -0.13)));
             draw_prism(
                 p,
-                tail,
-                mid,
-                round(0.04 * s),
-                round(0.055 * s * bush),
+                (tail, mid),
+                (round(0.04 * s), round(0.055 * s * bush)),
                 UP,
                 6,
                 fur,
@@ -2237,10 +2129,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             );
             draw_prism(
                 p,
-                mid,
-                end,
-                round(0.055 * s * bush),
-                round(0.038 * s * bush),
+                (mid, end),
+                (round(0.055 * s * bush), round(0.038 * s * bush)),
                 UP,
                 6,
                 fur,
@@ -2251,8 +2141,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 end,
                 axes,
                 scale((0.045, 0.04, 0.045), s * bush),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 pale,
             );
@@ -2264,8 +2153,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((0.08, 0.0, 0.37), torso),
                 axes,
                 scale((0.22, 0.16, 0.18), s),
-                9,
-                5,
+                (9, 5),
                 FULL_TURN,
                 fur,
             );
@@ -2274,8 +2162,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((-0.16, 0.0, 0.34), torso),
                 axes,
                 scale((0.16, 0.135, 0.14), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
@@ -2296,18 +2183,15 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 head,
                 axes,
                 scale((0.12, 0.105, 0.11), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
             let tip = add(head, lean((0.17, 0.0, -0.05)));
             draw_prism(
                 p,
-                add(head, lean((0.04, 0.0, -0.01))),
-                tip,
-                scale2(0.075, 0.07, s),
-                scale2(0.058, 0.05, s),
+                (add(head, lean((0.04, 0.0, -0.01))), tip),
+                (scale2(0.075, 0.07, s), scale2(0.058, 0.05, s)),
                 f,
                 7,
                 fur,
@@ -2318,8 +2202,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 tip,
                 axes,
                 scale((0.016, 0.06, 0.05), s),
-                7,
-                3,
+                (7, 3),
                 FULL_TURN,
                 cloth(0x9a6a5a),
             );
@@ -2334,10 +2217,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 let ear = add(head, lean((-0.03, side * 0.07, 0.08)));
                 draw_prism(
                     p,
-                    ear,
-                    add(ear, lean((0.03, side * 0.06, 0.03))),
-                    scale2(0.035, 0.02, s),
-                    round(0.003),
+                    (ear, add(ear, lean((0.03, side * 0.06, 0.03)))),
+                    (scale2(0.035, 0.02, s), round(0.003)),
                     f,
                     4,
                     dark,
@@ -2348,10 +2229,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 let point = add(bend_at, lean((0.0, side * 0.005, 0.07)));
                 draw_prism(
                     p,
-                    root,
-                    bend_at,
-                    round(0.017 * s),
-                    round(0.012 * s),
+                    (root, bend_at),
+                    (round(0.017 * s), round(0.012 * s)),
                     f,
                     5,
                     flat(IVORY),
@@ -2359,10 +2238,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 );
                 draw_prism(
                     p,
-                    bend_at,
-                    point,
-                    round(0.012 * s),
-                    round(0.002),
+                    (bend_at, point),
+                    (round(0.012 * s), round(0.002)),
                     f,
                     5,
                     flat(IVORY),
@@ -2373,10 +2250,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             let end = add(tail, lean((-0.06, 0.0, -0.12)));
             draw_prism(
                 p,
-                tail,
-                end,
-                round(0.015 * s),
-                round(0.006 * s),
+                (tail, end),
+                (round(0.015 * s), round(0.006 * s)),
                 UP,
                 4,
                 dark,
@@ -2387,8 +2262,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 end,
                 axes,
                 scale((0.02, 0.02, 0.03), s),
-                4,
-                2,
+                (4, 2),
                 FULL_TURN,
                 dark,
             );
@@ -2400,8 +2274,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((-0.04, 0.0, 0.3), torso),
                 axes,
                 scale((0.27, 0.15, 0.15), s),
-                9,
-                5,
+                (9, 5),
                 FULL_TURN,
                 fur,
             );
@@ -2411,18 +2284,15 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 head,
                 axes,
                 scale((0.12, 0.1, 0.1), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
             let tip = add(head, lean((0.21, 0.0, -0.04)));
             draw_prism(
                 p,
-                add(head, lean((0.05, 0.0, 0.0))),
-                tip,
-                scale2(0.075, 0.07, s),
-                round(0.012 * s),
+                (add(head, lean((0.05, 0.0, 0.0))), tip),
+                (scale2(0.075, 0.07, s), round(0.012 * s)),
                 f,
                 6,
                 fur,
@@ -2434,8 +2304,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 tip,
                 axes,
                 scale((0.022, 0.022, 0.02), s),
-                5,
-                2,
+                (5, 2),
                 FULL_TURN,
                 pink,
             );
@@ -2452,8 +2321,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                     add(head, lean((-0.01, side * 0.07, 0.09))),
                     axes,
                     scale((0.014, 0.05, 0.055), s),
-                    6,
-                    3,
+                    (6, 3),
                     FULL_TURN,
                     pink,
                 );
@@ -2468,10 +2336,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             let end = add(mid, lean((-0.26, -0.1 - wag, -0.04)));
             draw_prism(
                 p,
-                tail,
-                mid,
-                round(0.024 * s),
-                round(0.013 * s),
+                (tail, mid),
+                (round(0.024 * s), round(0.013 * s)),
                 UP,
                 5,
                 pink,
@@ -2479,10 +2345,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             );
             draw_prism(
                 p,
-                mid,
-                end,
-                round(0.013 * s),
-                round(0.004 * s),
+                (mid, end),
+                (round(0.013 * s), round(0.004 * s)),
                 UP,
                 5,
                 pink,
@@ -2496,8 +2360,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((0.02, 0.0, 0.42), torso),
                 axes,
                 scale((0.3, 0.19, 0.2), s),
-                10,
-                5,
+                (10, 5),
                 FULL_TURN,
                 fur,
             );
@@ -2506,8 +2369,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((0.13, 0.0, 0.54), torso),
                 axes,
                 scale((0.15, 0.14, 0.1), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
@@ -2516,18 +2378,15 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((-0.19, 0.0, 0.42), torso),
                 axes,
                 scale((0.15, 0.17, 0.17), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
             let head = at((0.37, 0.0, 0.46), head_shift);
             draw_prism(
                 p,
-                at((0.2, 0.0, 0.48), torso),
-                head,
-                scale2(0.13, 0.12, s),
-                scale2(0.09, 0.085, s),
+                (at((0.2, 0.0, 0.48), torso), head),
+                (scale2(0.13, 0.12, s), scale2(0.09, 0.085, s)),
                 UP,
                 7,
                 fur,
@@ -2538,8 +2397,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 head,
                 axes,
                 scale((0.11, 0.1, 0.095), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
@@ -2547,10 +2405,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             let tip = add(head, lean((0.17, 0.0, -0.045)));
             draw_prism(
                 p,
-                add(head, lean((0.06, 0.0, -0.02))),
-                tip,
-                scale2(0.058, 0.052, s),
-                scale2(0.038, 0.034, s),
+                (add(head, lean((0.06, 0.0, -0.02))), tip),
+                (scale2(0.058, 0.052, s), scale2(0.038, 0.034, s)),
                 UP,
                 6,
                 snout,
@@ -2561,8 +2417,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 tip,
                 axes,
                 scale((0.018, 0.026, 0.018), s),
-                5,
-                2,
+                (5, 2),
                 FULL_TURN,
                 flat(0x161010),
             );
@@ -2579,8 +2434,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                     add(head, lean((-0.02, side * 0.075, 0.08))),
                     axes,
                     scale((0.018, 0.032, 0.032), s),
-                    6,
-                    3,
+                    (6, 3),
                     FULL_TURN,
                     dark,
                 );
@@ -2590,8 +2444,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 at((-0.34, 0.0, 0.46), torso),
                 axes,
                 scale((0.035, 0.035, 0.035), s),
-                5,
-                2,
+                (5, 2),
                 FULL_TURN,
                 dark,
             );
@@ -2604,8 +2457,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 head,
                 axes,
                 scale((0.13, 0.11, 0.08), s),
-                8,
-                4,
+                (8, 4),
                 FULL_TURN,
                 fur,
             );
@@ -2615,8 +2467,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 belly,
                 axes,
                 scale((0.22, 0.18, 0.165), s),
-                9,
-                5,
+                (9, 5),
                 FULL_TURN,
                 fur,
             );
@@ -2625,8 +2476,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 add(belly, lean((0.02, 0.0, 0.13))),
                 axes,
                 scale((0.1, 0.06, 0.045), s),
-                7,
-                3,
+                (7, 3),
                 FULL_TURN,
                 cloth(0xd8ccb0),
             );
@@ -2635,8 +2485,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 add(belly, lean((-0.1, 0.0, 0.1))),
                 axes,
                 scale((0.05, 0.035, 0.04), s),
-                6,
-                3,
+                (6, 3),
                 FULL_TURN,
                 cloth(0xd8ccb0),
             );
@@ -2644,10 +2493,11 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             for side in [-1.0, 1.0] {
                 draw_prism(
                     p,
-                    add(head, lean((0.1, side * 0.035, -0.02))),
-                    add(head, lean((0.15, side * 0.022, -0.1))),
-                    round(0.018 * s),
-                    round(0.003),
+                    (
+                        add(head, lean((0.1, side * 0.035, -0.02))),
+                        add(head, lean((0.15, side * 0.022, -0.1))),
+                    ),
+                    (round(0.018 * s), round(0.003)),
                     f,
                     4,
                     flat(0x2a1e18),
@@ -2685,10 +2535,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                     let knee = add(lerp3(hip, foot, 0.4), (0.0, 0.0, 0.2 * s));
                     draw_prism(
                         p,
-                        hip,
-                        knee,
-                        round(0.024 * s),
-                        round(0.019 * s),
+                        (hip, knee),
+                        (round(0.024 * s), round(0.019 * s)),
                         f,
                         4,
                         fur,
@@ -2696,10 +2544,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                     );
                     draw_prism(
                         p,
-                        knee,
-                        foot,
-                        round(0.019 * s),
-                        round(0.006 * s),
+                        (knee, foot),
+                        (round(0.019 * s), round(0.006 * s)),
                         f,
                         4,
                         dark,
@@ -2731,10 +2577,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
         );
         draw_prism(
             p,
-            top,
-            knee,
-            round(thick * s),
-            round(thick * 0.75 * s),
+            (top, knee),
+            (round(thick * s), round(thick * 0.75 * s)),
             f,
             6,
             fur,
@@ -2742,10 +2586,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
         );
         draw_prism(
             p,
-            knee,
-            paw,
-            round(thick * 0.7 * s),
-            round(thick * 0.6 * s),
+            (knee, paw),
+            (round(thick * 0.7 * s), round(thick * 0.6 * s)),
             f,
             6,
             if breed == Breed::Rat {
@@ -2760,8 +2602,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             paw,
             axes,
             scale((0.045 * paw_scale, 0.035 * paw_scale, 0.025), s),
-            6,
-            3,
+            (6, 3),
             FULL_TURN,
             dark,
         );
@@ -2863,11 +2704,17 @@ fn swing_phase(started: &mut Option<Instant>, now: Instant) -> f32 {
     }
 }
 
+/// The parts of a figure's pose that carry from one frame to the next: the
+/// way it faces, and when its last swing and flinch began.
+pub(crate) struct Stance {
+    pub(crate) facing: (f32, f32),
+    pub(crate) swing: Option<Instant>,
+    pub(crate) flinch: Option<Instant>,
+}
+
 pub(crate) fn pose_for(
-    facing: &mut (f32, f32),
+    stance: &mut Stance,
     motion: &Motion,
-    swing_started: &mut Option<Instant>,
-    flinch_started: &mut Option<Instant>,
     down_since: Option<Instant>,
     now: Instant,
     tick: Duration,
@@ -2876,13 +2723,13 @@ pub(crate) fn pose_for(
 ) -> ((f32, f32, f32), anim::Pose) {
     let (x, y) = motion.at(now, tick);
     let feet = ground::foot_z(x, y);
-    let swing = swing_phase(swing_started, now);
-    let flinch = swing_phase(flinch_started, now);
+    let swing = swing_phase(&mut stance.swing, now);
+    let flinch = swing_phase(&mut stance.flinch, now);
     let (dx, dy) = step_delta(motion, now, tick);
     let hold = if dx == 0.0 && dy == 0.0 {
-        aim.and_then(unit_step).unwrap_or(*facing)
+        aim.and_then(unit_step).unwrap_or(stance.facing)
     } else {
-        *facing
+        stance.facing
     };
     let mut pose = anim::Pose::compose(dx, dy, time_secs, swing, hold);
     pose.fall = fall_amount(down_since, now);
@@ -2890,7 +2737,7 @@ pub(crate) fn pose_for(
         pose.moving = false;
         pose.swing = 1.0;
     }
-    *facing = (pose.facing_x, pose.facing_y);
+    stance.facing = (pose.facing_x, pose.facing_y);
     let kick = anim::recoil(flinch, pose.facing_x, pose.facing_y);
     ((x + kick.0, y + kick.1, feet + kick.2), pose)
 }
@@ -2912,24 +2759,23 @@ pub(crate) fn pose_sprite(
     aim: Option<(f32, f32)>,
 ) -> ((f32, f32, f32), anim::Pose) {
     let motion = sprite.motion;
-    let mut facing = (sprite.facing_x, sprite.facing_y);
-    let mut swing = sprite.swing_started;
-    let mut flinch = sprite.flinch_started;
+    let mut stance = Stance {
+        facing: (sprite.facing_x, sprite.facing_y),
+        swing: sprite.swing_started,
+        flinch: sprite.flinch_started,
+    };
     let placed = pose_for(
-        &mut facing,
+        &mut stance,
         &motion,
-        &mut swing,
-        &mut flinch,
         sprite.down_since,
         now,
         tick,
         time_secs,
         aim,
     );
-    sprite.facing_x = facing.0;
-    sprite.facing_y = facing.1;
-    sprite.swing_started = swing;
-    sprite.flinch_started = flinch;
+    (sprite.facing_x, sprite.facing_y) = stance.facing;
+    sprite.swing_started = stance.swing;
+    sprite.flinch_started = stance.flinch;
     placed
 }
 
