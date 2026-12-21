@@ -221,7 +221,7 @@ fn the_quest_list_scrolls_to_every_quest_in_a_small_window() {
     let end = journal_chrome(&layout, Some(&you), scroll);
     assert_eq!(end.first, end.hidden);
     let last = end.rows.last().unwrap();
-    assert_eq!(last.title, "The Harvest Supper");
+    assert_eq!(last.title, "A Letter to Tam");
     assert_eq!(
         hover_text(hover_at(
             &layout,
@@ -230,7 +230,7 @@ fn the_quest_list_scrolls_to_every_quest_in_a_small_window() {
             scroll,
             center(last.hit)
         )),
-        "Three smoked eels and two cooked fish for Hob"
+        "Carry Bram's letter to Tam at the quarry"
     );
     assert_eq!(scroll_journal(&layout, &you, scroll, -500.0), 0.0);
     assert_eq!(
