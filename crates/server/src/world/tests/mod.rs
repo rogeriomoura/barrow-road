@@ -5,6 +5,7 @@ pub(crate) mod forge;
 pub(crate) mod gathering;
 pub(crate) mod gear;
 pub(crate) mod items;
+pub(crate) mod mobs;
 pub(crate) mod players;
 pub(crate) mod quests;
 pub(crate) mod reach;
@@ -71,6 +72,15 @@ pub(crate) fn boost(world: &mut World, id: u64) {
     let player = world.players.get_mut(&id).unwrap();
     player.xp[0] = strong;
     player.xp[1] = strong;
+}
+
+/// Lays every monster down for a long while, for tests that work beside
+/// guarded rock.
+pub(crate) fn quiet_mobs(world: &mut World) {
+    for npc in world.npcs.iter_mut().filter(|npc| npc.kind.hostile()) {
+        npc.alive = false;
+        npc.respawn_in = 100_000;
+    }
 }
 
 pub(crate) fn wolves_on(world: &World, id: u64) -> Vec<u64> {

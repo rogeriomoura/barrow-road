@@ -44,6 +44,7 @@ use crate::world::gathering::{resource_nodes, ResourceNode};
 use crate::world::items::{
     add_stack, empty_slots, slot_states, GroundItem, Stack, SLOTS, STARTING_COINS,
 };
+use crate::world::npcs::wild_spawns;
 use crate::world::npcs::{
     captain_shown, npc, Npc, NpcKind, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM, ID_CAPTAIN,
     ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT, ID_RAT_TWO,
@@ -116,7 +117,7 @@ pub struct World {
 impl World {
     pub fn new(saves_dir: PathBuf) -> Self {
         let _ = fs::create_dir_all(&saves_dir);
-        let npcs = vec![
+        let mut npcs = vec![
             npc(ID_MARSHAL, NpcKind::Marshal, MARSHAL_TILE, "Marshal"),
             npc(ID_WOLF, NpcKind::Wolf, WOLF_TILE, "Wolf"),
             npc(ID_BANDIT, NpcKind::Bandit, BANDIT_TILE, "Bandit"),
@@ -145,6 +146,7 @@ impl World {
             npc(ID_TAM, NpcKind::Quarryhand, (88, 33), "Tam"),
             npc(ID_DORR, NpcKind::Pondhand, (32, 61), "Dorr"),
         ];
+        npcs.extend(wild_spawns());
         Self {
             tick: 0,
             next_player_id: 1,

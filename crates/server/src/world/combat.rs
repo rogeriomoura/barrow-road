@@ -252,6 +252,7 @@ impl World {
             | NpcKind::Grovehand
             | NpcKind::Quarryhand
             | NpcKind::Pondhand => {}
+            _ => self.drop_mob_loot(id, kind, tile),
         }
     }
 

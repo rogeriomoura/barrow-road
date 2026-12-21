@@ -73,7 +73,7 @@ pub(crate) fn actor_at(
 
 fn body_points(kind: &str, x: f32, y: f32) -> [(f32, f32, f32); 3] {
     let z = ground::foot_z(x, y);
-    if kind == "wolf" {
+    if matches!(kind, "wolf" | "fox" | "dire wolf" | "barrow spider") {
         [
             (x + 0.5, y + 0.5, z + 0.34),
             (x + 0.5, y + 0.5, z + 0.52),

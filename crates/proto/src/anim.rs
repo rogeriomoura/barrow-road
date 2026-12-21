@@ -1,9 +1,10 @@
 //! Limb offsets for the box actors.
 //!
-//! One frame: +x east, +y south, +z up. Facing is a unit vector in the
-//! ground plane. Right is `(-facing_y, facing_x)`.
+//! One frame: x and y on the ground, z up. The camera draws it as a
+//! right-handed frame, so a figure's right is `facing x up`, which is
+//! `(facing_y, -facing_x)`.
 //!
-//! Check: facing north `(0, -1)` gives right `(1, 0)`, which is east.
+//! Check: facing `(0, -1)` gives right `(-1, 0)`.
 
 const GAIT_HZ: f32 = 1.6;
 const LEG_REACH: f32 = 0.22;
@@ -70,6 +71,11 @@ pub fn facing_from(dx: f32, dy: f32, hold: (f32, f32)) -> (f32, f32, bool) {
     (dx / len, dy / len, true)
 }
 
+/// The figure's right hand side for a facing, in world axes.
+pub fn right_of(facing_x: f32, facing_y: f32) -> (f32, f32, f32) {
+    (facing_y, -facing_x, 0.0)
+}
+
 /// Offset in tiles, world axes, added to that limb's rest position.
 pub fn limb_offset(pose: &Pose, limb: Limb) -> (f32, f32, f32) {
     let (fx, fy) = (pose.facing_x, pose.facing_y);
@@ -82,8 +88,9 @@ pub fn limb_offset(pose: &Pose, limb: Limb) -> (f32, f32, f32) {
     let swinging = (0.0..1.0).contains(&pose.swing);
     let strike = if swinging { tent(pose.swing) } else { 0.0 };
     let lunge = strike * LUNGE;
+    let (rx, ry, _) = right_of(fx, fy);
     let at = |forward: f32, right: f32, up: f32| {
-        (fx * forward - fy * right, fy * forward + fx * right, up)
+        (fx * forward + rx * right, fy * forward + ry * right, up)
     };
 
     match limb {
@@ -111,7 +118,7 @@ pub fn limb_offset(pose: &Pose, limb: Limb) -> (f32, f32, f32) {
 
 /// A slash as keys of (time, right hand offset from rest, blade direction),
 /// both in body axes: forward, right, up.
-const SLASH: [(f32, (f32, f32, f32), (f32, f32, f32)); 5] = [
+const SLASH: [Key; 5] = [
     (0.0, (0.0, 0.0, 0.0), (0.75, 0.08, 0.45)),
     (0.3, (-0.10, 0.02, 0.40), (-0.35, 0.15, 0.92)),
     (0.55, (0.30, -0.10, 0.20), (0.92, -0.25, -0.05)),
@@ -119,13 +126,28 @@ const SLASH: [(f32, (f32, f32, f32), (f32, f32, f32)); 5] = [
     (1.0, (0.0, 0.0, 0.0), (0.75, 0.08, 0.45)),
 ];
 
+/// A pickaxe blow: raised over the shoulder, then driven down in front.
+const MINE: [Key; 5] = [
+    (0.0, (0.0, 0.0, 0.0), (0.55, 0.0, 0.84)),
+    (0.3, (-0.08, 0.0, 0.42), (-0.4, 0.05, 0.92)),
+    (0.55, (0.28, -0.05, 0.08), (0.62, -0.06, -0.78)),
+    (0.75, (0.24, -0.06, 0.0), (0.45, -0.06, -0.89)),
+    (1.0, (0.0, 0.0, 0.0), (0.55, 0.0, 0.84)),
+];
+
 fn slash_key(swing: f32) -> ((f32, f32, f32), (f32, f32, f32)) {
+    key_at(&SLASH, swing)
+}
+
+type Key = (f32, (f32, f32, f32), (f32, f32, f32));
+
+fn key_at(keys: &[Key; 5], swing: f32) -> ((f32, f32, f32), (f32, f32, f32)) {
     if !(0.0..1.0).contains(&swing) {
-        return (SLASH[0].1, SLASH[0].2);
+        return (keys[0].1, keys[0].2);
     }
-    let next = SLASH.iter().position(|key| key.0 > swing).unwrap_or(4);
-    let (t0, hand0, dir0) = SLASH[next - 1];
-    let (t1, hand1, dir1) = SLASH[next];
+    let next = keys.iter().position(|key| key.0 > swing).unwrap_or(4);
+    let (t0, hand0, dir0) = keys[next - 1];
+    let (t1, hand1, dir1) = keys[next];
     let t = (swing - t0) / (t1 - t0);
     let t = t * t * (3.0 - 2.0 * t);
     let mix = |a: (f32, f32, f32), b: (f32, f32, f32)| {
@@ -136,6 +158,14 @@ fn slash_key(swing: f32) -> ((f32, f32, f32), (f32, f32, f32)) {
         )
     };
     (mix(hand0, hand1), mix(dir0, dir1))
+}
+
+/// The right hand's offset and the pick's unit direction during a blow at
+/// a rock, in body axes (forward, right, up).
+pub fn mine_key(swing: f32) -> ((f32, f32, f32), (f32, f32, f32)) {
+    let (hand, (f, r, u)) = key_at(&MINE, swing);
+    let len = (f * f + r * r + u * u).sqrt().max(1e-4);
+    (hand, (f / len, r / len, u / len))
 }
 
 /// The right hand's offset from rest during a swing, in body axes
@@ -209,13 +239,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn north_facing_puts_east_on_the_right() {
+    fn right_is_facing_crossed_with_up() {
         let (fx, fy, moving) = facing_from(0.0, -1.0, (1.0, 0.0));
         assert!(moving);
         assert!((fx - 0.0).abs() < 1e-4);
         assert!((fy - -1.0).abs() < 1e-4);
-        let right = (-fy, fx);
-        assert!((right.0 - 1.0).abs() < 1e-4 && right.1.abs() < 1e-4);
+        let right = right_of(fx, fy);
+        assert!((right.0 - -1.0).abs() < 1e-4 && right.1.abs() < 1e-4);
+        let pose = Pose::compose(0.0, -1.0, 0.0, 0.55, (0.0, -1.0));
+        let hand = limb_offset(&pose, Limb::RightArm);
+        assert!(
+            hand.0 > 0.05,
+            "mid-cut the hand crosses to the left, got {hand:?}"
+        );
     }
 
     #[test]
@@ -278,6 +314,15 @@ mod tests {
         );
         let done = limb_offset(&Pose::compose(0.0, -1.0, 0.0, 1.0, (0.0, -1.0)), Limb::Body);
         assert!(done.1.abs() < 1e-4, "lunge returns, got {done:?}");
+    }
+
+    #[test]
+    fn a_pick_comes_down_on_the_rock_in_front() {
+        let (raised, up) = mine_key(0.3);
+        let (struck, down) = mine_key(0.55);
+        assert!(raised.2 > 0.3 && up.2 > 0.8, "raised overhead, got {up:?}");
+        assert!(struck.0 > 0.2 && down.2 < -0.6 && down.0 > 0.4, "{down:?}");
+        assert_eq!(mine_key(1.0), mine_key(0.0));
     }
 
     #[test]
