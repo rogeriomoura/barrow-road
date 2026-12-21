@@ -215,12 +215,12 @@ givers and dungeon doors somewhere to be marked.
 ## Mid term
 
 ### 8. Persistence on SQLite
-
 **Done:** `world/store.rs`. One row per player: the save as a JSON body, the password hash
 in its own column, total xp and times, plus an `audit` table. Writes and loads run on their
 own thread. `save_together` writes two players and an audit row in one transaction, ready
 for trading. Old JSON saves are imported on first join. `--export NAME` prints a save.
 Still open: leaderboards, and a way to load a rescued or exported save back in.
+
 **Why:** One JSON file per player works until two players trade. A trade must change both
 saves atomically, and there is no audit trail.
 
@@ -379,6 +379,8 @@ counter it needs is in `quests/square.rs` (`quarry`, `note_kill`).
    Loot ownership extends to the party (`GroundItem::owner` becomes a set).
 
 ### 14. Day and night, then weather
+**Done:** step 1, the clock (`proto/clock.rs`, `world/clock.rs`, `hud/clock.rs`).
+
 **Why:** The valley is always at noon. A world clock that all clients share gives the
 light, the town (14a), and quests something to follow.
 
