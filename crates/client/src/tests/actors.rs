@@ -12,6 +12,7 @@ use crate::render::actors::{
     bend, draw_figure, draw_look, gear_color, grade_trim, held, mail_color, mail_tones, npc_look,
     player_aim, Breed, Garb, Hat, Held, Look, Prop, Trinket,
 };
+use crate::render::horizon::Backdrop;
 use crate::render::materials::GroundCache;
 use crate::render::painter::Painter;
 use crate::render::raster::{rasterize, split_layer, Prefill, Sky};
@@ -208,6 +209,7 @@ fn sheet_cell(yaw: f32, pitch: f32, distance: f32, draw: &dyn Fn(&mut Painter, P
     let sky = Sky {
         sun: None,
         radius: 1.0,
+        backdrop: Backdrop::of(&p.lens),
     };
     rasterize(
         (&mut color, &mut depth),
