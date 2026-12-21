@@ -1166,6 +1166,27 @@ impl ApplicationHandler for App {
                 if self.arrows.set(&event.logical_key, pressed) || !pressed {
                     return;
                 }
+                let answer = if self.command_held {
+                    None
+                } else {
+                    self.view
+                        .you
+                        .as_ref()
+                        .and_then(|you| you.dialogue.as_ref())
+                        .and_then(|dialogue| {
+                            dialogue_key(dialogue, &event.logical_key, self.say.is_empty())
+                        })
+                };
+                if let Some(answer) = answer {
+                    if !event.repeat {
+                        match answer {
+                            DialogueKey::Choose(option) => self.send(Cmd::Choose { option }),
+                            DialogueKey::Close => self.send(Cmd::Close),
+                            DialogueKey::Swallow => {}
+                        }
+                    }
+                    return;
+                }
                 match event.logical_key {
                     Key::Character(text) if self.command_held => {
                         let step = match text.as_str() {
@@ -1193,6 +1214,11 @@ impl ApplicationHandler for App {
                     }
                     Key::Named(NamedKey::Backspace) => {
                         self.say.pop();
+                    }
+                    Key::Named(NamedKey::Space) => {
+                        if !self.say.is_empty() && self.say.chars().count() < 80 {
+                            self.say.push(' ');
+                        }
                     }
                     Key::Named(NamedKey::Escape) => {
                         if self
@@ -1298,9 +1324,7 @@ fn paint(
     paint_bars(
         buffer, width, height, &layout, view, camera, focus, viewport, now,
     );
-    paint_quest_marks(
-        buffer, width, height, &layout, view, camera, focus, viewport, now, time_secs,
-    );
+    paint_quest_marks(&layout, view, camera, focus, viewport, now, time_secs);
     paint_popups(
         buffer, width, height, &layout, view, camera, focus, viewport, now,
     );
@@ -1324,15 +1348,15 @@ fn paint(
         paint_menu(buffer, width, height, menu, cursor);
     }
     if let Some((slot, Some(at))) = drag {
-        if let Some(kind) = view.you.as_ref().and_then(|you| {
+        if let Some((kind, tier)) = view.you.as_ref().and_then(|you| {
             you.slots
                 .iter()
                 .find(|item| item.index == slot && item.count > 0)
-                .map(|item| item.kind)
+                .map(|item| (item.kind, item.tier))
         }) {
             let side = SLOT_PX - 8;
-            paint_item_icon(
-                kind,
+            paint_icon(
+                Picture::Item(kind, tier),
                 HitBox {
                     x: at.x as i32 - side / 2,
                     y: at.y as i32 - side / 2,
@@ -1572,6 +1596,12 @@ fn blocks_ground(
     if message_panel(layout).contains(position) || button_at(layout, position).is_some() {
         return true;
     }
+    if you
+        .and_then(|you| you.dialogue.as_ref())
+        .is_some_and(|dialogue| dialogue_chrome(layout, dialogue).frame.contains(position))
+    {
+        return true;
+    }
     if let Some(sheet) = sheet {
         if sheet_frame(layout, sheet, you).contains(position) {
             return true;
@@ -1626,19 +1656,14 @@ fn paint_vitals(buffer: &mut [u32], width: u32, height: u32, view: &View, layout
         .max()
         .unwrap_or(0)
         .max(text_w);
-    blend_rect(
-        buffer,
-        width,
-        height,
-        HitBox {
-            x: x - 4,
-            y: y - 4,
-            w: widest + 12,
-            h: LINE * 4 + 8,
-        },
-        0x141311,
-        0.62,
-    );
+    let backing = HitBox {
+        x: x - 4,
+        y: y - 4,
+        w: widest + 12,
+        h: LINE * 4 + 8,
+    };
+    hide_text_under(backing);
+    blend_rect(buffer, width, height, backing, 0x141311, 0.62);
     draw_text_bold(x, y, &name, YOU);
     if !level.is_empty() {
         draw_text(x + text_width_bold(&name), y, &level, DIM);
@@ -7751,9 +7776,6 @@ fn paint_bar(
 }
 
 fn paint_quest_marks(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
     layout: &Layout,
     view: &View,
     camera: &Camera,
@@ -7766,50 +7788,57 @@ fn paint_quest_marks(
         return;
     };
     let tick = view.tick();
-    for sprite in view.npcs.values() {
-        if !offers_quest(you, &sprite.kind) {
-            continue;
-        }
-        let (x, y) = sprite.motion.at(now, tick);
-        paint_quest_glyph(
-            buffer,
-            width,
-            height,
-            layout,
-            camera,
-            focus,
-            viewport,
-            (x + 0.5, y + 0.5, ground::foot_z(x, y) + 1.55),
-            time_secs,
-        );
+    let mut marks: Vec<_> = view
+        .npcs
+        .values()
+        .filter_map(|sprite| {
+            let mark = quest_mark(you, &sprite.kind)?;
+            let (x, y) = sprite.motion.at(now, tick);
+            let phase = sprite.id as f32 * 1.7;
+            quest_mark_box(
+                layout,
+                camera,
+                focus,
+                viewport,
+                (x + 0.5, y + 0.5, ground::foot_z(x, y)),
+                time_secs + phase,
+            )
+            .map(|rect| (rect, mark))
+        })
+        .collect();
+    marks.sort_by_key(|(rect, _)| rect.w);
+    for (rect, mark) in marks {
+        paint_icon(Picture::Mark(mark), rect);
     }
 }
 
-fn paint_quest_glyph(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
+fn quest_mark_box(
     layout: &Layout,
     camera: &Camera,
     focus: (f32, f32, f32),
     viewport: Viewport,
-    point: (f32, f32, f32),
+    (x, y, foot): (f32, f32, f32),
     time_secs: f32,
-) {
-    let Some(screen) = camera.project(point, focus, viewport) else {
-        return;
-    };
-    if screen.x < viewport.x
-        || screen.y < viewport.y
-        || screen.x >= viewport.x + viewport.w
-        || screen.y >= viewport.y + viewport.h
+) -> Option<HitBox> {
+    let low = camera.project((x, y, foot + 1.22), focus, viewport)?;
+    let high = camera.project((x, y, foot + 1.82), focus, viewport)?;
+    if low.x < viewport.x
+        || low.y < viewport.y
+        || low.x >= viewport.x + viewport.w
+        || low.y >= viewport.y + viewport.h
     {
-        return;
+        return None;
     }
-    let (wx, wy) = scene_to_window(layout, screen.x, screen.y);
-    let top = wy - 5 + ((time_secs * 3.0).sin() * 2.0).round() as i32;
-    fill_rect(buffer, width, height, wx - 1, top, 2, 7, HOVER);
-    fill_rect(buffer, width, height, wx - 1, top + 9, 2, 2, HOVER);
+    let (wx, wy) = scene_to_window(layout, low.x, low.y);
+    let (_, top) = scene_to_window(layout, high.x, high.y);
+    let side = (((wy - top) as f32 * 1.25).clamp(18.0, 46.0) as i32) & !1;
+    let bob = (time_secs * 2.6).sin() * side as f32 * 0.07;
+    Some(HitBox {
+        x: wx - side / 2,
+        y: wy - side + bob.round() as i32,
+        w: side,
+        h: side,
+    })
 }
 
 fn paint_popups(
@@ -8227,65 +8256,68 @@ fn quest_marks(stage: QuestStage) -> &'static [&'static str] {
     }
 }
 
-fn offers_quest(you: &SelfView, kind: &str) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum QuestMark {
+    Available,
+    TurnIn,
+}
+
+fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
+    let after = |id: QuestId| journal_stage(you, id) == SideStage::Done;
     match kind {
-        "marshal" => matches!(
-            you.quest,
-            QuestStage::NotStarted
-                | QuestStage::SealFound
-                | QuestStage::TurnedIn
-                | QuestStage::CaptainDown
-        ),
-        "miller" => side_offer(you, QuestId::Hides, ItemKind::Hide, 3),
-        "scout" => side_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
-        "apothecary" => side_offer(you, QuestId::Herbs, ItemKind::Herb, 2),
-        "hermit" => side_offer(you, QuestId::Locket, ItemKind::Locket, 1),
-        "priest" => journal_stage(you, QuestId::Waystone) == SideStage::NotStarted,
-        "woodcutter" => {
-            side_offer(you, QuestId::Timber, ItemKind::Log, 6)
-                || (journal_stage(you, QuestId::Timber) == SideStage::Done
-                    && gear_offer(you, QuestId::Watch, ItemKind::Bow, 0))
-        }
-        "mason" => {
-            side_offer(you, QuestId::Quarry, ItemKind::Ore, 4)
-                || (journal_stage(you, QuestId::Quarry) == SideStage::Done
-                    && gear_offer(you, QuestId::Edge, ItemKind::Blade, 0))
-                || (journal_stage(you, QuestId::Edge) == SideStage::Done
-                    && gear_offer(you, QuestId::Redblade, ItemKind::Blade, 1))
-        }
-        "fisher" => {
-            side_offer(you, QuestId::Catch, ItemKind::Fish, 3)
-                || (journal_stage(you, QuestId::Catch) == SideStage::Done
-                    && count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
-        }
-        _ => false,
+        "marshal" => match you.quest {
+            QuestStage::NotStarted | QuestStage::TurnedIn => Some(QuestMark::Available),
+            QuestStage::SealFound | QuestStage::CaptainDown => Some(QuestMark::TurnIn),
+            _ => None,
+        },
+        "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
+        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
+        "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2),
+        "hermit" => count_offer(you, QuestId::Locket, ItemKind::Locket, 1),
+        "priest" => (journal_stage(you, QuestId::Waystone) == SideStage::NotStarted)
+            .then_some(QuestMark::Available),
+        "woodcutter" => count_offer(you, QuestId::Timber, ItemKind::Log, 6).or_else(|| {
+            after(QuestId::Timber)
+                .then(|| gear_offer(you, QuestId::Watch, ItemKind::Bow, 0))
+                .flatten()
+        }),
+        "mason" => count_offer(you, QuestId::Quarry, ItemKind::Ore, 4)
+            .or_else(|| {
+                after(QuestId::Quarry)
+                    .then(|| gear_offer(you, QuestId::Edge, ItemKind::Blade, 0))
+                    .flatten()
+            })
+            .or_else(|| {
+                after(QuestId::Edge)
+                    .then(|| gear_offer(you, QuestId::Redblade, ItemKind::Blade, 1))
+                    .flatten()
+            }),
+        "fisher" => count_offer(you, QuestId::Catch, ItemKind::Fish, 3).or_else(|| {
+            after(QuestId::Catch)
+                .then(|| count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
+                .flatten()
+        }),
+        _ => None,
     }
 }
 
-fn gear_offer(you: &SelfView, id: QuestId, kind: ItemKind, min_tier: u8) -> bool {
+fn gear_offer(you: &SelfView, id: QuestId, kind: ItemKind, min_tier: u8) -> Option<QuestMark> {
     match journal_stage(you, id) {
-        SideStage::NotStarted => true,
+        SideStage::NotStarted => Some(QuestMark::Available),
         SideStage::Accepted => you
             .slots
             .iter()
-            .any(|slot| slot.kind == kind && slot.count > 0 && slot.tier >= min_tier),
-        SideStage::Done => false,
+            .any(|slot| slot.kind == kind && slot.count > 0 && slot.tier >= min_tier)
+            .then_some(QuestMark::TurnIn),
+        SideStage::Done => None,
     }
 }
 
-fn count_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> bool {
+fn count_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> Option<QuestMark> {
     match journal_stage(you, id) {
-        SideStage::NotStarted => true,
-        SideStage::Accepted => carried(you, kind) >= need,
-        SideStage::Done => false,
-    }
-}
-
-fn side_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> bool {
-    match journal_stage(you, id) {
-        SideStage::NotStarted => true,
-        SideStage::Accepted => carried(you, kind) >= need,
-        SideStage::Done => false,
+        SideStage::NotStarted => Some(QuestMark::Available),
+        SideStage::Accepted => (carried(you, kind) >= need).then_some(QuestMark::TurnIn),
+        SideStage::Done => None,
     }
 }
 
@@ -8481,15 +8513,23 @@ impl HitBox {
     }
 }
 
+const DIALOGUE_PAD: i32 = 8;
+const OPTION_H: i32 = LINE + 8;
+const OPTION_GAP: i32 = 3;
+
 struct DialogueChrome {
     frame: HitBox,
     name_at: (i32, i32),
+    hint: String,
+    hint_at: (i32, i32),
+    rule_y: i32,
     text_x: i32,
     text_y: i32,
     lines: Vec<String>,
     labels: Vec<String>,
     options: Vec<HitBox>,
     continue_row: bool,
+    closes: bool,
 }
 
 enum DialogueHit {
@@ -8504,60 +8544,122 @@ impl DialogueChrome {
         if !self.frame.contains(position) {
             return DialogueHit::Outside;
         }
-        if let Some(index) = self.options.iter().position(|row| row.contains(position)) {
-            if self.continue_row {
-                return DialogueHit::Close;
-            }
-            return DialogueHit::Choose(index as u8);
+        match self.options.iter().position(|row| row.contains(position)) {
+            Some(_) if self.closes => DialogueHit::Close,
+            Some(index) => DialogueHit::Choose(index as u8),
+            None => DialogueHit::Frame,
         }
-        DialogueHit::Frame
     }
 }
 
 fn dialogue_chrome(layout: &Layout, dialogue: &Dialogue) -> DialogueChrome {
-    let frame = message_panel(layout);
-    let pad = 8;
-    let text_w = (frame.w - pad * 2).max(40);
-    let continue_row = dialogue.options.is_empty();
-    let labels: Vec<String> = if continue_row {
-        vec!["Click to continue".into()]
-    } else {
-        dialogue.options.clone()
+    let base = message_panel(layout);
+    let pad = DIALOGUE_PAD;
+    let text_w = (base.w - pad * 2).max(40);
+    let closes = dialogue.options.is_empty();
+    let continue_row = dialogue.options.len() <= 1;
+    let labels: Vec<String> = match (closes, dialogue.shop.is_empty()) {
+        (true, true) => vec!["Click here to continue".into()],
+        (true, false) => vec!["Click here to close the shop".into()],
+        (false, _) => dialogue.options.clone(),
     };
-    let option_h = LINE + 4;
-    let name_h = LINE + 2;
-    let text_top = frame.y + pad + name_h;
-    let reserved = labels.len() as i32 * option_h + 4 + pad;
-    let text_budget = (frame.y + frame.h - reserved - text_top).max(0);
-    let max_lines = (text_budget / LINE).max(0) as usize;
+    let shop = !dialogue.shop.is_empty();
+    let hint = match labels.len() {
+        _ if shop => "Esc to leave".to_string(),
+        1 => "Space to continue".to_string(),
+        count => format!("Press 1-{} to answer", count.min(9)),
+    };
+    let header_h = LINE + 6;
+    let rows_h = labels.len() as i32 * (OPTION_H + OPTION_GAP) - OPTION_GAP;
     let mut lines = wrap(&dialogue.text, text_w);
+    let max_h = (layout.view_h / 2).max(base.h);
+    let fixed = pad + header_h + 6 + 6 + rows_h + pad;
+    let max_lines = ((max_h - fixed) / LINE).max(1) as usize;
     if lines.len() > max_lines {
         lines.truncate(max_lines);
-    }
-    let mut y = text_top + lines.len() as i32 * LINE + 4;
-    let mut options = Vec::new();
-    for _ in &labels {
-        if y + option_h > frame.y + frame.h - 2 {
-            break;
+        if let Some(last) = lines.last_mut() {
+            last.push('…');
         }
-        options.push(HitBox {
-            x: frame.x + 4,
-            y,
-            w: frame.w - 8,
-            h: option_h,
-        });
-        y += option_h;
     }
-    let shown = options.len();
+    let height = (fixed + lines.len() as i32 * LINE).max(base.h);
+    let frame = HitBox {
+        y: base.y + base.h - height,
+        h: height,
+        ..base
+    };
+    let rule_y = frame.y + pad + header_h;
+    let text_y = rule_y + 6;
+    let mut y = frame.y + frame.h - pad - rows_h;
+    let mut options = Vec::with_capacity(labels.len());
+    for _ in &labels {
+        options.push(HitBox {
+            x: frame.x + pad - 2,
+            y,
+            w: frame.w - (pad - 2) * 2,
+            h: OPTION_H,
+        });
+        y += OPTION_H + OPTION_GAP;
+    }
     DialogueChrome {
         frame,
-        name_at: (frame.x + pad, frame.y + pad),
+        name_at: (frame.x + pad, frame.y + pad + 2),
+        hint_at: (
+            frame.x + frame.w - pad - text_width(&hint),
+            frame.y + pad + 2,
+        ),
+        hint,
+        rule_y,
         text_x: frame.x + pad,
-        text_y: text_top,
+        text_y,
         lines,
-        labels: labels.into_iter().take(shown).collect(),
+        labels,
         options,
-        continue_row,
+        continue_row: continue_row && !shop,
+        closes,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DialogueKey {
+    Choose(u8),
+    Close,
+    Swallow,
+}
+
+fn dialogue_key(dialogue: &Dialogue, key: &Key, say_empty: bool) -> Option<DialogueKey> {
+    let advance = || {
+        if !dialogue.shop.is_empty() {
+            return DialogueKey::Swallow;
+        }
+        match dialogue.options.len() {
+            0 => DialogueKey::Close,
+            1 => DialogueKey::Choose(0),
+            _ => DialogueKey::Swallow,
+        }
+    };
+    match key {
+        Key::Character(text) => {
+            let mut chars = text.chars();
+            let (Some(ch), None) = (chars.next(), chars.next()) else {
+                return None;
+            };
+            if ch == ' ' {
+                return say_empty.then(advance);
+            }
+            let digit = ch.to_digit(10)?;
+            let Some(index) = digit.checked_sub(1).map(|index| index as usize) else {
+                return Some(DialogueKey::Swallow);
+            };
+            Some(if index < dialogue.options.len() {
+                DialogueKey::Choose(index as u8)
+            } else if index == 0 {
+                advance()
+            } else {
+                DialogueKey::Swallow
+            })
+        }
+        Key::Named(NamedKey::Space | NamedKey::Enter) => say_empty.then(advance),
+        _ => None,
     }
 }
 
@@ -8900,33 +9002,27 @@ fn bar_tones(kind: ItemKind) -> Option<(u32, u32, u32)> {
 
 fn ore_icon(kind: ItemKind) -> Vec<(Shape, u32)> {
     use Shape::*;
-    let (rock, vein) = ore_tones(kind).unwrap_or((0x5c564e, 0xc47a3a));
+    let (rock, vein) = ore_tones(kind).unwrap_or((0x4a4540, 0xc47a3a));
+    let light = mix_color(vein, 0xffffff, 0.35);
     vec![
-        (Circle((0.4, 0.62), 0.27), mix_color(rock, 0x000000, 0.18)),
-        (Circle((0.66, 0.5), 0.22), rock),
-        (Circle((0.38, 0.4), 0.18), mix_color(rock, 0xffffff, 0.14)),
-        (Circle((0.6, 0.74), 0.15), mix_color(rock, 0x000000, 0.32)),
-        (Ellipse((0.34, 0.52), (0.11, 0.045), -0.5), vein),
-        (Ellipse((0.66, 0.44), (0.08, 0.04), 0.6), vein),
-        (Circle((0.5, 0.66), 0.05), vein),
-        (Circle((0.72, 0.62), 0.035), vein),
-        (Circle((0.36, 0.36), 0.03), mix_color(vein, 0xffffff, 0.45)),
-        (Circle((0.68, 0.4), 0.025), mix_color(vein, 0xffffff, 0.5)),
+        (Circle((0.38, 0.6), 0.24), mix_color(rock, 0x000000, 0.05)),
+        (Circle((0.64, 0.5), 0.2), mix_color(rock, 0xffffff, 0.08)),
+        (Circle((0.52, 0.72), 0.17), mix_color(rock, 0x000000, 0.25)),
+        (Circle((0.5, 0.36), 0.14), rock),
+        (Ellipse((0.34, 0.52), (0.08, 0.045), -0.4), vein),
+        (Ellipse((0.63, 0.44), (0.06, 0.04), 0.5), light),
+        (Ellipse((0.5, 0.7), (0.07, 0.035), 0.2), vein),
+        (Circle((0.48, 0.33), 0.035), light),
     ]
 }
 
 fn bar_icon(kind: ItemKind) -> Vec<(Shape, u32)> {
-    use Shape::*;
-    let (face, light, shade) = bar_tones(kind).unwrap_or((0xd8d0c4, 0xf4f0e6, 0x6a645c));
+    let (face, light, shade) = bar_tones(kind).unwrap_or((0xc8c0b0, 0xe8e0d0, 0x6a645c));
     vec![
-        (Rect((0.5, 0.64), (0.4, 0.15), 0.04), shade),
-        (Rect((0.5, 0.53), (0.4, 0.15), 0.03), face),
-        (Rect((0.5, 0.45), (0.33, 0.05), 0.02), light),
-        (Rect((0.16, 0.57), (0.04, 0.11), 0.01), shade),
-        (
-            Rect((0.6, 0.6), (0.14, 0.022), 0.01),
-            mix_color(face, 0x000000, 0.2),
-        ),
+        (quad((0.1, 0.56), (0.62, 0.78), (0.62, 0.88), (0.1, 0.66)), shade),
+        (quad((0.62, 0.78), (0.9, 0.56), (0.9, 0.64), (0.62, 0.88)), shade),
+        (quad((0.1, 0.56), (0.38, 0.34), (0.9, 0.56), (0.62, 0.78)), face),
+        (quad((0.24, 0.55), (0.4, 0.42), (0.76, 0.57), (0.6, 0.7)), light),
     ]
 }
 
@@ -9339,6 +9435,8 @@ fn inset(rect: HitBox, by: i32) -> HitBox {
     }
 }
 
+const LINK: u32 = 0x8cc8ff;
+
 fn paint_dialogue(
     buffer: &mut [u32],
     width: u32,
@@ -9348,8 +9446,21 @@ fn paint_dialogue(
     cursor: Option<PhysicalPosition<f64>>,
 ) {
     let chrome = dialogue_chrome(layout, dialogue);
-    paint_chrome(buffer, width, height, chrome.frame);
+    let frame = chrome.frame;
+    paint_chrome(buffer, width, height, frame);
+    fill_rect(buffer, width, height, frame.x + 1, frame.y + 1, frame.w - 2, 2, BRASS);
     draw_text_bold(chrome.name_at.0, chrome.name_at.1, &dialogue.name, MARSHAL);
+    draw_text(chrome.hint_at.0, chrome.hint_at.1, &chrome.hint, DIM);
+    fill_rect(
+        buffer,
+        width,
+        height,
+        frame.x + DIALOGUE_PAD,
+        chrome.rule_y,
+        frame.w - DIALOGUE_PAD * 2,
+        1,
+        CHROME_EDGE,
+    );
     for (index, line) in chrome.lines.iter().enumerate() {
         draw_text(
             chrome.text_x,
@@ -9361,10 +9472,35 @@ fn paint_dialogue(
     let hot =
         cursor.and_then(|position| chrome.options.iter().position(|row| row.contains(position)));
     for (index, (label, row)) in chrome.labels.iter().zip(&chrome.options).enumerate() {
-        if hot == Some(index) {
-            fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, 0x3a3428);
+        let lit = hot == Some(index);
+        let (fill, edge) = if lit {
+            (0x4a3d24, HOVER)
+        } else {
+            (0x2c2721, 0x4a433a)
+        };
+        fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, fill);
+        stroke_rect(buffer, width, height, row.x, row.y, row.w, row.h, edge);
+        if lit {
+            fill_rect(buffer, width, height, row.x + 1, row.y + 1, 3, row.h - 2, HOVER);
         }
-        draw_text(row.x + 6, row.y + 3, label, INK);
+        let text_y = row.y + (row.h - 8) / 2;
+        if chrome.closes {
+            let color = if lit { 0xd8ecff } else { LINK };
+            let x = row.x + (row.w - text_width_bold(label)) / 2;
+            draw_text_bold(x, text_y, label, color);
+            continue;
+        }
+        let number = format!("{}.", index + 1);
+        let label_x = row.x + 10 + text_width_bold("9.") + 6;
+        draw_text_bold(row.x + 10, text_y, &number, if lit { HOVER } else { MARSHAL });
+        draw_text(label_x, text_y, label, if lit { 0xfff4d6 } else { INK });
+        if chrome.continue_row {
+            let cue = "Click here to continue";
+            let cue_x = row.x + row.w - 10 - text_width(cue);
+            if cue_x > label_x + text_width(label) + 12 {
+                draw_text(cue_x, text_y, cue, if lit { 0xd8ecff } else { LINK });
+            }
+        }
     }
     if let Some(window) = shop_window(layout, dialogue) {
         paint_shop_window(buffer, width, height, &window);
@@ -9486,6 +9622,7 @@ fn paint_hover(
         label.text_w(),
         layout,
     );
+    hide_text_under(frame);
     blend_rect(buffer, width, height, frame, 0x0d0c0a, 0.78);
     stroke_rect(
         buffer,
@@ -9571,9 +9708,10 @@ fn draw_inventory(
         };
         let counted = item.count > 1 || item.kind == ItemKind::Coin;
         let icon = inset(cell, 2);
+        let picture = Picture::Item(item.kind, item.tier);
         if counted {
-            paint_item_icon(
-                item.kind,
+            paint_icon(
+                picture,
                 HitBox {
                     y: icon.y + 4,
                     h: icon.h - 3,
@@ -9587,7 +9725,7 @@ fn draw_inventory(
                 stack_color(item.count),
             );
         } else {
-            paint_item_icon(item.kind, icon);
+            paint_icon(picture, icon);
         }
     }
 }
@@ -9615,6 +9753,8 @@ enum Shape {
     Ring((f32, f32), f32, f32),
     Rect((f32, f32), (f32, f32), f32),
     Capsule((f32, f32), (f32, f32), f32),
+    Arc((f32, f32), f32, f32, f32, f32),
+    Poly([(f32, f32); 4]),
 }
 
 impl Shape {
@@ -9643,11 +9783,63 @@ impl Shape {
                 let t = ((pax * bax + pay * bay) / (bax * bax + bay * bay)).clamp(0.0, 1.0);
                 ((pax - bax * t).powi(2) + (pay - bay * t).powi(2)).sqrt() - r
             }
+            Shape::Poly(points) => {
+                let mut nearest = f32::MAX;
+                let mut inside = false;
+                for i in 0..points.len() {
+                    let (ax, ay) = points[i];
+                    let (bx, by) = points[(i + points.len() - 1) % points.len()];
+                    let (ex, ey) = (bx - ax, by - ay);
+                    let (wx, wy) = (px - ax, py - ay);
+                    let length = ex * ex + ey * ey;
+                    if length > 1e-9 {
+                        let t = ((wx * ex + wy * ey) / length).clamp(0.0, 1.0);
+                        nearest = nearest.min((wx - ex * t).powi(2) + (wy - ey * t).powi(2));
+                    }
+                    let up = py >= ay;
+                    let down = py < by;
+                    let left = ex * wy > ey * wx;
+                    if (up && down && left) || (!up && !down && !left) {
+                        inside = !inside;
+                    }
+                }
+                let distance = nearest.sqrt();
+                if inside {
+                    -distance
+                } else {
+                    distance
+                }
+            }
+            Shape::Arc((cx, cy), r, w, start, sweep) => {
+                let (dx, dy) = (px - cx, py - cy);
+                let turn = (dy.atan2(dx) - start).rem_euclid(std::f32::consts::TAU);
+                if turn <= sweep {
+                    return ((dx * dx + dy * dy).sqrt() - r).abs() - w * 0.5;
+                }
+                [start, start + sweep]
+                    .into_iter()
+                    .map(|angle| {
+                        let (ex, ey) = (cx + angle.cos() * r, cy + angle.sin() * r);
+                        ((px - ex).powi(2) + (py - ey).powi(2)).sqrt() - w * 0.5
+                    })
+                    .fold(f32::MAX, f32::min)
+            }
         }
     }
 }
 
 const ICON_OUTLINE: u32 = 0x15110d;
+const METAL: u32 = 0x0100_0000;
+const METAL_LIGHT: u32 = 0x0100_0001;
+const METAL_DARK: u32 = 0x0100_0002;
+const WOOD: u32 = 0x0100_0010;
+const WOOD_DARK: u32 = 0x0100_0011;
+const HANDLE: u32 = 0x7a4a26;
+const HANDLE_DARK: u32 = 0x4e2e18;
+const STEEL: u32 = 0xc3ccd4;
+const BRASS_FITTING: u32 = 0xc9a24a;
+
+#[cfg(test)]
 const ALL_ITEMS: [ItemKind; 25] = [
     ItemKind::Coin,
     ItemKind::Meat,
@@ -9676,8 +9868,40 @@ const ALL_ITEMS: [ItemKind; 25] = [
     ItemKind::SteelBar,
 ];
 
-fn item_index(kind: ItemKind) -> u8 {
-    ALL_ITEMS.iter().position(|item| *item == kind).unwrap_or(0) as u8
+fn metal_tint(tier: u8) -> [u32; 3] {
+    match tier {
+        0 => [0xc08a4a, 0xecc07c, 0x6e4a22],
+        1 => [0x8e9298, 0xc8ccd0, 0x4a4e54],
+        2 => [0xb4c0cc, 0xf0f6fb, 0x55626f],
+        _ => [0xd2ab45, 0xfbe7a0, 0x7a5a16],
+    }
+}
+
+fn wood_tint(tier: u8) -> [u32; 2] {
+    match tier {
+        0 => [0xd0ad72, 0x8e6c3c],
+        1 => [0x7a4a2a, 0x48281a],
+        _ => [0x6a5444, 0x3a2a20],
+    }
+}
+
+fn tint(color: u32, tier: u8) -> u32 {
+    match color {
+        METAL => metal_tint(tier)[0],
+        METAL_LIGHT => metal_tint(tier)[1],
+        METAL_DARK => metal_tint(tier)[2],
+        WOOD => wood_tint(tier)[0],
+        WOOD_DARK => wood_tint(tier)[1],
+        plain => plain,
+    }
+}
+
+fn tri(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> Shape {
+    Shape::Poly([a, b, c, c])
+}
+
+fn quad(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> Shape {
+    Shape::Poly([a, b, c, d])
 }
 
 fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
@@ -9685,147 +9909,183 @@ fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
     match kind {
         ItemKind::Coin => {
             let mut layers = Vec::new();
-            for (cx, cy) in [(0.5, 0.76), (0.45, 0.6), (0.53, 0.44)] {
-                layers.push((Ellipse((cx, cy + 0.05), (0.32, 0.13), 0.0), 0xa8761c));
-                layers.push((Ellipse((cx, cy), (0.32, 0.13), 0.0), 0xf0c54a));
-                layers.push((Ellipse((cx, cy), (0.22, 0.08), 0.0), 0xd9a632));
+            for (cx, cy) in [(0.36, 0.76), (0.66, 0.72), (0.44, 0.56), (0.52, 0.38)] {
+                layers.push((Ellipse((cx, cy + 0.07), (0.25, 0.1), 0.0), 0x9a6a14));
+                layers.push((Ellipse((cx, cy), (0.25, 0.1), 0.0), 0xf3c94c));
+                layers.push((Ellipse((cx, cy), (0.15, 0.055), 0.0), 0xd9a632));
             }
-            layers.push((Ellipse((0.47, 0.41), (0.09, 0.03), 0.0), 0xfff1b0));
+            layers.push((Ellipse((0.47, 0.35), (0.08, 0.025), 0.0), 0xfff4c0));
             layers
         }
         ItemKind::Meat => vec![
-            (Capsule((0.58, 0.58), (0.8, 0.8), 0.07), 0xeee4cc),
-            (Circle((0.86, 0.79), 0.075), 0xeee4cc),
-            (Circle((0.79, 0.86), 0.075), 0xeee4cc),
-            (Ellipse((0.42, 0.42), (0.31, 0.24), 0.785), 0x8f3422),
-            (Ellipse((0.39, 0.39), (0.22, 0.15), 0.785), 0xc0553a),
-            (Ellipse((0.32, 0.3), (0.09, 0.04), 0.785), 0xe98c6c),
+            (Capsule((0.6, 0.6), (0.8, 0.8), 0.075), 0xf0e8d2),
+            (Circle((0.87, 0.8), 0.08), 0xf0e8d2),
+            (Circle((0.8, 0.87), 0.08), 0xf0e8d2),
+            (Ellipse((0.42, 0.42), (0.32, 0.25), 0.785), 0x9a3020),
+            (Ellipse((0.4, 0.4), (0.24, 0.17), 0.785), 0xc8503a),
+            (Capsule((0.3, 0.46), (0.46, 0.3), 0.025), 0xf0c8b0),
+            (Ellipse((0.3, 0.3), (0.08, 0.04), 0.785), 0xf08c70),
         ],
         ItemKind::Hide => vec![
-            (Ellipse((0.25, 0.27), (0.13, 0.08), 0.6), 0x80522d),
-            (Ellipse((0.75, 0.27), (0.13, 0.08), -0.6), 0x80522d),
-            (Ellipse((0.25, 0.79), (0.13, 0.08), -0.6), 0x80522d),
-            (Ellipse((0.75, 0.79), (0.13, 0.08), 0.6), 0x80522d),
-            (Ellipse((0.5, 0.88), (0.05, 0.09), 0.0), 0x80522d),
-            (Ellipse((0.5, 0.52), (0.29, 0.34), 0.0), 0x8d5c33),
-            (Ellipse((0.5, 0.5), (0.17, 0.22), 0.0), 0xab7848),
+            (Ellipse((0.24, 0.26), (0.14, 0.08), 0.6), 0x7a4c28),
+            (Ellipse((0.76, 0.26), (0.14, 0.08), -0.6), 0x7a4c28),
+            (Ellipse((0.24, 0.78), (0.14, 0.08), -0.6), 0x7a4c28),
+            (Ellipse((0.76, 0.78), (0.14, 0.08), 0.6), 0x7a4c28),
+            (Ellipse((0.5, 0.9), (0.05, 0.08), 0.0), 0x7a4c28),
+            (Ellipse((0.5, 0.52), (0.3, 0.35), 0.0), 0x926037),
+            (Ellipse((0.5, 0.5), (0.18, 0.23), 0.0), 0xb07e4c),
+            (Circle((0.42, 0.42), 0.04), 0x7a4c28),
+            (Circle((0.6, 0.58), 0.035), 0x7a4c28),
         ],
         ItemKind::Herb => vec![
-            (Capsule((0.5, 0.9), (0.5, 0.36), 0.028), 0x3b6328),
-            (Ellipse((0.35, 0.72), (0.15, 0.06), -0.5), 0x47893a),
-            (Ellipse((0.65, 0.64), (0.15, 0.06), 0.5), 0x47893a),
-            (Ellipse((0.33, 0.48), (0.17, 0.07), -0.7), 0x56a443),
-            (Ellipse((0.67, 0.4), (0.17, 0.07), 0.7), 0x56a443),
-            (Ellipse((0.5, 0.22), (0.07, 0.16), 0.0), 0x6cbc52),
+            (Capsule((0.5, 0.92), (0.5, 0.34), 0.032), 0x3b6328),
+            (Ellipse((0.33, 0.74), (0.17, 0.07), -0.5), 0x3f7f33),
+            (Ellipse((0.67, 0.65), (0.17, 0.07), 0.5), 0x47893a),
+            (Ellipse((0.31, 0.49), (0.19, 0.08), -0.7), 0x56a443),
+            (Ellipse((0.69, 0.4), (0.19, 0.08), 0.7), 0x56a443),
+            (Ellipse((0.5, 0.2), (0.08, 0.17), 0.0), 0x72c457),
         ],
         ItemKind::Bone => vec![
-            (Capsule((0.27, 0.73), (0.73, 0.27), 0.085), 0xe7dfc8),
-            (Circle((0.2, 0.71), 0.095), 0xe7dfc8),
-            (Circle((0.29, 0.8), 0.095), 0xe7dfc8),
-            (Circle((0.71, 0.2), 0.095), 0xe7dfc8),
-            (Circle((0.8, 0.29), 0.095), 0xe7dfc8),
+            (Capsule((0.28, 0.72), (0.72, 0.28), 0.075), 0xece4cc),
+            (Circle((0.19, 0.7), 0.11), 0xece4cc),
+            (Circle((0.3, 0.81), 0.11), 0xece4cc),
+            (Circle((0.7, 0.19), 0.11), 0xece4cc),
+            (Circle((0.81, 0.3), 0.11), 0xece4cc),
+            (Capsule((0.36, 0.6), (0.6, 0.36), 0.018), 0xfffaf0),
         ],
         ItemKind::Locket => vec![
-            (Ring((0.5, 0.33), 0.21, 0.035), 0xc99a2e),
-            (Ellipse((0.5, 0.63), (0.2, 0.24), 0.0), 0xd8a93a),
-            (Ellipse((0.5, 0.63), (0.13, 0.17), 0.0), 0xb3842a),
-            (Circle((0.5, 0.63), 0.065), 0xb3263a),
-            (Circle((0.47, 0.6), 0.022), 0xffd6dc),
+            (Ring((0.5, 0.3), 0.19, 0.04), 0xc99a2e),
+            (Ellipse((0.5, 0.63), (0.23, 0.27), 0.0), 0xe0b040),
+            (Ellipse((0.5, 0.63), (0.15, 0.19), 0.0), 0xb3842a),
+            (Circle((0.5, 0.63), 0.085), 0xc0283e),
+            (Circle((0.47, 0.6), 0.03), 0xffd6dc),
         ],
         ItemKind::Lantern => vec![
-            (Ring((0.5, 0.19), 0.11, 0.035), 0x3a3530),
-            (Rect((0.5, 0.33), (0.2, 0.05), 0.02), 0x4a443d),
-            (Rect((0.5, 0.59), (0.17, 0.22), 0.04), 0xffc54a),
-            (Ellipse((0.5, 0.62), (0.06, 0.11), 0.0), 0xfff4c6),
-            (Rect((0.5, 0.59), (0.016, 0.22), 0.0), 0x4a443d),
-            (Rect((0.35, 0.59), (0.026, 0.22), 0.0), 0x4a443d),
-            (Rect((0.65, 0.59), (0.026, 0.22), 0.0), 0x4a443d),
-            (Rect((0.5, 0.84), (0.22, 0.05), 0.02), 0x4a443d),
+            (Ring((0.5, 0.17), 0.1, 0.04), 0x3a3530),
+            (quad((0.3, 0.36), (0.7, 0.36), (0.6, 0.26), (0.4, 0.26)), 0x4a443d),
+            (Rect((0.5, 0.6), (0.18, 0.23), 0.04), 0xffc54a),
+            (Ellipse((0.5, 0.64), (0.07, 0.12), 0.0), 0xfff6d0),
+            (Rect((0.33, 0.6), (0.03, 0.23), 0.0), 0x4a443d),
+            (Rect((0.67, 0.6), (0.03, 0.23), 0.0), 0x4a443d),
+            (Rect((0.5, 0.86), (0.24, 0.05), 0.02), 0x4a443d),
         ],
         ItemKind::Seal => {
-            let mut layers = vec![(Circle((0.5, 0.5), 0.3), 0xa52a22)];
+            let mut layers = vec![(Circle((0.5, 0.5), 0.31), 0xa52a22)];
             for step in 0..8 {
                 let angle = step as f32 * std::f32::consts::FRAC_PI_4;
-                let at = (0.5 + angle.cos() * 0.29, 0.5 + angle.sin() * 0.29);
-                layers.push((Circle(at, 0.085), 0xa52a22));
+                let at = (0.5 + angle.cos() * 0.3, 0.5 + angle.sin() * 0.3);
+                layers.push((Circle(at, 0.09), 0xa52a22));
             }
-            layers.push((Ring((0.5, 0.5), 0.17, 0.045), 0x7a1c16));
-            layers.push((Circle((0.5, 0.5), 0.06), 0x7a1c16));
-            layers.push((Ellipse((0.39, 0.37), (0.08, 0.035), -0.5), 0xd8604f));
+            layers.push((Ring((0.5, 0.5), 0.18, 0.045), 0x7a1c16));
+            layers.push((tri((0.5, 0.38), (0.6, 0.58), (0.4, 0.58)), 0x7a1c16));
             layers
         }
         ItemKind::Axe => vec![
-            (Capsule((0.62, 0.86), (0.36, 0.22), 0.045), 0x6b4428),
-            (Capsule((0.28, 0.16), (0.52, 0.34), 0.07), 0xc5ccd2),
-            (Ellipse((0.3, 0.18), (0.08, 0.05), 0.6), 0xeef2f4),
-            (Rect((0.42, 0.28), (0.05, 0.04), 0.01), 0x8d939a),
+            (Capsule((0.24, 0.9), (0.66, 0.2), 0.05), HANDLE),
+            (Capsule((0.26, 0.86), (0.34, 0.73), 0.056), HANDLE_DARK),
+            (Rect((0.71, 0.31), (0.06, 0.06), 0.015), METAL_DARK),
+            (
+                quad((0.58, 0.18), (0.66, 0.34), (0.32, 0.5), (0.16, 0.22)),
+                METAL,
+            ),
+            (Ellipse((0.23, 0.36), (0.19, 0.075), 1.03), METAL),
+            (Arc((0.33, 0.3), 0.165, 0.035, 115f32.to_radians(), 110f32.to_radians()), METAL_LIGHT),
         ],
         ItemKind::Pickaxe => vec![
-            (Capsule((0.5, 0.9), (0.5, 0.28), 0.04), 0x6b4428),
-            (Capsule((0.18, 0.24), (0.82, 0.24), 0.035), 0xb7c0c8),
-            (Circle((0.16, 0.24), 0.055), 0xd5dbe0),
-            (Circle((0.84, 0.24), 0.055), 0x8d939a),
+            (Capsule((0.22, 0.88), (0.66, 0.27), 0.048), HANDLE),
+            (Capsule((0.24, 0.85), (0.31, 0.75), 0.054), HANDLE_DARK),
+            (
+                Arc((0.4, 0.64), 0.43, 0.11, 240f32.to_radians(), 130f32.to_radians()),
+                METAL,
+            ),
+            (tri((0.14, 0.32), (0.27, 0.2), (0.07, 0.12)), METAL),
+            (tri((0.79, 0.6), (0.9, 0.73), (0.95, 0.88)), METAL),
+            (Circle((0.645, 0.3), 0.07), METAL_DARK),
         ],
         ItemKind::Rod => vec![
-            (Capsule((0.22, 0.82), (0.78, 0.18), 0.028), 0x8a5a32),
-            (Circle((0.24, 0.74), 0.07), 0x3a342c),
-            (Ring((0.24, 0.74), 0.045, 0.02), 0xc9a24a),
-            (Capsule((0.78, 0.18), (0.7, 0.55), 0.012), 0xd8d2c4),
+            (Capsule((0.16, 0.88), (0.84, 0.14), 0.026), HANDLE),
+            (Capsule((0.16, 0.88), (0.32, 0.71), 0.05), 0xc9a878),
+            (Circle((0.34, 0.75), 0.085), 0x3a342c),
+            (Ring((0.34, 0.75), 0.05, 0.025), BRASS_FITTING),
+            (Capsule((0.84, 0.14), (0.84, 0.56), 0.012), 0xe8e2d4),
+            (Circle((0.84, 0.64), 0.075), 0xe8e2d4),
+            (Rect((0.84, 0.6), (0.075, 0.035), 0.0), 0xd43a2c),
         ],
         ItemKind::Log => vec![
-            (Capsule((0.18, 0.5), (0.82, 0.5), 0.2), 0x8a5a32),
-            (Ellipse((0.18, 0.5), (0.1, 0.2), 0.0), 0xd2b48a),
-            (Ellipse((0.82, 0.5), (0.1, 0.2), 0.0), 0xd2b48a),
-            (Ring((0.18, 0.5), 0.08, 0.02), 0x6b4428),
-            (Ring((0.82, 0.5), 0.08, 0.02), 0x6b4428),
+            (Capsule((0.2, 0.64), (0.74, 0.4), 0.2), 0x7a4a28),
+            (Capsule((0.26, 0.53), (0.62, 0.37), 0.02), 0x5a3418),
+            (Capsule((0.32, 0.75), (0.66, 0.6), 0.02), 0x5a3418),
+            (Ellipse((0.76, 0.4), (0.11, 0.2), -0.42), 0xdcbc8c),
+            (Ellipse((0.76, 0.4), (0.06, 0.12), -0.42), 0xc49a64),
+            (Circle((0.76, 0.4), 0.025), 0x8a5a32),
         ],
         ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre | ItemKind::Coal => ore_icon(kind),
         ItemKind::Fish => vec![
-            (Ellipse((0.48, 0.52), (0.28, 0.14), -0.3), 0x6a8e9a),
-            (Ellipse((0.78, 0.62), (0.1, 0.08), 0.8), 0x4e7480),
-            (Circle((0.32, 0.46), 0.035), 0x1c2428),
-            (Circle((0.31, 0.45), 0.012), 0xf4f7f8),
-            (Ellipse((0.46, 0.48), (0.08, 0.03), -0.3), 0x9ec4cc),
+            (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x4e7480),
+            (Ellipse((0.45, 0.5), (0.33, 0.17), 0.0), 0x7a9eaa),
+            (Ellipse((0.47, 0.56), (0.26, 0.08), 0.0), 0xc4dade),
+            (tri((0.36, 0.36), (0.56, 0.34), (0.48, 0.22)), 0x4e7480),
+            (Circle((0.24, 0.46), 0.04), 0x1c2428),
+            (Circle((0.23, 0.45), 0.014), 0xf4f7f8),
+            (Arc((0.33, 0.5), 0.1, 0.02, -50f32.to_radians(), 100f32.to_radians()), 0x4e7480),
         ],
         ItemKind::CookedFish => vec![
-            (Ellipse((0.46, 0.54), (0.3, 0.16), 0.4), 0xc45a28),
-            (Ellipse((0.22, 0.38), (0.1, 0.08), -0.6), 0x8a3418),
-            (Ellipse((0.5, 0.5), (0.12, 0.05), 0.4), 0xe8a060),
-            (Circle((0.62, 0.58), 0.03), 0x4a2418),
+            (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x7a3212),
+            (Ellipse((0.45, 0.5), (0.33, 0.17), 0.0), 0xc8642a),
+            (Ellipse((0.47, 0.42), (0.24, 0.06), 0.0), 0xf0a860),
+            (Capsule((0.3, 0.62), (0.4, 0.36), 0.022), 0x5a2410),
+            (Capsule((0.44, 0.65), (0.54, 0.36), 0.022), 0x5a2410),
+            (Capsule((0.58, 0.63), (0.66, 0.4), 0.022), 0x5a2410),
+            (Circle((0.24, 0.47), 0.035), 0x2a1408),
         ],
         ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => bar_icon(kind),
         ItemKind::Blade => vec![
-            (Capsule((0.5, 0.86), (0.5, 0.18), 0.045), 0xd5dde4),
-            (Capsule((0.32, 0.72), (0.68, 0.72), 0.04), 0x6b4428),
-            (Circle((0.5, 0.84), 0.05), 0xc9a24a),
-            (Ellipse((0.46, 0.4), (0.03, 0.16), 0.0), 0xf4f7fa),
+            (
+                quad((0.36, 0.56), (0.78, 0.14), (0.9, 0.1), (0.86, 0.22)),
+                METAL,
+            ),
+            (quad((0.36, 0.56), (0.78, 0.14), (0.86, 0.22), (0.44, 0.64)), METAL),
+            (Capsule((0.42, 0.58), (0.8, 0.2), 0.014), METAL_DARK),
+            (Capsule((0.26, 0.46), (0.54, 0.74), 0.042), BRASS_FITTING),
+            (Capsule((0.2, 0.8), (0.38, 0.62), 0.045), 0x5a3420),
+            (Circle((0.17, 0.83), 0.06), BRASS_FITTING),
         ],
         ItemKind::Mail => vec![
-            (Ellipse((0.5, 0.58), (0.28, 0.32), 0.0), 0x8d98a4),
-            (Circle((0.38, 0.48), 0.07), 0xb7c2cc),
-            (Circle((0.58, 0.48), 0.07), 0xb7c2cc),
-            (Circle((0.48, 0.64), 0.07), 0x6e7882),
-            (Circle((0.62, 0.66), 0.06), 0xd5dee6),
-            (Rect((0.5, 0.28), (0.16, 0.05), 0.02), 0x5c656e),
+            (Capsule((0.24, 0.3), (0.12, 0.6), 0.09), METAL),
+            (Capsule((0.76, 0.3), (0.88, 0.6), 0.09), METAL),
+            (Rect((0.5, 0.56), (0.25, 0.33), 0.08), METAL),
+            (Ellipse((0.5, 0.24), (0.11, 0.07), 0.0), 0x2a2622),
+            (Ring((0.4, 0.46), 0.045, 0.02), METAL_DARK),
+            (Ring((0.6, 0.46), 0.045, 0.02), METAL_DARK),
+            (Ring((0.5, 0.6), 0.045, 0.02), METAL_DARK),
+            (Ring((0.38, 0.72), 0.045, 0.02), METAL_DARK),
+            (Ring((0.62, 0.72), 0.045, 0.02), METAL_DARK),
+            (Rect((0.5, 0.86), (0.25, 0.035), 0.01), METAL_DARK),
+            (Capsule((0.32, 0.36), (0.32, 0.8), 0.02), METAL_LIGHT),
         ],
         ItemKind::Bow => vec![
-            (Capsule((0.32, 0.16), (0.28, 0.84), 0.045), 0x8a5a32),
-            (Capsule((0.68, 0.16), (0.72, 0.84), 0.045), 0x6b4428),
-            (Capsule((0.32, 0.16), (0.68, 0.16), 0.018), 0xe7dfc8),
-            (Capsule((0.28, 0.84), (0.72, 0.84), 0.018), 0xe7dfc8),
-            (Capsule((0.34, 0.2), (0.66, 0.8), 0.012), 0xf4f0e4),
+            (Capsule((0.16, 0.16), (0.84, 0.84), 0.013), 0xeee6d0),
+            (
+                Arc((0.163, 0.837), 0.677, 0.09, 269.7f32.to_radians(), 90.6f32.to_radians()),
+                WOOD,
+            ),
+            (Capsule((0.6, 0.32), (0.68, 0.4), 0.055), WOOD_DARK),
+            (Circle((0.16, 0.16), 0.045), WOOD_DARK),
+            (Circle((0.84, 0.84), 0.045), WOOD_DARK),
         ],
         ItemKind::Arrow => vec![
-            (Capsule((0.18, 0.78), (0.78, 0.22), 0.03), 0xc4a574),
-            (Circle((0.82, 0.18), 0.07), 0xd5dde4),
-            (Ellipse((0.16, 0.7), (0.08, 0.04), 0.8), 0xe8e0c8),
-            (Ellipse((0.22, 0.84), (0.08, 0.04), -0.5), 0xe8e0c8),
-            (Circle((0.78, 0.16), 0.025), 0x8d939a),
+            (Capsule((0.14, 0.7), (0.66, 0.18), 0.024), WOOD),
+            (tri((0.62, 0.14), (0.86, 0.06), (0.74, 0.3)), STEEL),
+            (quad((0.08, 0.62), (0.2, 0.6), (0.24, 0.66), (0.12, 0.74)), 0xd84a3a),
+            (Capsule((0.32, 0.86), (0.82, 0.36), 0.024), WOOD),
+            (tri((0.78, 0.32), (0.96, 0.26), (0.88, 0.46)), STEEL),
+            (quad((0.24, 0.8), (0.36, 0.78), (0.42, 0.84), (0.3, 0.92)), 0xf0ead8),
         ],
     }
 }
 
 fn shade_by_height(color: u32, v: f32) -> u32 {
+
     if v < 0.45 {
         mix_color(color, 0xffffff, (0.45 - v) * 0.4)
     } else {
@@ -9838,36 +10098,158 @@ struct IconBitmap {
     pixels: Vec<(u32, u8)>,
 }
 
-fn rasterize_icon(kind: ItemKind, side: usize) -> IconBitmap {
-    let layers = icon_layers(kind);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Picture {
+    Item(ItemKind, u8),
+    Mark(QuestMark),
+}
+
+impl Picture {
+    fn key(self) -> (u8, u8, u8) {
+        match self {
+            Picture::Item(kind, tier) => (0, kind as u8, tier),
+            Picture::Mark(mark) => (1, mark as u8, 0),
+        }
+    }
+}
+
+struct Ink {
+    outline: f32,
+    edge: u32,
+    shadow: f32,
+    glow: Option<u32>,
+}
+
+fn rasterize_picture(picture: Picture, side: usize) -> IconBitmap {
+    match picture {
+        Picture::Item(kind, tier) => rasterize_icon(kind, tier, side),
+        Picture::Mark(mark) => rasterize_layers(
+            &mark_layers(mark),
+            side,
+            &Ink {
+                outline: 0.07,
+                edge: 0x241503,
+                shadow: 0.045,
+                glow: (mark == QuestMark::TurnIn).then_some(0xffd84a),
+            },
+        ),
+    }
+}
+
+const MARK_GOLD: u32 = 0xffcf2e;
+
+fn mark_layers(mark: QuestMark) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    match mark {
+        QuestMark::Available => vec![
+            (Capsule((0.5, 0.17), (0.5, 0.55), 0.115), MARK_GOLD),
+            (Circle((0.5, 0.81), 0.105), MARK_GOLD),
+        ],
+        QuestMark::TurnIn => vec![
+            (
+                Arc((0.5, 0.36), 0.155, 0.175, 160f32.to_radians(), 285f32.to_radians()),
+                MARK_GOLD,
+            ),
+            (Capsule((0.525, 0.52), (0.5, 0.6), 0.088), MARK_GOLD),
+            (Circle((0.5, 0.81), 0.095), MARK_GOLD),
+        ],
+    }
+}
+
+fn over(top: (u32, f32), bottom: (u32, f32)) -> (u32, f32) {
+    let alpha = top.1 + bottom.1 * (1.0 - top.1);
+    if alpha <= 0.0 {
+        return (top.0, 0.0);
+    }
+    (mix_color(bottom.0, top.0, top.1 / alpha), alpha)
+}
+
+fn bevel(shape: Shape, point: (f32, f32), distance: f32, base: u32, texel: f32) -> u32 {
+    let color = shade_by_height(base, point.1);
+    let depth = -distance;
+    let rim = (1.0 - depth / 0.07).clamp(0.0, 1.0);
+    if rim <= 0.0 {
+        return color;
+    }
+    let e = texel * 0.75;
+    let nx = shape.distance((point.0 + e, point.1)) - shape.distance((point.0 - e, point.1));
+    let ny = shape.distance((point.0, point.1 + e)) - shape.distance((point.0, point.1 - e));
+    let length = (nx * nx + ny * ny).sqrt();
+    if length < 1e-6 {
+        return color;
+    }
+    let lit = (-0.55 * nx - 0.83 * ny) / length;
+    if lit > 0.0 {
+        mix_color(color, 0xffffff, rim * lit * 0.5)
+    } else {
+        mix_color(color, 0x000000, rim * -lit * 0.35)
+    }
+}
+
+fn rasterize_layers(layers: &[(Shape, u32)], side: usize, ink: &Ink) -> IconBitmap {
     let texel = 1.0 / side.max(1) as f32;
-    let outline = (texel * 1.3).max(0.03);
+    let outline = ink.outline.max(texel * 1.3);
     let cover = |distance: f32| (0.5 - distance / texel).clamp(0.0, 1.0);
+    let soft = |distance: f32| (0.5 - distance / (texel * 2.5)).clamp(0.0, 1.0);
+    let silhouette = |point: (f32, f32)| {
+        layers
+            .iter()
+            .map(|(shape, _)| shape.distance(point))
+            .fold(f32::MAX, f32::min)
+    };
     let mut pixels = Vec::with_capacity(side * side);
     for y in 0..side {
         for x in 0..side {
             let point = ((x as f32 + 0.5) * texel, (y as f32 + 0.5) * texel);
             let mut nearest = f32::MAX;
-            let mut color = ICON_OUTLINE;
+            let mut color = ink.edge;
             let mut paint = 0.0f32;
-            for &(shape, base) in &layers {
+            for &(shape, base) in layers {
                 let distance = shape.distance(point);
                 nearest = nearest.min(distance);
                 let alpha = cover(distance);
                 if alpha > 0.0 {
-                    color = mix_color(color, shade_by_height(base, point.1), alpha);
+                    color = mix_color(color, bevel(shape, point, distance, base, texel), alpha);
                     paint = paint + alpha * (1.0 - paint);
                 }
             }
-            let alpha = cover(nearest - outline).max(paint);
+            let body = (color, cover(nearest - outline).max(paint));
+            let mut under = (0x000000, 0.0);
+            if let Some(glow) = ink.glow {
+                let reach = ((1.0 - (nearest - outline) / 0.12).clamp(0.0, 1.0)).powi(2);
+                let border = point.0.min(1.0 - point.0).min(point.1).min(1.0 - point.1);
+                under = (glow, reach * 0.6 * (border / 0.08).clamp(0.0, 1.0));
+            }
+            if ink.shadow > 0.0 {
+                let cast = silhouette((point.0 - ink.shadow * 0.6, point.1 - ink.shadow));
+                under = over((0x000000, soft(cast - outline) * 0.55), under);
+            }
+            let (color, alpha) = over(body, under);
             pixels.push((color, (alpha * 255.0).round() as u8));
         }
     }
     IconBitmap { side, pixels }
 }
 
+fn rasterize_icon(kind: ItemKind, tier: u8, side: usize) -> IconBitmap {
+    let layers: Vec<(Shape, u32)> = icon_layers(kind)
+        .into_iter()
+        .map(|(shape, color)| (shape, tint(color, tier)))
+        .collect();
+    rasterize_layers(
+        &layers,
+        side,
+        &Ink {
+            outline: 0.035,
+            edge: ICON_OUTLINE,
+            shadow: 0.04,
+            glow: None,
+        },
+    )
+}
+
 struct IconRun {
-    kind: ItemKind,
+    picture: Picture,
     rect: HitBox,
 }
 
@@ -9880,11 +10262,15 @@ enum Overlay {
 thread_local! {
     static ICON_RUNS: std::cell::RefCell<Vec<IconRun>> = const { std::cell::RefCell::new(Vec::new()) };
     static OVERLAYS: std::cell::RefCell<Vec<Overlay>> = const { std::cell::RefCell::new(Vec::new()) };
-    static ICONS: std::cell::RefCell<HashMap<(u8, usize), IconBitmap>> = std::cell::RefCell::new(HashMap::new());
+    static ICONS: std::cell::RefCell<HashMap<((u8, u8, u8), usize), IconBitmap>> = std::cell::RefCell::new(HashMap::new());
 }
 
 fn paint_item_icon(kind: ItemKind, rect: HitBox) {
-    ICON_RUNS.with(|runs| runs.borrow_mut().push(IconRun { kind, rect }));
+    paint_icon(Picture::Item(kind, 0), rect);
+}
+
+fn paint_icon(picture: Picture, rect: HitBox) {
+    ICON_RUNS.with(|runs| runs.borrow_mut().push(IconRun { picture, rect }));
 }
 
 fn overlay(item: Overlay) {
@@ -9906,8 +10292,8 @@ fn flush_icons(screen: &mut [u32], size: FrameSize) {
         for run in &runs {
             let side = (run.rect.w.min(run.rect.h) * scale).max(1) as usize;
             let bitmap = cache
-                .entry((item_index(run.kind), side))
-                .or_insert_with(|| rasterize_icon(run.kind, side));
+                .entry((run.picture.key(), side))
+                .or_insert_with(|| rasterize_picture(run.picture, side));
             let x0 = run.rect.x * scale + (run.rect.w * scale - side as i32) / 2;
             let y0 = run.rect.y * scale + (run.rect.h * scale - side as i32) / 2;
             blit_icon(screen, size, (x0, y0), bitmap);
@@ -10470,7 +10856,16 @@ fn take_shot(name: String, addr: String, plan: ShotPlan) {
     }
     if let Some(npc) = plan.talk {
         let _ = cmds.send(Cmd::Talk { npc });
-        pump(&mut view, Instant::now() + Duration::from_millis(1500));
+        let until = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < until
+            && view
+                .you
+                .as_ref()
+                .is_none_or(|you| you.dialogue.as_ref().is_none_or(|talk| talk.npc != npc))
+        {
+            pump(&mut view, Instant::now() + Duration::from_millis(100));
+        }
+        pump(&mut view, Instant::now() + Duration::from_millis(300));
     }
     for option in &plan.choose {
         let _ = cmds.send(Cmd::Choose { option: *option });
@@ -10626,6 +11021,10 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn offers_quest(you: &SelfView, kind: &str) -> bool {
+        quest_mark(you, kind).is_some()
+    }
 
     #[test]
     fn a_retina_window_draws_at_half_size_and_large_screens_scale_up() {
@@ -11554,7 +11953,8 @@ mod tests {
     fn the_dialogue_box_stays_low_and_only_closes() {
         let layout = layout(1100, 760);
         let chrome = dialogue_chrome(&layout, &ned_dialogue());
-        assert!(chrome.continue_row);
+        assert!(chrome.closes);
+        assert!(!chrome.continue_row);
         assert_eq!(chrome.frame, message_panel(&layout));
         assert!(matches!(
             chrome.hit(center(chrome.options[0])),
@@ -11592,6 +11992,112 @@ mod tests {
         ));
         assert_eq!(chrome.labels[0], "I'll help.");
         assert_eq!(chrome.labels[1], "Not today.");
+    }
+
+    #[test]
+    fn every_option_gets_a_row_inside_the_box_even_with_long_text() {
+        let layout = layout(1100, 760);
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.text = "The road east is long and the barrow is cold. ".repeat(80);
+        talk.options = (1..=5).map(|n| format!("Answer {n}")).collect();
+        let chrome = dialogue_chrome(&layout, &talk);
+        let panel = message_panel(&layout);
+        assert_eq!(chrome.options.len(), 5);
+        assert_eq!(chrome.labels, talk.options);
+        assert_eq!(chrome.frame.y + chrome.frame.h, panel.y + panel.h);
+        assert!(chrome.frame.y >= layout.view_y);
+        assert!(chrome.lines.last().is_some_and(|line| line.ends_with('…')));
+        let text_bottom = chrome.text_y + chrome.lines.len() as i32 * LINE;
+        assert!(text_bottom <= chrome.options[0].y);
+        for pair in chrome.options.windows(2) {
+            assert!(pair[0].y + pair[0].h <= pair[1].y);
+        }
+        for (index, row) in chrome.options.iter().enumerate() {
+            assert!(row.h >= LINE + 6);
+            assert!(row.x >= chrome.frame.x && row.x + row.w <= chrome.frame.x + chrome.frame.w);
+            assert!(row.y >= chrome.frame.y && row.y + row.h <= chrome.frame.y + chrome.frame.h);
+            assert!(matches!(
+                chrome.hit(center(*row)),
+                DialogueHit::Choose(chosen) if chosen as usize == index
+            ));
+            let edge = PhysicalPosition {
+                x: (row.x + 1) as f64,
+                y: (row.y + row.h - 1) as f64,
+            };
+            assert!(matches!(
+                chrome.hit(edge),
+                DialogueHit::Choose(chosen) if chosen as usize == index
+            ));
+        }
+    }
+
+    #[test]
+    fn a_single_answer_is_a_continue_row_that_chooses_it() {
+        let layout = layout(1100, 760);
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.options = vec!["Goodbye.".into()];
+        let chrome = dialogue_chrome(&layout, &talk);
+        assert!(chrome.continue_row);
+        assert!(!chrome.closes);
+        assert!(matches!(
+            chrome.hit(center(chrome.options[0])),
+            DialogueHit::Choose(0)
+        ));
+        talk.options.clear();
+        let chrome = dialogue_chrome(&layout, &talk);
+        assert!(chrome.continue_row && chrome.closes);
+        assert_eq!(chrome.labels, vec!["Click here to continue".to_string()]);
+    }
+
+    #[test]
+    fn number_keys_pick_answers_and_never_reach_the_chat_line() {
+        let digit = |text: &str| Key::Character(text.into());
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.options = vec!["What happened?".into(), "Not now.".into(), "Bye.".into()];
+        assert_eq!(dialogue_key(&talk, &digit("1"), true), Some(DialogueKey::Choose(0)));
+        assert_eq!(dialogue_key(&talk, &digit("3"), true), Some(DialogueKey::Choose(2)));
+        assert_eq!(dialogue_key(&talk, &digit("2"), false), Some(DialogueKey::Choose(1)));
+        for spare in ["4", "9", "0"] {
+            assert_eq!(dialogue_key(&talk, &digit(spare), true), Some(DialogueKey::Swallow));
+        }
+        assert_eq!(dialogue_key(&talk, &digit("a"), true), None);
+        assert_eq!(dialogue_key(&talk, &digit("12"), true), None);
+        let space = Key::Named(NamedKey::Space);
+        assert_eq!(dialogue_key(&talk, &space, true), Some(DialogueKey::Swallow));
+        assert_eq!(dialogue_key(&talk, &Key::Named(NamedKey::Escape), true), None);
+    }
+
+    #[test]
+    fn space_and_enter_continue_a_single_answer_unless_chat_is_being_typed() {
+        let space = Key::Named(NamedKey::Space);
+        let enter = Key::Named(NamedKey::Enter);
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.options = vec!["Goodbye.".into()];
+        for key in [&space, &enter, &Key::Character(" ".into())] {
+            assert_eq!(dialogue_key(&talk, key, true), Some(DialogueKey::Choose(0)));
+            assert_eq!(dialogue_key(&talk, key, false), None);
+        }
+        assert_eq!(
+            dialogue_key(&talk, &Key::Character("1".into()), true),
+            Some(DialogueKey::Choose(0))
+        );
+        talk.options.clear();
+        assert_eq!(dialogue_key(&talk, &space, true), Some(DialogueKey::Close));
+        assert_eq!(
+            dialogue_key(&talk, &Key::Character("1".into()), true),
+            Some(DialogueKey::Close)
+        );
+        let shop = ned_dialogue();
+        assert_eq!(dialogue_key(&shop, &space, true), Some(DialogueKey::Swallow));
+        assert_eq!(dialogue_key(&shop, &enter, true), Some(DialogueKey::Swallow));
+        assert_eq!(
+            dialogue_key(&shop, &Key::Character("1".into()), true),
+            Some(DialogueKey::Swallow)
+        );
     }
 
     fn ned_dialogue() -> Dialogue {
@@ -11842,10 +12348,110 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "writes target/icon_sheet.png for checking icons by eye"]
+    fn icon_sheet() {
+        let sizes = [24usize, 48, 96];
+        let cell = 104usize;
+        let columns = sizes.len() + 3;
+        let (w, h) = (cell * columns, cell * ALL_ITEMS.len());
+        let mut sheet = vec![0x2a261fu32; w * h];
+        for (row, kind) in ALL_ITEMS.into_iter().enumerate() {
+            let pictures = sizes
+                .iter()
+                .map(|side| (0u8, *side))
+                .chain((1..=3).map(|tier| (tier, 48)));
+            for (column, (tier, side)) in pictures.enumerate() {
+                let icon = rasterize_icon(kind, tier, side);
+                let size = FrameSize {
+                    width: w as u32,
+                    height: h as u32,
+                    scale: 1,
+                    screen_w: w as u32,
+                    screen_h: h as u32,
+                };
+                let at = (
+                    (column * cell + (cell - side) / 2) as i32,
+                    (row * cell + (cell - side) / 2) as i32,
+                );
+                blit_icon(&mut sheet, size, at, &icon);
+            }
+        }
+        std::fs::write("target/icon_sheet.png", encode_png(&sheet, w as u32, h as u32)).unwrap();
+    }
+
+    #[test]
+    fn gear_takes_its_tier_color_and_plain_items_do_not() {
+        for kind in [
+            ItemKind::Blade,
+            ItemKind::Mail,
+            ItemKind::Bow,
+            ItemKind::Arrow,
+            ItemKind::Axe,
+            ItemKind::Pickaxe,
+        ] {
+            let plain = rasterize_icon(kind, 0, 32).pixels;
+            for tier in 1..=2 {
+                assert_ne!(plain, rasterize_icon(kind, tier, 32).pixels, "{kind:?} {tier}");
+            }
+        }
+        for kind in [
+            ItemKind::Coin,
+            ItemKind::Fish,
+            ItemKind::Seal,
+            ItemKind::Herb,
+            ItemKind::Ore,
+            ItemKind::Bar,
+        ] {
+            assert_eq!(
+                rasterize_icon(kind, 0, 32).pixels,
+                rasterize_icon(kind, 2, 32).pixels,
+                "{kind:?}"
+            );
+        }
+        assert_ne!(
+            Picture::Item(ItemKind::Blade, 0).key(),
+            Picture::Item(ItemKind::Blade, 1).key()
+        );
+    }
+
+    #[test]
+    fn each_ore_and_bar_has_its_own_colors() {
+        let groups = [
+            vec![ItemKind::Ore, ItemKind::TinOre, ItemKind::IronOre, ItemKind::Coal],
+            vec![ItemKind::Bar, ItemKind::IronBar, ItemKind::SteelBar],
+        ];
+        for group in groups {
+            let icons: Vec<_> = group
+                .iter()
+                .map(|&kind| rasterize_icon(kind, 0, 32).pixels)
+                .collect();
+            for a in 0..icons.len() {
+                for b in a + 1..icons.len() {
+                    assert_ne!(icons[a], icons[b], "{:?} {:?}", group[a], group[b]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn polygon_and_arc_shapes_are_signed_distances() {
+        let square = quad((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8));
+        assert!((square.distance((0.5, 0.5)) + 0.3).abs() < 1e-5);
+        assert!((square.distance((1.0, 0.5)) - 0.2).abs() < 1e-5);
+        let wedge = tri((0.1, 0.9), (0.9, 0.9), (0.5, 0.1));
+        assert!(wedge.distance((0.5, 0.7)) < 0.0);
+        assert!(wedge.distance((0.1, 0.1)) > 0.0);
+        let arc = Shape::Arc((0.5, 0.5), 0.3, 0.1, 180f32.to_radians(), 180f32.to_radians());
+        assert!(arc.distance((0.5, 0.2)) < 0.0);
+        assert!(arc.distance((0.5, 0.8)) > 0.2);
+        assert!((arc.distance((0.2, 0.5)) + 0.05).abs() < 1e-4);
+    }
+
+    #[test]
     fn every_item_has_its_own_picture() {
         let mut seen = std::collections::HashSet::new();
         for kind in ALL_ITEMS {
-            let icon = rasterize_icon(kind, 32);
+            let icon = rasterize_icon(kind, 0, 32);
             let painted = icon.pixels.iter().filter(|(_, alpha)| *alpha > 128).count();
             assert!(
                 painted > 32 * 32 / 8,
@@ -12276,48 +12882,20 @@ mod tests {
         }
     }
 
-    fn gold_pixels(buffer: &[u32], width: i32) -> Vec<(i32, i32)> {
-        buffer
-            .iter()
-            .enumerate()
-            .filter(|(_, px)| **px == HOVER)
-            .map(|(index, _)| {
-                let index = index as i32;
-                (index % width, index / width)
-            })
-            .collect()
-    }
-
-    fn assert_bar_and_dot(pixels: &[(i32, i32)]) {
-        let mut ys: Vec<i32> = pixels.iter().map(|(_, y)| *y).collect();
-        ys.sort();
-        ys.dedup();
-        let mut gap = None;
-        for pair in ys.windows(2) {
-            if pair[1] - pair[0] > 1 {
-                assert!(gap.is_none(), "one gap between the bar and the dot");
-                gap = Some((pair[0], pair[1]));
-            }
-        }
-        let (bar_end, dot_start) = gap.expect("a separated dot");
-        let bar: Vec<i32> = ys.iter().copied().filter(|y| *y <= bar_end).collect();
-        let dot: Vec<i32> = ys.iter().copied().filter(|y| *y >= dot_start).collect();
-        assert_eq!(bar.len(), 7);
-        assert_eq!(dot.len(), 2);
-        assert_eq!(dot_start - bar_end, 3);
-        for y in ys {
-            let mut xs: Vec<i32> = pixels
+    fn queued_marks() -> Vec<(QuestMark, HitBox)> {
+        ICON_RUNS.with(|runs| {
+            runs.borrow()
                 .iter()
-                .filter(|(_, py)| *py == y)
-                .map(|(x, _)| *x)
-                .collect();
-            xs.sort();
-            assert_eq!(xs, vec![xs[0], xs[0] + 1]);
-        }
+                .filter_map(|run| match run.picture {
+                    Picture::Mark(mark) => Some((mark, run.rect)),
+                    Picture::Item(..) => None,
+                })
+                .collect()
+        })
     }
 
     #[test]
-    fn a_quest_mark_paints_a_yellow_bar_and_dot() {
+    fn quest_npcs_get_a_big_bobbing_mark_over_their_heads() {
         let now = Instant::now();
         let mut view = View::new("Ada", "test");
         view.you = Some(traveler(QuestStage::NotStarted, vec![], vec![]));
@@ -12327,46 +12905,57 @@ mod tests {
         view.npcs.insert(marshal.id, marshal);
         view.npcs.insert(wolf.id, wolf);
         view.npcs.insert(shop.id, shop);
-        let layout = Layout {
-            view_x: 0,
-            view_y: 0,
-            view_w: 160,
-            view_h: 120,
-        };
+        let layout = layout(1100, 760);
         let viewport = scene_viewport(&layout);
         let camera = Camera::new();
         let focus = (8.5, 8.5, ground::foot_z(8.0, 8.0) + 0.45);
-        let mut buffer = vec![0u32; 160 * 120];
-        paint_quest_marks(
-            &mut buffer,
-            160,
-            120,
-            &layout,
-            &view,
-            &camera,
-            focus,
-            viewport,
-            now,
-            0.0,
-        );
-        let marks = gold_pixels(&buffer, 160);
-        assert_eq!(marks.len(), 18);
-        assert_bar_and_dot(&marks);
-        assert!(buffer.iter().all(|px| *px == 0 || *px == HOVER));
+        clear_text();
+        paint_quest_marks(&layout, &view, &camera, focus, viewport, now, 0.0);
+        let marks = queued_marks();
+        assert_eq!(marks.len(), 1);
+        let (mark, rect) = marks[0];
+        assert_eq!(mark, QuestMark::Available);
+        assert!(rect.h >= 18, "a mark this close is at least 18px, got {}", rect.h);
+        let head = camera
+            .project((8.5, 8.5, ground::foot_z(8.0, 8.0) + 1.0), focus, viewport)
+            .unwrap();
+        let (hx, hy) = scene_to_window(&layout, head.x, head.y);
+        assert!((rect.x + rect.w / 2 - hx).abs() <= 2);
+        assert!(rect.y + rect.h <= hy, "the mark sits above the head");
 
-        let mut hidden = vec![0xabcdu32; 160 * 120];
-        paint_quest_glyph(
-            &mut hidden,
-            160,
-            120,
-            &layout,
-            &camera,
-            focus,
-            viewport,
-            camera.eye(focus),
-            0.0,
-        );
-        assert!(hidden.iter().all(|px| *px == 0xabcd));
+        view.you = Some(traveler(QuestStage::SealFound, vec![], vec![]));
+        clear_text();
+        paint_quest_marks(&layout, &view, &camera, focus, viewport, now, 0.6);
+        let turned = queued_marks();
+        assert_eq!(turned.len(), 1);
+        assert_eq!(turned[0].0, QuestMark::TurnIn);
+        assert_ne!(turned[0].1.y, rect.y, "the mark bobs over time");
+
+        let mut far = camera;
+        far.distance *= 2.5;
+        clear_text();
+        paint_quest_marks(&layout, &view, &far, focus, viewport, now, 0.0);
+        let small = queued_marks();
+        assert!(small[0].1.h <= turned[0].1.h);
+        assert!(small[0].1.h >= 18);
+
+        clear_text();
+        assert!(quest_mark_box(&layout, &camera, focus, viewport, camera.eye(focus), 0.0).is_none());
+        hide_text_under(rect);
+        assert!(queued_marks().is_empty());
+    }
+
+    #[test]
+    fn the_two_quest_marks_are_different_glyphs() {
+        let available = rasterize_picture(Picture::Mark(QuestMark::Available), 40);
+        let turn_in = rasterize_picture(Picture::Mark(QuestMark::TurnIn), 40);
+        assert_ne!(available.pixels, turn_in.pixels);
+        for mark in [&available, &turn_in] {
+            let solid = mark.pixels.iter().filter(|(_, alpha)| *alpha > 200).count();
+            assert!(solid > 40 * 40 / 10);
+            let corner = mark.pixels[0].1;
+            assert!(corner < 40, "the box corner stays clear");
+        }
     }
 
     #[test]

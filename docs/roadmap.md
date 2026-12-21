@@ -1,0 +1,368 @@
+# Roadmap
+
+This is the feature plan for Barrow Road after the current polish pass. The polish pass
+covers furnaces and anvils, cuttable trees, dialogue UI, worn gear, POIs, and icons.
+Items are ranked rather than just listed. Each item says why it matters, how big it is,
+and where it fits in this codebase.
+
+## Architecture constraints
+
+These facts shape every item below.
+
+- **One world thread.** `sim.rs` drains a command queue and calls `World::step` every
+  600 ms (`TICK_MS`). Everything that changes game state goes through `World` in
+  `world.rs`, which is about 6.2k lines and holds rules, content, dialogue, and saves
+  together. `net.rs` only turns JSON lines into `Command`s.
+- **Wire format.** Newline-delimited JSON over plain TCP (`ClientMsg`, `ServerMsg`). The
+  server sends a **full `Snapshot` per player per tick**. That snapshot includes the whole
+  `SelfView`: all skills, all 20 slots, and the journal. The tile map goes once, in
+  `Welcome`.
+- **No accounts.** `connect` takes a name, and the save file `saves/<name>.json` belongs
+  to whoever types that name first. The server binds `127.0.0.1` (main adds
+  `BARROW_ADDR`).
+- **Saves.** One JSON file per player. The format is `v: 2`. Writes go to a temp file and
+  are then renamed. Unchanged players are skipped (`saved`). There is an autosave every 100
+  ticks. Older saves are padded on load (`skills_from_save`, `journal_from_save`).
+- **Content lives in code.** NPC stats are `match` arms on `NpcKind`. Dialogue is string
+  literals in `talk_*`/`choose_*`, and options are matched by their text. Quest state is
+  `[SideStage; 12]`. The client mirrors quest names and question-mark rules in its own
+  tables (`SIDE_QUESTS`, `offers_quest`).
+- **Client.** `src/bin/client.rs` is about 12k lines. It is a software rasterizer on
+  `softbuffer` and `winit`, with no GPU. Scene work is split across up to 8 threads
+  (`run_parallel`), under a `SCENE_PIXEL_BUDGET` of 4 M pixels.
+- **Skills.** There are 10, as a `[u32; 10]` xp array with fixed indices (`WOODWORKING =
+  7`, `BLACKSMITHING = 8`, `COOKING = 9`). Adding one means updating `SKILL_NAMES`,
+  `Skill`, `skills()`, `starting_xp`, the save padding, and the client skill sheet.
+  **There is no Firemaking skill.** Lighting a fire grants Woodworking xp (`light_fire`).
+
+## Priority overview
+
+| # | Item | Horizon | Size | Unblocks |
+| --- | --- | --- | --- | --- |
+| 1 | Accounts and authentication | near | M | trading, banking, any public server |
+| 2 | Data-driven content (quests, NPCs, dialogue, drops) | near | L | the storyline arcs, content velocity |
+| 3 | Testing: scenario tests and golden frames | near | S–M | safe refactors of 1 and 2 |
+| 4 | Banking | near | M | larger skilling loops, trading |
+| 5 | Snapshot deltas and network hygiene | near | M | more players, lower bandwidth |
+| 6 | Client performance pass | near | M | low-end machines, larger view radius |
+| 7 | Accessibility basics | near | S | everyone |
+| 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
+| 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
+| 10 | Crafting (leather and hides) and Firemaking split | mid | M | uses for `Hide`, `Bone`, logs |
+| 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
+| 12 | Road Warden contracts (slayer-like) | mid | S–M | repeatable combat goals |
+| 13 | Player trading, parties, chat channels | mid | M–L | the multiplayer social loop |
+| 14 | Day and night, weather | mid | S–M | atmosphere, timed content |
+| 15 | Sound | mid | M | feedback, atmosphere |
+| 16 | Wayfaring (agility-like shortcuts) | mid | M | map traversal |
+| 17 | Pilfering (thieving-like) | mid | S–M | coin loop, bandit camp |
+| 18 | World events | long | M | shared goals |
+| 19 | Minigames | long | L | endgame and replay |
+| 20 | Server authority hardening and anti-cheat | long, continuous | M | public servers |
+| 21 | Content editor and hot reload | long | M | non-programmer content |
+| 22 | More regions and instancing | long | L | world growth |
+
+Sizes are rough. S is about a day. M is several days. L is one to two weeks of
+focused work.
+
+## Near term
+
+### 1. Accounts and authentication
+**Why:** Any client can join as any name and receive that player's save, items, and
+quests. This is harmless on localhost. It is a showstopper for anything shared, and it
+blocks banking and trading, because those make items valuable.
+
+**Scope:**
+- Add a `password` (or token) field to `ClientMsg::Join`.
+- Store an Argon2 hash in the save, or in the account table from item 8.
+- Reject mismatches in `World::connect`.
+- Rate-limit join attempts per IP in `net.rs`. That is the only place that sees the socket.
+- Pick one transport: put TLS in front of the server (a reverse proxy is fine) or add
+  `tokio-rustls`.
+- Leave the `BARROW_DEV` path password-less so headless shots keep working.
+
+### 2. Data-driven content
+**Why:** One side quest touches about 15 places across `proto.rs`, `world.rs`, and the
+client (see the checklist in `docs/storyline.md` §8). The four planned arcs add about
+20 quests. Doing that by hand means 300 edits and a lot of drift between server and
+client tables.
+
+**Scope, in stages:**
+1. Replace `[SideStage; 12]` with a `Vec` indexed by `QuestId::ALL`, and add a `QuestState`
+   with `step`, `count`, and `flags` (storyline F1/F2).
+2. Move quest definitions into `assets/quests/*.ron`: id, giver title, prereqs, steps
+   (talk, deliver, kill, visit, make), rewards, and dialogue lines with option ids. Add
+   `assets/npcs.ron` for stats, zones, and drop tables.
+3. Load the definitions at startup into the `World`, so `NpcKind` match arms become table
+   lookups.
+4. Send quest titles and objective text in `Welcome`, so the client deletes its
+   `SIDE_QUESTS` and `offers_quest` copies.
+
+**Decisions:**
+- Choose RON over JSON. It allows comments and has enum syntax that matches serde.
+- Keep scripted special cases (the Marshal's main line, captain visibility) in Rust
+  behind a `hook` name in the data.
+
+### 3. Testing
+**Why:** `world.rs` already has 56 unit tests (162 across the crate) that drive the `World` directly, and
+those tests are why refactors have been safe. Items 2 and 5 are large refactors.
+
+**Scope:**
+- Add a small scenario DSL for tests:
+  `script(&mut world, &["join Ada", "tp 88 33", "talk tam", "choose 1"])`. It wraps the
+  existing helpers (`stand`, `speak`, `give`, `mark`).
+- Add one test per quest that plays it start to finish.
+- Turn the headless screenshot mode on main (`client --shot`, `::tp`, `::give`) into
+  golden-frame checks for the HUD, dialogue, and equipment sheets. Compare at a low
+  resolution with a tolerance, because the rasterizer is deterministic but threaded.
+- Run `cargo test` and `cargo clippy` in CI on every push.
+
+### 4. Banking
+**Why:** A 20-slot pack fills after one skilling trip, so players drop or sell everything.
+Banking is the core loop of the genre, and Ned's shop already proves the window and
+protocol shape.
+
+**Scope:**
+- Add a `Banker` townsfolk in town; (6,10) is open floor.
+- Add a `bank: Vec<Stack>` on `Player`, saved with `#[serde(default)]`.
+- Add new messages, `Deposit { slot, count }` and `Withdraw { index, count }`, valid only
+  while the bank dialogue is open. This mirrors how `sell` checks the open dialogue.
+- Reuse the shop window painter for a scrolling grid.
+- Later: a bank chest at the quarry after Arc A, as an unlock reward.
+
+### 5. Snapshot deltas and network hygiene
+**Why:** Each tick every player gets every skill, slot, quest, and in-view actor as JSON.
+That costs nothing with 3 players. At 64 (`MAX_PLAYERS`) it is the main server cost.
+
+**Scope:**
+- Split `SelfView` into fields that change rarely (skills, slots, journal, gear) and send
+  those only when they change. This is the same idea as `saved` for saves.
+- Send actors as enter, update, and leave events.
+- Keep JSON for debuggability, but add a length cap and per-connection command
+  rate-limits in `net.rs`. `MAX_LINE` already exists.
+- Measure first: log the bytes per tick per player under `BARROW_DEV`.
+
+### 6. Client performance pass
+**Why:** The rasterizer is the frame-time ceiling. The polish pass is adding more detailed
+models, worn gear, and denser POIs, which raises the triangle count.
+
+**Scope:**
+- Cache static terrain and props per chunk. Rebuild only when the view origin crosses a
+  chunk.
+- Add distance-based LOD in `draw_figure` and `draw_beast`.
+- Skip triangles that fall entirely outside the scissor before setup.
+- Add a frame-time overlay under a dev flag.
+- Profile with `cargo flamegraph` against `--shot` scenes, so the numbers are repeatable.
+
+### 7. Accessibility basics
+**Why:** It is cheap now and expensive to retrofit.
+
+**Scope:**
+- A UI scale setting, since the HUD is pixel-sized today.
+- Number keys for dialogue options; the dialogue-polish branch is adding these.
+- Keyboard camera and walk keys.
+- Hitsplat and quest marks that use shape as well as color.
+- A colorblind-safe palette option for the minimap.
+- Text size for the chat log.
+- Hold-to-repeat for gathering, so play needs fewer clicks.
+- Store settings in a client-side config file.
+
+## Mid term
+
+### 8. Persistence on SQLite
+**Why:** One JSON file per player works until two players trade. A trade must change both
+saves atomically, and there is no audit trail.
+
+**Scope:**
+- Use `rusqlite` with tables `accounts`, `players`, `items`, `quests`, and `bank`.
+  Run writes on a dedicated thread fed by the world thread, so the tick never blocks.
+- Keep the JSON exporter for debugging.
+- Migrate v2 saves on first load.
+
+**Do this before item 13.**
+
+### 9. Combat styles and special attacks
+**Why:** Combat today is click and wait. `strike_bonus` and `mail_bonus` are the whole
+model, and the xp split is fixed.
+
+**Scope:**
+- Add a style toggle (accurate, aggressive, defensive) that picks which skill gets the xp
+  and nudges `lands`/damage.
+- Add a special-attack energy bar that refills over ticks.
+- Add one special per weapon family: blade "cleave" hits two adjacent enemies; bow "pin"
+  roots an NPC for 3 ticks.
+- Add NPC attack variety, such as a skeleton that hits harder every fourth swing. This
+  ties into the Hollow Thane in Arc B.
+
+### 10. Crafting, and the Firemaking question
+**Why:** `Hide` and `Bone` pile up with nowhere to go except Hob, Willa, and Ned.
+
+**Scope:**
+- Add **Crafting** (skill 11):
+  - Tan hides at a rack.
+  - Make leather body armor, a light alternative to mail. It needs a third gear slot or
+    a body slot shared with mail.
+  - Make a quiver, which raises the arrow stack limit, and bone needles.
+
+**Decision on Firemaking:** keep fires under Woodworking until fire has its own content.
+If log tiers come to burn longer, or cooking ranges and signal beacons arrive, split it
+out as skill 12 using the save-padding pattern.
+
+### 11. Rites (prayer-like)
+**Why:** It fits the lore, since the waystones keep the dead asleep. It gives `Bone` a
+sink, and it is the payoff of Arc B (`thane` sets the "rites" flag).
+
+**Scope:**
+- Add a **Rites** skill, trained by laying bones at the shrine plaza (57..59, 23..25).
+- Add a small set of toggled wards that drain "devotion" per tick:
+  - reduce damage from undead
+  - +1 accuracy
+  - slow HP regen
+- Recharge devotion at the waystone.
+- Keep it to 4–5 wards. Do not mirror any specific Jagex prayer list.
+
+### 12. Road Warden contracts (slayer-like)
+**Why:** This gives repeatable combat goals with almost no new systems, once the kill
+counter (storyline F3) exists.
+
+**Scope:**
+- Bram, or the Marshal after Arc A's "warden" flag, assigns "kill N of kind" from a table
+  weighted by combat level.
+- Reward coins and points.
+- Points buy cosmetic gear, a bank slot upgrade, or a one-time teleport tablet.
+
+### 13. Player trading, parties, and chat channels
+**Why:** It is a multiplayer game with no way to cooperate except standing near each other.
+`say` is local to the view radius only.
+
+**Scope, in order:**
+1. **Chat channels:** local (today's behavior), global, private message (`/w name`), and
+   party. A `channel` field on `Say`. `Channel` already exists on the message side.
+2. **Trading:** a two-step offer and confirm window. The trade resolves inside one tick on
+   the world thread, so it is atomic, and it writes through SQLite (item 8). Ban quest
+   items, using the same rule as Ned's refusals.
+3. **Parties:** shared quest-mark visibility and an xp share for kills within range.
+   Loot ownership extends to the party (`GroundItem::owner` becomes a set).
+
+### 14. Day and night, weather
+**Why:** The client already animates by `time_secs`. A world clock in the snapshot,
+`tick % DAY_TICKS`, makes all clients agree.
+
+**Scope:**
+- Use the world clock to shade lighting in the rasterizer.
+- Light lamps once `lantern` is done; the `Lamp` world change exists.
+- Add rain as a particle pass.
+- Gameplay hooks: fish bite better at dawn, skeletons are stronger at night, and Bram's
+  "camp goes dark before dusk" becomes literal.
+
+### 15. Sound
+**Why:** Hitsplats, xp drops, and gathering have no audio feedback.
+
+**Scope:**
+- Add `rodio` (or `cpal` with hand mixing) on a client thread.
+- Add about 15 short original effects: chop, mine, splash, hit, miss, level-up jingle,
+  door, dialogue blip.
+- Add ambient loops per region: the town, the river, and the barrow.
+- Triggers come from snapshot diffs that the client already computes for xp drops and hits.
+- Add a mute toggle and a volume setting.
+
+### 16. Wayfaring (agility-like)
+**Why:** The map is wide (104×80) and the ridge at x=39 and y=35 forces long detours.
+
+**Scope:**
+- Add shortcut objects: a log over the river, a ridge scramble, and a stepping-stone ford.
+- Each is a pair of tiles with a level gate and a multi-tick animation. The pathfinder
+  (`map::route`) treats it as an edge only for players with the level.
+- Train it on a short course in the east pasture (72..88, 26..50).
+
+### 17. Pilfering (thieving-like)
+**Why:** It gives the bandit plateau and the town a non-combat activity, and it fits Arc C.
+
+**Scope:**
+- Pick the pockets of townsfolk, which must stay non-hostile but can "catch" you and stun
+  for 4 ticks.
+- Crack the bandit camp's strongboxes after `QuestStage::Done`.
+- Loot tables follow the drop-table format from item 2.
+
+## Long term
+
+### 18. World events
+**Why:** Every goal today belongs to one player. A raid that the whole server fights off
+at the same time is the cheapest way to make other players matter, and it gives
+finished characters a reason to come back to the low-level road. It waits until parties
+(item 13) exist, so shared rewards have a clear owner.
+
+**Scope:**
+
+- Run a timed bandit raid on the cart road every N real minutes. Spawn a wave at the
+  barrow door (22,26) that walks toward town.
+- Everyone nearby shares the defence. Rewards scale with damage dealt.
+- Add seasonal fishing runs in the east pond.
+- Needs a world scheduler in `World::step` and shared-objective tracking.
+
+### 19. Minigames
+**Why:** Once the quests are done there is no endgame loop. Repeatable, rule-bound
+activities give long-term goals without new quests every week. They are expensive,
+though: they need instancing, parties, and a reward economy first. That is why they
+rank last among the gameplay items.
+
+**Scope:**
+
+- **Barrow delve:** a short instanced crypt crawl with randomized rooms. Needs the
+  instancing from item 22.
+- **Quarry relay:** a co-op race to deliver ore through a moving furnace queue.
+- Both give tickets for cosmetic rewards.
+- Build these after parties (13) and instancing (22), not before.
+
+### 20. Server authority hardening and anti-cheat
+**Why:** The architecture is already sound: clients send intents, and the world thread
+decides. The holes are around the edges. There are no per-player command limits, the
+queue is unbounded, and there is no record of who moved which item. These matter as soon
+as trading (item 13) makes items worth stealing. It is listed as long term because it is
+continuous work, but rate limits should ship with accounts (item 1).
+
+**Scope:**
+
+- The server is already authoritative: paths come from `map::path_to`, and range checks
+  run on the world thread.
+- **Next:** per-command rate limits, a bounded command queue per player, and validation
+  that `Make`, `Use`, and `Shift` slot indices are in range (`use_slot` already checks).
+- Add an audit log for trades and drops, plus server-side detection of inhuman input
+  cadence.
+- Do not obfuscate the client. Trust nothing from it.
+
+### 21. Content editor and hot reload
+**Why:** After content moves to data files (item 2), the slow part of writing a quest is
+the restart-and-walk loop: rebuild, relaunch, `::tp`, talk, check. Reloading content
+between ticks turns that into a seconds-long edit cycle. A placement panel lets someone
+who is not a Rust programmer lay out POIs.
+
+**Scope:**
+
+- Once item 2 lands, watch `assets/` under `BARROW_DEV` and reload quests and dialogue
+  between ticks.
+- Add a `::reload` dev command.
+- Later, add a small in-client dev panel to place NPCs, nodes, and POI props on the map
+  and write them back to RON.
+
+### 22. More regions and instancing
+**Why:** The 104×80 valley fills up quickly with the four planned arcs and the POI work.
+The map is computed by hand-written functions, so every new area is code. Minigames
+(item 19) and solo story bosses (the Hollow Thane, Vask) want private copies of a space.
+Both problems have the same fix: data-driven maps and world-owned sub-maps.
+
+**Scope:**
+
+- `map.rs` computes one fixed grid from code: `compute_tile`, plus `TREES`, `WOOD`, and
+  the POI functions.
+- Move it to tile layers in data files, with multiple regions joined by edge portals.
+- Instanced copies, for minigames and story bosses, are `World`-owned sub-maps that tick
+  alongside the main one.
+
+## Not planned
+
+- A GPU renderer rewrite. The software rasterizer is part of the look, and items 6 and 22
+  cover the scaling need.
+- Real-time (non-tick) combat. The 600 ms tick is the design.
+- Copying any Jagex names, quests, item stats, or assets. Mechanics are borrowed only in
+  general shape, per `AGENTS.md`.
