@@ -22,6 +22,7 @@ use crate::hud::create::{apply_choice, create_hit};
 use crate::hud::death::death_hit;
 use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
 use crate::hud::doors::door_at;
+use crate::hud::fight::{fight_bar, fight_hit, fight_key, FightHit};
 use crate::hud::inventory::{
     bag_menu, filled_bag_slot, release_action, slot_under, ui_action, BagDrag, UiAction,
 };
@@ -118,7 +119,7 @@ impl App {
 
     pub(crate) fn send(&mut self, cmd: Cmd) {
         if self.cmds.send(cmd).is_err() {
-            self.view.status = "Disconnected.".into();
+            self.view.lose("Disconnected.".into());
         }
     }
 
@@ -147,6 +148,23 @@ impl App {
             window.scale_factor(),
             self.zoom,
         ))
+    }
+
+    fn fight(&mut self, hit: FightHit) {
+        match hit {
+            FightHit::Style(style) => self.send(Cmd::Style { style }),
+            FightHit::Special => self.send(Cmd::Special),
+            FightHit::Meter | FightHit::Frame => {}
+        }
+    }
+
+    /// Tab readies the special and Shift+Tab steps the style, while the
+    /// fight bar is up.
+    fn fight_keyed(&self, key: &Key) -> Option<FightHit> {
+        let size = self.frame_size()?;
+        let you = self.view.you.as_ref()?;
+        fight_bar(&layout(size.width, size.height), you)?;
+        fight_key(key, self.shift_held, you.settings.style)
     }
 
     fn take_loot(&mut self, spot: LootSpot) {
@@ -326,6 +344,10 @@ impl App {
             }
             Some(StoneHit::Frame) => return,
             None => {}
+        }
+        if let Some(hit) = fight_hit(&layout, self.view.you.as_ref(), position) {
+            self.fight(hit);
+            return;
         }
         let desk = self.view.bank_desk;
         if let Some(action) = self
@@ -837,6 +859,14 @@ impl ApplicationHandler for App {
                         }
                     }
                     return;
+                }
+                if !self.command_held {
+                    if let Some(hit) = self.fight_keyed(&event.logical_key) {
+                        if !event.repeat {
+                            self.fight(hit);
+                        }
+                        return;
+                    }
                 }
                 match event.logical_key {
                     Key::Character(text) if self.command_held && text.eq_ignore_ascii_case("m") => {

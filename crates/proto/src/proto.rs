@@ -7,6 +7,7 @@ use crate::gear::{GearSlot, Worn};
 use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
 use crate::settings::{SettingKey, Settings};
+use crate::styles::{FightStyle, FightView};
 
 pub const TICK_MS: u64 = 600;
 
@@ -356,6 +357,10 @@ pub enum ClientMsg {
     Deposit { slot: u8, count: u32 },
     #[serde(rename = "withdraw")]
     Withdraw { piece: Gear, count: u32 },
+    #[serde(rename = "style")]
+    Style { style: FightStyle },
+    #[serde(rename = "special")]
+    Special,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -546,6 +551,8 @@ pub struct SelfView {
     /// What the bank holds, sent only while it is open.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bank: Vec<SlotState>,
+    #[serde(default)]
+    pub fight: FightView,
 }
 
 /// Another player or an NPC inside the view window.
@@ -660,6 +667,7 @@ mod tests {
                 imbue: vec![],
                 mixes: vec![],
                 bank: vec![],
+                fight: FightView::default(),
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -785,6 +793,21 @@ mod tests {
     }
 
     #[test]
+    fn style_and_special_match_the_server_line() {
+        let style = ClientMsg::Style {
+            style: FightStyle::Defensive,
+        };
+        assert_eq!(
+            serde_json::to_string(&style).unwrap(),
+            r#"{"op":"style","style":"defensive"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientMsg::Special).unwrap(),
+            r#"{"op":"special"}"#
+        );
+    }
+
+    #[test]
     fn take_matches_the_server_line() {
         let msg = ClientMsg::Take { item: 7 };
         assert_eq!(
@@ -881,6 +904,7 @@ mod tests {
                 imbue: vec![],
                 mixes: vec![],
                 bank: vec![],
+                fight: FightView::default(),
             },
             others: vec![],
             npcs: vec![],

@@ -200,9 +200,16 @@ impl View {
         }
     }
 
+    /// The server hangs up on a join it refuses, so its reason stays on
+    /// screen in place of the news that the connection closed.
+    pub(crate) fn lose(&mut self, text: String) {
+        let refusal = self.log.last().filter(|_| self.width == 0);
+        self.status = refusal.map_or(text, |line| line.text.clone());
+    }
+
     pub(crate) fn apply(&mut self, incoming: Incoming, now: Instant) {
         match incoming {
-            Incoming::Lost(text) => self.status = text,
+            Incoming::Lost(text) => self.lose(text),
             Incoming::Packet(ServerMsg::Error { text }) => self.push_log(Message {
                 channel: Channel::System,
                 text,
@@ -273,11 +280,18 @@ impl View {
         let px = snapshot.you.x;
         let py = snapshot.you.y;
         let until = now + COMBAT_HOLD;
+        let focus_struck =
+            self.you_focus.is_some() && snapshot.hits.iter().any(|hit| hit.npc == self.you_focus);
         for hit in &snapshot.hits {
+            if hit.amount < 0 {
+                continue;
+            }
             if hit.npc.is_some() && hit.player.is_none() {
                 self.you_swing = Some(now);
                 self.you_combat = Some(until);
-                self.you_focus = hit.npc;
+                if !focus_struck {
+                    self.you_focus = hit.npc;
+                }
                 if let Some(id) = hit.npc {
                     if let Some(sprite) = self.npcs.get_mut(&id) {
                         sprite.flinch_started = Some(now);
@@ -365,10 +379,10 @@ impl View {
             } else {
                 continue;
             };
-            let (text, color) = if hit.amount <= 0 {
-                ("0".into(), 0x4aa3ff)
-            } else {
-                (hit.amount.to_string(), 0xff3b3b)
+            let (text, color) = match hit.amount {
+                0 => ("0".into(), 0x4aa3ff),
+                healed if healed < 0 => (format!("+{}", -healed), 0x63c46c),
+                amount => (amount.to_string(), 0xff3b3b),
             };
             self.popups.push(Popup {
                 text,
@@ -386,7 +400,14 @@ impl View {
         let Some(place) = self.you_motion.as_ref().map(|motion| motion.at(now, tick)) else {
             return;
         };
-        for (slot, gain) in gains.iter().enumerate() {
+        let mut sums: Vec<XpGain> = Vec::new();
+        for gain in gains {
+            match sums.iter_mut().find(|sum| sum.skill == gain.skill) {
+                Some(sum) => sum.amount += gain.amount,
+                None => sums.push(gain.clone()),
+            }
+        }
+        for (slot, gain) in sums.iter().enumerate() {
             self.popups.push(Popup {
                 text: format!("+{} {}", gain.amount, skill_name(gain.skill)),
                 color: xp_color(gain.skill),
