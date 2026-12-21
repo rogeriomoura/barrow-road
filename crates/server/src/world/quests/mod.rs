@@ -5,25 +5,31 @@ pub(crate) mod square;
 pub(crate) mod stones;
 pub(crate) mod town;
 pub(crate) mod trades;
+pub(crate) mod water;
 
 use crate::proto::level_for_xp;
 use crate::proto::{Channel, ItemKind, QuestId, QuestProgress, QuestStage, SideStage, SKILL_NAMES};
-use crate::quests::{can_start, main_reward_xp, missing_skill, reward_xp, title, WOKEN};
+use crate::quests::{
+    can_start, main_reward_xp, missing_skill, reward_xp, title, SLUICE_LOGS, WOKEN,
+};
 
+use crate::world::quests::square::quarry;
 use crate::world::saves::SaveFile;
 use crate::world::World;
 
 pub(crate) const WAYSTONE: (i32, i32) = (58, 24);
+pub(crate) const SLUICE: (i32, i32) = (17, 34);
 
 /// A quest that asks the player to stand on a tile, and what that uses up.
+/// A quest that also counts foes has the tile wait until they are dealt with.
 struct Visit {
     quest: QuestId,
     tile: (i32, i32),
-    uses: Option<ItemKind>,
+    uses: Option<(ItemKind, u32)>,
     word: &'static str,
 }
 
-const VISITS: [Visit; 2] = [
+const VISITS: [Visit; 3] = [
     Visit {
         quest: QuestId::Waystone,
         tile: WAYSTONE,
@@ -33,8 +39,14 @@ const VISITS: [Visit; 2] = [
     Visit {
         quest: QuestId::Wake,
         tile: WAYSTONE,
-        uses: Some(ItemKind::WardPaste),
+        uses: Some((ItemKind::WardPaste, 1)),
         word: "The paste sinks in. The stone warms under your feet. Tell Pellin.",
+    },
+    Visit {
+        quest: QuestId::Millrace,
+        tile: SLUICE,
+        uses: Some((ItemKind::Log, SLUICE_LOGS)),
+        word: "The logs brace the gate. The race climbs behind it. Tell Hob.",
     },
 ];
 
@@ -44,6 +56,12 @@ pub(crate) struct Line<'a> {
     pub(crate) npc: u64,
     pub(crate) name: &'a str,
     pub(crate) text: &'a str,
+}
+
+pub(crate) type Menu = (String, Vec<&'static str>);
+
+pub(crate) fn menu(text: &str, options: &[&'static str]) -> Menu {
+    (text.to_string(), options.to_vec())
 }
 
 impl World {
@@ -170,6 +188,7 @@ impl World {
 
     pub(crate) fn note_visits(&mut self) {
         for visit in &VISITS {
+            let foes = quarry(visit.quest).map_or(0, |(_, need)| need);
             let arrived: Vec<u64> = self
                 .players
                 .values()
@@ -178,15 +197,16 @@ impl World {
                     (player.x, player.y) == visit.tile
                         && entry.stage == SideStage::Accepted
                         && entry.step < WOKEN
+                        && entry.count >= foes
                 })
                 .map(|player| player.id)
                 .collect();
             for id in arrived {
-                if let Some(kind) = visit.uses {
-                    if self.items(id, kind) == 0 {
+                if let Some((kind, need)) = visit.uses {
+                    if self.items(id, kind) < need {
                         continue;
                     }
-                    self.take_kind(id, kind, 1);
+                    self.take_kind(id, kind, need);
                 }
                 if let Some(entry) = self.progress_mut(id, visit.quest) {
                     entry.step = WOKEN;

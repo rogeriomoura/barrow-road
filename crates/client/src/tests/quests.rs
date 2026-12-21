@@ -515,3 +515,34 @@ fn the_barrow_givers_mark_each_step_in_turn() {
         .iter()
         .any(|line| line.text == "bring the Thane's ring to Oss"));
 }
+
+#[test]
+fn hob_marks_the_race_once_the_gate_is_braced() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        vec![side(QuestId::Hides, SideStage::Done)],
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.journal.push(side(QuestId::Catch, SideStage::Done));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::Available));
+    let tracks = |you: &SelfView, text: &str| {
+        quest_tracker(you, 400)
+            .iter()
+            .any(|line| line.text.contains(text))
+    };
+    let mut race = side(QuestId::Millrace, SideStage::Accepted);
+    race.count = 1;
+    you.journal.push(race.clone());
+    assert!(tracks(&you, "kill rats by the mill (1/3)"));
+    you.journal.pop();
+    race.count = 3;
+    you.journal.push(race.clone());
+    assert!(tracks(&you, "with four logs"));
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.journal.pop();
+    race.step = 1;
+    you.journal.push(race);
+    assert!(tracks(&you, "tell Hob"));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::TurnIn));
+}

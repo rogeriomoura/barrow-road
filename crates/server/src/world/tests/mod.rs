@@ -19,6 +19,7 @@ pub(crate) mod settings;
 pub(crate) mod shop;
 pub(crate) mod square;
 pub(crate) mod stacks;
+pub(crate) mod water;
 
 use std::fs;
 

@@ -1,7 +1,7 @@
 use crate::proto::{combat_level, QuestId, QuestProgress, QuestStage, SideStage, Skill};
 
 impl QuestId {
-    pub const ALL: [QuestId; 23] = [
+    pub const ALL: [QuestId; 24] = [
         QuestId::Hides,
         QuestId::Lantern,
         QuestId::Herbs,
@@ -25,6 +25,7 @@ impl QuestId {
         QuestId::Ward,
         QuestId::Wake,
         QuestId::Thane,
+        QuestId::Millrace,
     ];
 
     pub fn index(self) -> usize {
@@ -52,6 +53,8 @@ pub const THANE_DOWN: u8 = 1;
 /// How `Thane` ended, kept as its step once it is done.
 pub const RING_RETURNED: u8 = 1;
 pub const RING_KEPT: u8 = 2;
+pub const RATS_TO_CLEAR: u32 = 3;
+pub const SLUICE_LOGS: u32 = 4;
 
 pub fn title(quest: QuestId) -> &'static str {
     match quest {
@@ -78,6 +81,7 @@ pub fn title(quest: QuestId) -> &'static str {
         QuestId::Ward => "Bone and Herb",
         QuestId::Wake => "The Stone Wakes",
         QuestId::Thane => "The Hollow Thane",
+        QuestId::Millrace => "The Thin Race",
     }
 }
 
@@ -107,6 +111,7 @@ pub fn needs(id: QuestId) -> Needs {
                 false,
             ),
             QuestId::Thane => (&[QuestId::Wake], &[], false),
+            QuestId::Millrace => (&[QuestId::Hides, QuestId::Catch], &[], false),
             QuestId::Hides
             | QuestId::Lantern
             | QuestId::Herbs
@@ -164,6 +169,7 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
             (Skill::Strength, 250),
             (Skill::Defence, 250),
         ],
+        QuestId::Millrace => &[(Skill::Woodworking, 100)],
     }
 }
 

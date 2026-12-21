@@ -195,6 +195,7 @@ fn examine_change(change: WorldChange) -> (&'static str, &'static str) {
         WorldChange::Locket => ("Locket", "Oss's locket hangs where he can see it."),
         WorldChange::Waymark => ("Waystone", "The waystone bears a fresh mark."),
         WorldChange::Ward => ("Waystone", "The waystone is awake. It hums."),
+        WorldChange::Sluice => ("Sluice", "Four logs brace the gate. The race runs full."),
         WorldChange::Banner => ("Banner", "A banner for a quiet valley."),
     }
 }

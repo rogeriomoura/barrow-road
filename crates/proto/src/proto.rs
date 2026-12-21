@@ -99,6 +99,7 @@ pub enum QuestId {
     Ward,
     Wake,
     Thane,
+    Millrace,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

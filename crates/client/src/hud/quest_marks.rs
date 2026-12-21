@@ -140,7 +140,8 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
             }
             Some((SideStage::Done, _)) => None,
         },
-        "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
+        "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3)
+            .or_else(|| step_offer(you, QuestId::Millrace)),
         "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
         "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2).or_else(|| {
             goods_offer(

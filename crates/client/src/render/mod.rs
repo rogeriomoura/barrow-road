@@ -33,7 +33,8 @@ use crate::render::horizon::{draw_beyond, Backdrop};
 use crate::render::loot::{draw_loot, loot_spots};
 use crate::render::painter::{bounds, Painter};
 use crate::render::props::{
-    draw_mill_wheel, draw_quest_changes, draw_waystone, within_reach, WAYSTONE_AT,
+    draw_mill_wheel, draw_quest_changes, draw_sluice, draw_waystone, within_reach, SLUICE_AT,
+    WAYSTONE_AT,
 };
 use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey, MESH_CHUNK};
 use crate::render::scenery::{draw_furnace_fire, draw_resource};
@@ -129,6 +130,9 @@ pub(crate) fn render_world(
         draw_fire(&mut p, x, y, time_secs);
     }
     draw_mill_wheel(&mut p, view.you.as_ref(), time_secs, (px, py), reach);
+    if within_reach(px, py, SLUICE_AT, reach) {
+        draw_sluice(&mut p, SLUICE_AT.0, SLUICE_AT.1);
+    }
     if within_reach(px, py, WAYSTONE_AT, reach) {
         draw_waystone(&mut p, WAYSTONE_AT.0, WAYSTONE_AT.1, false);
     }

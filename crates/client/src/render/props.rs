@@ -1,4 +1,5 @@
 use barrow_proto::proto::{QuestId, QuestStage, SelfView, SideStage};
+use barrow_proto::quests::{progress_in, WOKEN};
 
 use crate::hud::tracker::side_stage;
 use crate::math::{round, P3};
@@ -12,6 +13,7 @@ pub(crate) const MILL_WHEEL_AT: (f32, f32) = (13.76, 42.55);
 pub(crate) const DRAUGHT_AT: (f32, f32) = (5.74, 9.72);
 pub(crate) const LOCKET_AT: (f32, f32) = (59.4, 22.62);
 pub(crate) const WAYSTONE_AT: (f32, f32) = (58.5, 24.22);
+pub(crate) const SLUICE_AT: (f32, f32) = (17.5, 33.9);
 const BANNER_AT: (f32, f32) = (5.62, 4.32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +24,7 @@ pub(crate) enum WorldChange {
     Locket,
     Waymark,
     Ward,
+    Sluice,
     Banner,
 }
 
@@ -46,6 +49,11 @@ pub(crate) fn world_changes(you: &SelfView) -> Vec<WorldChange> {
     if done(QuestId::Wake) {
         changes.push(WorldChange::Ward);
     }
+    if done(QuestId::Millrace)
+        || progress_in(&you.journal, QuestId::Millrace).is_some_and(|race| race.step >= WOKEN)
+    {
+        changes.push(WorldChange::Sluice);
+    }
     if you.quest == QuestStage::Done {
         changes.push(WorldChange::Banner);
     }
@@ -69,6 +77,7 @@ pub(crate) fn draw_quest_changes(p: &mut Painter, you: &SelfView, player: (i32, 
             WorldChange::Locket => draw_locket_home(p, at.0, at.1),
             WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
             WorldChange::Ward => draw_waking_stone(p, at.0, at.1),
+            WorldChange::Sluice => draw_sluice_braces(p, at.0, at.1),
             WorldChange::Banner => draw_town_banner(p, at.0, at.1),
         }
     }
@@ -81,6 +90,7 @@ pub(crate) fn change_tile_f(change: WorldChange) -> (f32, f32) {
         WorldChange::Draught => DRAUGHT_AT,
         WorldChange::Locket => LOCKET_AT,
         WorldChange::Waymark | WorldChange::Ward => WAYSTONE_AT,
+        WorldChange::Sluice => SLUICE_AT,
         WorldChange::Banner => BANNER_AT,
     }
 }
@@ -353,6 +363,73 @@ fn draw_waking_stone(p: &mut Painter, x: f32, y: f32) {
             (px - 0.035, py - 0.035, z),
             (px + 0.035, py + 0.035, z + 0.02),
             glow,
+        );
+    }
+}
+
+/// The gate that lets the mill pond into the race, on its south bank.
+pub(crate) fn draw_sluice(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y + 0.6);
+    let wood = Paint::of(Material::Timber);
+    let iron = Paint::of(Material::Flat(0x3a342c));
+    for side in [-0.46_f32, 0.46] {
+        draw_span(
+            p,
+            (x + side - 0.055, y - 0.055, z - 0.4),
+            (x + side + 0.055, y + 0.055, z + 0.78),
+            wood,
+        );
+    }
+    draw_span(
+        p,
+        (x - 0.52, y - 0.045, z + 0.68),
+        (x + 0.52, y + 0.045, z + 0.76),
+        wood,
+    );
+    for step in 0..3 {
+        let low = z - 0.3 + step as f32 * 0.22;
+        draw_span(
+            p,
+            (x - 0.41, y - 0.025, low),
+            (x + 0.41, y + 0.025, low + 0.2),
+            wood,
+        );
+    }
+    draw_span(
+        p,
+        (x - 0.025, y - 0.04, z + 0.3),
+        (x + 0.025, y + 0.04, z + 0.92),
+        iron,
+    );
+}
+
+/// Hob's four logs: two laid across the gate, two propping it from the bank.
+fn draw_sluice_braces(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y + 0.6);
+    let bark = Paint::of(Material::Timber);
+    for low in [0.08, 0.26] {
+        draw_prism(
+            p,
+            ((x - 0.56, y + 0.1, z + low), (x + 0.56, y + 0.1, z + low)),
+            (round(0.07), round(0.07)),
+            UP,
+            7,
+            bark,
+            true,
+        );
+    }
+    for side in [-0.34_f32, 0.34] {
+        draw_prism(
+            p,
+            (
+                (x + side, y + 0.62, z + 0.02),
+                (x + side, y + 0.14, z + 0.44),
+            ),
+            (round(0.06), round(0.06)),
+            (1.0, 0.0, 0.0),
+            7,
+            bark,
+            true,
         );
     }
 }

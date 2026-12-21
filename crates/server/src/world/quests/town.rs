@@ -6,6 +6,10 @@ use crate::world::World;
 
 impl World {
     pub(crate) fn talk_hob(&mut self, id: u64, npc_id: u64) {
+        if let Some((text, options)) = self.hob_water_menu(id) {
+            self.say_menu(id, npc_id, "Hob", &text, &options);
+            return;
+        }
         let stage = self.side(id, QuestId::Hides);
         let hides = self.items(id, ItemKind::Hide);
         let (text, options): (&str, &[&str]) = match stage {
@@ -27,6 +31,9 @@ impl World {
     }
 
     pub(crate) fn choose_hob(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_hob_water(id, choice) {
+            return;
+        }
         match choice {
             "What's wrong?" => self.say_menu(
                 id,
