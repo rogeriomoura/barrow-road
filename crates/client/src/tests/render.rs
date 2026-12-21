@@ -189,15 +189,16 @@ fn a_still_frame_restores_strips_a_marker_has_left() {
 
 #[test]
 fn a_baked_ground_tile_matches_the_procedural_texture_at_texel_centers() {
-    let view = tiny_world();
     let mut ground = GroundCache::default();
-    ground.prepare(&view, (6, 3), 6);
-    for (material, (x, y)) in [
-        (Material::Meadow, (1, 1)),
-        (Material::Path, (8, 1)),
-        (Material::Cobble, (8, 2)),
-        (Material::Crypt, (9, 5)),
+    for (ch, material) in [
+        ('g', Material::Meadow),
+        ('=', Material::Path),
+        ('+', Material::Cobble),
+        ('c', Material::Crypt),
     ] {
+        let view = open_ground(|_, _| ch);
+        ground.prepare(&view, (4, 4), 6);
+        let (x, y) = (4, 4);
         for (u, v) in [(0, 0), (17, 40), (63, 63)] {
             let wx = x as f32 + (u as f32 + 0.5) / GROUND_TEXELS as f32;
             let wy = y as f32 + (v as f32 + 0.5) / GROUND_TEXELS as f32;
@@ -207,8 +208,71 @@ fn a_baked_ground_tile_matches_the_procedural_texture_at_texel_centers() {
             );
         }
     }
-    assert_eq!(ground.lookup(Material::Grass, 8.5, 1.5), None);
-    assert_eq!(ground.lookup(Material::Path, 3.5, 3.5), None);
+    assert_eq!(ground.lookup(Material::Grass, 4.5, 4.5), None);
+}
+
+fn open_ground(tile: impl Fn(i32, i32) -> char) -> View {
+    let mut view = View::new("Ada", "test");
+    view.width = 9;
+    view.height = 9;
+    view.tiles = (0..81).map(|i| tile(i % 9, i / 9)).collect();
+    view
+}
+
+/// The tiles beside x = 4, counting the texels along a row that show path.
+fn path_reach(ground: &GroundCache, row: i32) -> (usize, Vec<bool>) {
+    let wy = (row as f32 + 0.5) / GROUND_TEXELS as f32;
+    let shows: Vec<bool> = (0..2 * GROUND_TEXELS)
+        .map(|k| {
+            let wx = 3.0 + (k as f32 + 0.5) / GROUND_TEXELS as f32;
+            let kind = if wx < 4.0 {
+                Material::Path
+            } else {
+                Material::Grass
+            };
+            let held = ground.lookup(kind, wx, wy).expect("baked");
+            held == sample(Material::Path, wx, wy, 0.0)
+        })
+        .collect();
+    (shows.iter().filter(|&&path| path).count(), shows)
+}
+
+#[test]
+fn a_path_wanders_over_the_tile_line_without_a_break() {
+    let view = open_ground(|x, _| if x < 4 { '=' } else { '.' });
+    let mut ground = GroundCache::default();
+    ground.prepare(&view, (4, 4), 6);
+    let mut reaches = Vec::new();
+    for texel in 0..3 * GROUND_TEXELS as i32 {
+        let row = 3 * GROUND_TEXELS as i32 + texel;
+        let wy = (row as f32 + 0.5) / GROUND_TEXELS as f32;
+        let (reach, shows) = path_reach(&ground, row);
+        let last = shows.iter().rposition(|&path| path).unwrap_or(0);
+        assert!(shows[..reach].iter().all(|&path| path), "holed at {wy}");
+        assert_eq!(last + 1, reach, "scattered at {wy}");
+        reaches.push(reach);
+    }
+    let (low, high) = (reaches.iter().min(), reaches.iter().max());
+    assert!(low < Some(&(GROUND_TEXELS - 6)) || high > Some(&(GROUND_TEXELS + 6)));
+    assert!(low > Some(&(GROUND_TEXELS / 2)) && high < Some(&(GROUND_TEXELS * 3 / 2)));
+    for pair in reaches.windows(2) {
+        assert!(pair[0].abs_diff(pair[1]) < 8, "the edge jumps: {pair:?}");
+    }
+}
+
+#[test]
+fn a_wall_shades_the_ground_away_from_the_sun() {
+    let view = open_ground(|x, _| if x == 5 { 'K' } else { '.' });
+    let mut ground = GroundCache::default();
+    ground.prepare(&view, (4, 4), 6);
+    let bright = |x: f32| {
+        let texel = ground.lookup(Material::Grass, x, 4.5).expect("baked");
+        let open = sample(Material::Grass, x, 4.5, 0.0);
+        ((texel >> 8) & 0xff) as f32 / ((open >> 8) & 0xff) as f32
+    };
+    assert!(bright(4.51) < 0.75);
+    assert!(bright(6.9) > 0.95);
+    assert!(bright(2.01) > 0.95);
 }
 
 #[test]

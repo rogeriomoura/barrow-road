@@ -132,12 +132,25 @@ pub(crate) fn floor_material(view: &View, x: i32, y: i32) -> Option<Material> {
         'b' => Some(Material::Grass),
         '@' => Some(Material::Earth),
         '=' if bridge(view, x, y) => None,
-        _ if ground::tree_tier(ch).is_some() => Some(Material::Grass),
-        _ if ground::rock_ore(ch).is_some() || ch == ground::FURNACE || ch == ground::ANVIL => {
-            Some(Material::Earth)
-        }
         _ if ground::blocks(ch) => Some(floor_under(view, x, y)),
         _ => Some(ground_material(ch)),
+    }
+}
+
+/// How tall the tile-wide things are that shade the ground beside them.
+pub(crate) fn shadow_height(view: &View, x: i32, y: i32) -> f32 {
+    match view.tile_at(x, y) {
+        '#' if edge_of_map(view, x, y) => 1.2,
+        '#' => 2.7,
+        'K' => 2.5,
+        'W' => 1.9,
+        'Q' => 1.5,
+        'H' | 'p' => 1.4,
+        'N' | 'h' => 1.0,
+        'B' => 0.9,
+        'F' => 0.8,
+        'R' => 0.6,
+        _ => 0.0,
     }
 }
 
@@ -191,7 +204,7 @@ pub(crate) fn draw_tile(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool)
         'Q' => draw_quarry_face(p, view, x, y, dim),
         'b' | '@' => draw_mound(p, view, x, y, dim),
         _ if ground::tree_tier(ch).is_some() => {
-            draw_ground(p, x, y, Material::Grass, dim);
+            draw_ground(p, x, y, floor_under(view, x, y), dim);
             let tier = ground::tree_tier(ch).unwrap_or(0);
             let z = surface_at(xf + 0.5, yf + 0.5);
             if felled(view, x, y) {
@@ -201,16 +214,16 @@ pub(crate) fn draw_tile(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool)
             }
         }
         _ if ground::rock_ore(ch).is_some() => {
-            draw_ground(p, x, y, Material::Earth, dim);
+            draw_ground(p, x, y, floor_under(view, x, y), dim);
             let ore = ground::rock_ore(ch).unwrap_or(0);
             draw_ore_rock(p, x, y, ore, felled(view, x, y), dim);
         }
         ground::FURNACE => {
-            draw_ground(p, x, y, Material::Earth, dim);
+            draw_ground(p, x, y, floor_under(view, x, y), dim);
             draw_furnace(p, x, y, station_front(view, x, y), dim);
         }
         ground::ANVIL => {
-            draw_ground(p, x, y, Material::Earth, dim);
+            draw_ground(p, x, y, floor_under(view, x, y), dim);
             draw_anvil(p, x, y, dim);
         }
         _ => {
