@@ -590,7 +590,8 @@ fn no_solid_tile_leaves_a_hole_in_the_ground() {
         "#....R...W.#",
         "#.f..R.Q...#",
         "#.S..RRQQ..#",
-        "#..........#",
+        "#.##....#..#",
+        "#.#........#",
         "#.BBBBBBB..#",
         "#.BcccccB..#",
         "#.BccBccB..#",
@@ -602,9 +603,12 @@ fn no_solid_tile_leaves_a_hole_in_the_ground() {
     view.width = 12;
     view.height = rows.len() as i32;
     view.tiles = rows.concat().chars().collect();
+    let facets: Vec<Facet> = (1..view.height - 1)
+        .flat_map(|y| (1..view.width - 1).map(move |x| (x, y)))
+        .flat_map(|(x, y)| tile_facets(&view, x, y))
+        .collect();
     for y in 1..view.height - 1 {
         for x in 1..view.width - 1 {
-            let facets = tile_facets(&view, x, y);
             for (u, v) in [
                 (0.03, 0.04),
                 (0.96, 0.05),

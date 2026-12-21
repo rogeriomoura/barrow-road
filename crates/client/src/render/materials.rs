@@ -555,16 +555,23 @@ fn bricks(x: f32, y: f32, z: f32, stone: u32, mortar: u32) -> u32 {
 }
 
 pub(crate) fn rock(x: f32, y: f32, z: f32) -> u32 {
-    let strata = value_noise((x + y) * 1.4, z * 2.2);
-    let band = ((z * 5.0 + strata * 2.5).sin() * 9.0) as i32;
-    let base = shift_color(mix_color(0x5e5f57, 0x86826f, strata), band);
-    let vein = value_noise((x - y) * 3.0 + 9.0, z * 3.5);
-    let crack = 1.0 - ((vein - 0.5).abs() / 0.025).min(1.0);
+    let along = x + y;
+    let sway = value_noise(along * 0.55, z * 0.5);
+    let bed = z * 1.7 + sway * 1.5 + value_noise(along * 2.3, z * 1.9 + 40.0) * 0.3;
+    let (layer, height) = (bed.floor(), bed - bed.floor());
+    let tone = hash2(layer as i32 + 91, 17) & 31;
+    let stain = value_noise(along * 1.6 + 5.0, z * 0.6 + layer * 0.37);
+    let base = shift_color(mix_color(0x66655b, 0x8c8773, stain), tone as i32 - 16);
+    let split = along * 0.62 + (hash2(layer as i32, 5) & 63) as f32 * 0.31 + z * 0.35;
+    let joint = 1.0 - (split.fract().min(1.0 - split.fract()) / 0.02).min(1.0);
+    let seam = 1.0 - (height / 0.1).min(1.0);
+    let lip = ((height - 0.8) / 0.2).max(0.0);
+    let face = shift_color(base, (lip * 16.0) as i32);
     grain(
-        mix_color(base, 0x3a3832, crack * 0.45),
-        (x + y) * 15.0,
+        mix_color(face, 0x37352f, seam.max(joint * 0.8) * 0.5),
+        along * 15.0,
         z * 15.0,
-        14.0,
+        16.0,
     )
 }
 
@@ -677,11 +684,12 @@ pub(crate) fn water(x: f32, y: f32, ms: u32) -> u32 {
     let ripple =
         ((x * 2.3 + t * 0.9).sin() + (y * 2.9 - t * 0.7).sin() + ((x + y) * 1.7 + t * 1.3).sin())
             / 3.0;
-    let base = mix_color(0x1f4d6b, 0x34728f, 0.5 + 0.5 * ripple);
-    let glint = ((x * 4.1 - y * 1.3 + t * 1.6).sin() * (y * 3.7 + t).sin())
-        .max(0.0)
-        .powi(6);
-    mix_color(base, 0xdff2ff, glint * 0.6)
+    let base = mix_color(0x1f4d6b, 0x2f6a86, 0.5 + 0.5 * ripple);
+    let swell = value_noise(x * 1.7 + t * 0.22, y * 1.7 - t * 0.13);
+    let crest = value_noise(x * 2.2 - t * 0.3, (y + ripple * 0.1) * 6.5 + t * 0.2);
+    let glint = ((crest - 0.72) / 0.16).clamp(0.0, 1.0);
+    let lit = mix_color(base, 0x4a8da4, swell * 0.5);
+    mix_color(lit, 0xc4e2ec, glint * (swell - 0.3).clamp(0.0, 0.5))
 }
 
 static NOISE_LATTICE: [u8; 65536] = noise_lattice();
