@@ -148,6 +148,8 @@ fn cast_sheet() {
         Status::Chilled,
         Status::Frozen,
         Status::Charged,
+        Status::Staked,
+        Status::Poised,
     ] {
         cells.push(Box::new(move |p, at| {
             wolf(p, at);

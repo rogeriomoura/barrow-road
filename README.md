@@ -39,6 +39,7 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
   - Stackable items (coins, arrows, hides, ores, logs, and the rest) pile into one bag slot, up to four billion.
 - **Follow quests.** A main quest, side quests, and two four-part arcs, *Sela's Forge* and *The Quiet Stone*, where each quest unlocks the next. Every quest pays xp in the skills it exercises. Someone with a quest shows a gold `!`, or a `?` when you can hand one in. Answers are numbered: click one, or press its number.
 - **Wear what you smith.** Five slots: weapon, body, head, shield, legs. Each piece has melee and ranged accuracy, strength, and defence, shown on the equipment sheet and in its tooltip. Heavy metal armour spoils a bow shot. Light hide armour gets in the way of a blade. Iron and studded gear needs level 10, steel and scaled level 20: Attack for blades, Ranged for bows, Defence for armour. Auto-retaliate is on by default (settings tab): if something hits you while you stand or work a node, you fight back. Worn weapons, mail, helms, greaves, shields, and hide show on your character. Metal takes its tier colour, with brighter fittings as the grade rises. Hide stays leather: studded pieces gain iron studs, scaled pieces gain plates. A shield sits on the off arm, and moves to the back while a bow is in hand.
+- **Choose how you fight.** Four styles decide what your blows train: Balanced, Accurate, Aggressive, and Defensive. Vigour fills as you play. Spend half of it on a special: Reap with a blade strikes a second foe beside you, Stake with a bow holds a foe where it stands. Skeletons and the Hollow Thane draw back before a special blow. Step away as it falls and it misses.
 - **Cast with the weather.** Oss the hermit, on the shrine road, teaches four element stones: flame, tide, spark, and frost. Queue them in the stone bar (or press `2` `3` `4` `5`), then click a foe to loose them as one bolt. The skill grows with you: a new caster holds two stones and bolts with flame, tide, and spark; spray opens at Casting 5, frost at 10, ward at 15, a third stone at 20, and imbue at 25. Locked pieces show on the bar with the level they need. The mix is named by what is in it (Ember, Sleet, Stormfire, Icefork, ...). Flame puts out tide and frost. Tide and spark in one hand bite back, harder if you are wet. Every bolt leaves a mark the next one reads:
   - Flame sets a foe burning, longer beside a campfire. On ice it only melts it into a soak.
   - Tide soaks a foe, puts out a burn, and leaves a puddle that soaks whoever stands in it.
@@ -107,6 +108,8 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Space or Enter | Continue a dialogue that has one answer |
 | Esc | Leave a dialogue |
 | `1` (with chat empty, no dialogue open) | Eat food |
+| `Tab` | Ready your weapon's special, or let it go |
+| `Shift+Tab` | Next fighting style |
 | `2` `3` `4` `5` (with chat empty), or click a stone | Queue a flame, tide, spark, or frost stone (after Oss teaches you) |
 | Click a foe with stones queued | Cast the queued mix at it as a bolt |
 | `6` `7` `8` (with chat empty), or click a shape | Loose the queue as a spray, a ward, or an imbue |

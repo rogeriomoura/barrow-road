@@ -125,6 +125,8 @@ pub(crate) fn status_icon(status: Status) -> HudIcon {
         Status::Burning => HudIcon::Flame,
         Status::Chilled | Status::Frozen => HudIcon::Frost,
         Status::Charged => HudIcon::Spark,
+        Status::Staked => HudIcon::Stake,
+        Status::Poised => HudIcon::Poised,
     }
 }
 
@@ -134,6 +136,8 @@ fn self_hint(status: Status) -> &'static str {
         Status::Burning => "you take a point each tick. Water puts it out.",
         Status::Chilled | Status::Frozen => "a campfire thaws you.",
         Status::Charged => "you crackle.",
+        Status::Staked => "you cannot walk.",
+        Status::Poised => "your next blow is your worst.",
     }
 }
 

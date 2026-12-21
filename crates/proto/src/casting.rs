@@ -57,6 +57,8 @@ pub enum Status {
     Chilled,
     Frozen,
     Charged,
+    Staked,
+    Poised,
 }
 
 impl Status {
@@ -67,6 +69,8 @@ impl Status {
             Status::Chilled => "chilled",
             Status::Frozen => "frozen",
             Status::Charged => "charged",
+            Status::Staked => "staked",
+            Status::Poised => "drawing back",
         }
     }
 
@@ -78,6 +82,8 @@ impl Status {
             Status::Chilled => "acts every other tick; flame melts it",
             Status::Frozen => "cannot move or strike; flame melts it",
             Status::Charged => "the next spark arcs from it to every foe beside it",
+            Status::Staked => "cannot move, but still strikes what is beside it",
+            Status::Poised => "its next blow is its worst; step away as it falls",
         }
     }
 }
