@@ -316,7 +316,7 @@ pub(crate) fn skills_from_save(save: &SaveFile) -> [u32; SKILL_COUNT] {
     xp
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;

@@ -187,13 +187,11 @@ as a mesh while it moves. `scripts/bench.sh` times the phases on fixed scenes.
 **Already in:** Cmd/Ctrl `+` `-` `0` scales the interface. Dialogue answers are
 numbered and answerable from the number keys. Camera turn and tilt have keys.
 Player toggles such as auto-retaliate live on the save and the settings sheet, and one
-of them is a blue and orange minimap.
+of them is a blue and orange minimap. Quest marks differ by shape. Chat text has a large
+size, one click gathers up to ten items, and Shift+arrows walk through the click-to-walk
+path.
 
-**Still open:**
-- Hitsplats and quest marks that use shape as well as colour.
-- Text size for the chat log.
-- Hold-to-repeat for gathering, so play needs fewer clicks.
-- Keyboard walking, if it can share the click-to-walk path instead of fighting it.
+**Still open:** hitsplats that use shape as well as colour.
 
 ### 7a. World map
 **Done (first cut):** Ctrl+M (or Cmd+M) opens `hud/worldmap.rs`: the whole valley at
@@ -372,7 +370,9 @@ counter it needs is in `quests/square.rs` (`quarry`, `note_kill`).
 
 **Scope, in order:**
 1. **Chat channels:** local (today's behavior), global, private message (`/w name`), and
-   party. A `channel` field on `Say`. `Channel` already exists on the message side.
+   party. **Done** for the first three, with log filters and a pace limit
+   (`proto/chat.rs`, `world/chat.rs`). The party channel comes with parties: one more
+   `Audience` and `Voice`.
 2. **Trading:** a two-step offer and confirm window. The trade resolves inside one tick on
    the world thread, so it is atomic, and it writes through SQLite (item 8). Ban quest
    items, using the same rule as Ned's refusals.
@@ -464,6 +464,9 @@ quarry, Nim and Dorr at the pond, Bram at his camp. Oss keeps odd hours at the s
 sleep and knocking; (3) variation and chatter; (4) the hamlets; (5) market and chapel days.
 
 ### 15. Sound
+**Done:** 20 effects, four place loops, mute and volume (`client/src/sound/`, on `cpal`). Still to
+do: tune it by ear. Possible later: left and right panning, footsteps, night loops.
+
 **Why:** Hitsplats, xp drops, and gathering have no audio feedback.
 
 **Scope:**

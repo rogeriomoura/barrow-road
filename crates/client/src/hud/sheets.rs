@@ -13,6 +13,7 @@ use crate::hud::minimap::map_chrome;
 use crate::hud::mixbook::{mixbook_chrome, paint_mixbook};
 use crate::hud::settings::{paint_settings, settings_chrome};
 use crate::hud::skills::{paint_skills, skills_chrome};
+use crate::hud::speaker::speaker_covers;
 use crate::hud::status::status_covers;
 use crate::hud::stones::stone_hit;
 use crate::hud::widgets::{paint_chrome, paint_title, paint_well, Canvas, TITLE_H};
@@ -91,7 +92,10 @@ pub(crate) fn blocks_ground(
     if message_panel(layout).contains(position) || button_at(layout, position).is_some() {
         return true;
     }
-    if stone_hit(layout, you, position).is_some() || fight_hit(layout, you, position).is_some() {
+    if stone_hit(layout, you, position).is_some()
+        || fight_hit(layout, you, position).is_some()
+        || speaker_covers(layout, position)
+    {
         return true;
     }
     if you

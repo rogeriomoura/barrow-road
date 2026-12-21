@@ -35,10 +35,12 @@ pub(crate) enum HudIcon {
     Stake,
     Poised,
     Mend,
+    Speaker,
+    Muted,
 }
 
 #[cfg(test)]
-pub(crate) const ALL_HUD_ICONS: [HudIcon; 30] = [
+pub(crate) const ALL_HUD_ICONS: [HudIcon; 32] = [
     HudIcon::Bag,
     HudIcon::Helm,
     HudIcon::Skills,
@@ -69,6 +71,8 @@ pub(crate) const ALL_HUD_ICONS: [HudIcon; 30] = [
     HudIcon::Stake,
     HudIcon::Poised,
     HudIcon::Mend,
+    HudIcon::Speaker,
+    HudIcon::Muted,
 ];
 
 pub(crate) const GHOST: u32 = 0x40382d;
@@ -294,6 +298,19 @@ pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
             (Circle((0.5, 0.76), 0.055), 0x2b1410),
         ],
         HudIcon::Mend => splat(0x2f7f3a, 0x8fe08a),
+        HudIcon::Speaker => {
+            let mut layers = horn(0xc8b48a);
+            for (radius, color) in [(0.2, 0xe2bd62), (0.35, 0xe2bd62)] {
+                layers.push((Arc((0.52, 0.5), radius, 0.075, -0.8, 1.6), color));
+            }
+            layers
+        }
+        HudIcon::Muted => {
+            let mut layers = horn(0x8a7f6c);
+            layers.push((Capsule((0.64, 0.38), (0.88, 0.62), 0.045), 0xd8513f));
+            layers.push((Capsule((0.88, 0.38), (0.64, 0.62), 0.045), 0xd8513f));
+            layers
+        }
         HudIcon::Weather => {
             let mut layers = vec![(Circle((0.5, 0.5), 0.42), 0x2e2a36)];
             layers.extend(flame((0.31, 0.33), 0.5));
@@ -303,6 +320,16 @@ pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
             layers
         }
     }
+}
+
+fn horn(color: u32) -> Vec<(Shape, u32)> {
+    vec![
+        (Shape::Rect((0.2, 0.5), (0.12, 0.13), 0.02), color),
+        (
+            quad((0.24, 0.4), (0.5, 0.16), (0.5, 0.84), (0.24, 0.6)),
+            color,
+        ),
+    ]
 }
 
 fn flake(center: (f32, f32), size: f32) -> Vec<(Shape, u32)> {

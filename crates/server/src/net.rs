@@ -338,6 +338,10 @@ async fn apply_line(
             });
             Ok(())
         }
+        Ok(ClientMsg::Speak { to, text }) => {
+            let _ = commands.send(Command::Speak { player, to, text });
+            Ok(())
+        }
         Ok(ClientMsg::Style { style }) => {
             let _ = commands.send(Command::Style { player, style });
             Ok(())

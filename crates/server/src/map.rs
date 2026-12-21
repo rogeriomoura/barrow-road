@@ -136,6 +136,15 @@ const ROCKS: [(i32, i32, u8); 17] = [
 pub const FURNACES: [(i32, i32); 2] = [(92, 31), (9, 11)];
 pub const ANVILS: [(i32, i32); 2] = [(92, 33), (9, 9)];
 
+/// House tiles with a door in them. The client draws a house's door in its
+/// south wall, so the doorstep is the next tile south.
+pub const WATCH_HOUSE_DOOR: (i32, i32) = (2, 3);
+pub const MARENS_DOOR: (i32, i32) = (7, 3);
+pub const CHAPEL_DOOR: (i32, i32) = (2, 11);
+pub const NEDS_DOOR: (i32, i32) = (11, 2);
+pub const WILLAS_DOOR: (i32, i32) = (2, 16);
+pub const NELLS_DOOR: (i32, i32) = (2, 21);
+
 struct Grid {
     tiles: Vec<char>,
     walls: Vec<bool>,
@@ -416,7 +425,10 @@ fn beside_road(x: i32, y: i32) -> bool {
 fn timber(x: i32, y: i32) -> bool {
     in_box(x, y, 2, 2, 3, 3)
         || in_box(x, y, 7, 2, 8, 3)
+        || in_box(x, y, 11, 1, 12, 2)
         || in_box(x, y, 16, 1, 17, 2)
+        || in_box(x, y, 2, 15, 3, 16)
+        || in_box(x, y, 2, 20, 3, 21)
         || in_box(x, y, 34, 10, 35, 11)
         || in_box(x, y, 52, 55, 53, 56)
         || in_box(x, y, 56, 55, 58, 56)

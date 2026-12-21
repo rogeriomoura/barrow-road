@@ -1,10 +1,13 @@
 pub(crate) mod actors;
 pub(crate) mod bank;
+pub(crate) mod chat;
 pub(crate) mod create;
 pub(crate) mod dialogue;
+pub(crate) mod doors;
 pub(crate) mod fight;
 pub(crate) mod hud;
 pub(crate) mod icons;
+pub(crate) mod keys;
 pub(crate) mod loot;
 pub(crate) mod menus;
 pub(crate) mod minimap;
@@ -13,6 +16,8 @@ pub(crate) mod quests;
 pub(crate) mod render;
 pub(crate) mod sheets;
 pub(crate) mod shop;
+pub(crate) mod sound;
+pub(crate) mod sound_waves;
 pub(crate) mod stones;
 pub(crate) mod text;
 pub(crate) mod view;
@@ -111,6 +116,8 @@ pub(crate) fn tiny_world() -> View {
             casts: vec![],
             marks: vec![],
             time: GameTime::default(),
+            doors: vec![],
+            folk: vec![],
         }))),
         Instant::now(),
     );

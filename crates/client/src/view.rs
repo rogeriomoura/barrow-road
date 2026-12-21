@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use barrow_proto::casting::{Element, Shape, Status};
 use barrow_proto::clock::GameTime;
+use barrow_proto::folk::{DoorView, Whereabouts};
 use barrow_proto::gear::Worn;
 use barrow_proto::ground;
 use barrow_proto::proto::Appearance;
@@ -12,6 +13,7 @@ use barrow_proto::proto::{
 };
 
 use crate::hud::bank::BankDesk;
+use crate::hud::chat::{keep_line, ChatDesk};
 use crate::hud::sheets::{skill_name, xp_color};
 use crate::net::Incoming;
 use crate::pick::peaceful;
@@ -137,7 +139,10 @@ pub(crate) struct View {
     pub(crate) fires: Vec<FireView>,
     pub(crate) bolts: Vec<Bolt>,
     pub(crate) marks: Vec<GroundMark>,
+    pub(crate) doors: Vec<DoorView>,
+    pub(crate) folk: Vec<Whereabouts>,
     pub(crate) bank_desk: BankDesk,
+    pub(crate) chat: ChatDesk,
 }
 
 pub(crate) struct Popup {
@@ -179,7 +184,10 @@ impl View {
             fires: Vec::new(),
             bolts: Vec::new(),
             marks: Vec::new(),
+            doors: Vec::new(),
+            folk: Vec::new(),
             bank_desk: BankDesk::default(),
+            chat: ChatDesk::default(),
         }
     }
 
@@ -188,11 +196,8 @@ impl View {
     }
 
     pub(crate) fn push_log(&mut self, line: Message) {
-        self.log.push(line);
-        if self.log.len() > 80 {
-            let extra = self.log.len() - 80;
-            self.log.drain(0..extra);
-        }
+        self.chat.hear(&line);
+        keep_line(&mut self.log, line);
     }
 
     /// The server hangs up on a join it refuses, so its reason stays on
@@ -205,10 +210,9 @@ impl View {
     pub(crate) fn apply(&mut self, incoming: Incoming, now: Instant) {
         match incoming {
             Incoming::Lost(text) => self.lose(text),
-            Incoming::Packet(ServerMsg::Error { text }) => self.push_log(Message {
-                channel: Channel::System,
-                text,
-            }),
+            Incoming::Packet(ServerMsg::Error { text }) => {
+                self.push_log(Message::new(Channel::System, text));
+            }
             Incoming::Packet(ServerMsg::Welcome {
                 width,
                 height,
@@ -256,6 +260,10 @@ impl View {
         self.note_swings(&snapshot, now);
         self.absorb_casts(&snapshot, now, tick);
         self.marks = snapshot.marks.clone();
+        self.doors = snapshot.doors.clone();
+        if !snapshot.folk.is_empty() {
+            self.folk = snapshot.folk.clone();
+        }
         if snapshot.you.hp <= 0 {
             if self.you_down.is_none() {
                 self.you_down = Some(now);
