@@ -41,7 +41,20 @@ fn neighbors_talk_and_monsters_fight() {
     ] {
         assert!(matches!(interact(4, kind), Cmd::Talk { npc: 4 }), "{kind}");
     }
-    for kind in ["wolf", "bandit", "captain", "boar", "rat", "skeleton"] {
+    for kind in [
+        "wolf",
+        "bandit",
+        "captain",
+        "boar",
+        "rat",
+        "skeleton",
+        "fox",
+        "dire wolf",
+        "bandit brute",
+        "bear",
+        "barrow spider",
+        "barrow wight",
+    ] {
         assert!(
             matches!(interact(4, kind), Cmd::Attack { npc: 4 }),
             "{kind}"
@@ -415,13 +428,42 @@ fn every_villager_has_a_mark_of_their_trade() {
             );
         }
     }
-    for kind in ["bandit", "captain", "skeleton"] {
+    for kind in [
+        "bandit",
+        "captain",
+        "skeleton",
+        "bandit brute",
+        "barrow wight",
+    ] {
         let Look::Human { dress, .. } = npc_look(kind) else {
             panic!("{kind} should be a person");
         };
         assert!(matches!(dress.prop, Prop::Blade(..)), "{kind} goes armed");
     }
     assert!(matches!(npc_look("skeleton"), Look::Human { dress, .. } if dress.bones));
+    assert!(
+        matches!(npc_look("barrow wight"), Look::Human { dress, .. } if dress.bones && dress.eyes.is_some() && dress.mail.is_some())
+    );
+}
+
+#[test]
+fn level_variants_share_a_body_but_not_a_size_or_coat() {
+    let beast = |kind| match npc_look(kind) {
+        Look::Beast {
+            fur, size, breed, ..
+        } => (fur, size, breed),
+        Look::Human { .. } => panic!("{kind} should be a beast"),
+    };
+    let (wolf_fur, wolf_size, wolf_breed) = beast("wolf");
+    let (dire_fur, dire_size, dire_breed) = beast("dire wolf");
+    assert_eq!(wolf_breed, dire_breed);
+    assert!(dire_size > wolf_size * 1.2);
+    assert_ne!(wolf_fur, dire_fur);
+    assert_eq!(beast("fox").2, Breed::Fox);
+    assert!(beast("fox").1 < wolf_size);
+    assert_eq!(beast("bear").2, Breed::Bear);
+    assert!(beast("bear").1 > beast("boar").1);
+    assert_eq!(beast("barrow spider").2, Breed::Spider);
 }
 
 #[test]

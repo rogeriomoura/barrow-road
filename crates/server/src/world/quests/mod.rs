@@ -4,8 +4,8 @@ pub(crate) mod town;
 pub(crate) mod trades;
 
 use crate::proto::level_for_xp;
-use crate::proto::{Channel, ItemKind, QuestId, QuestProgress, SideStage, SKILL_NAMES};
-use crate::quests::{can_start, missing_skill, reward_xp, title};
+use crate::proto::{Channel, ItemKind, QuestId, QuestProgress, QuestStage, SideStage, SKILL_NAMES};
+use crate::quests::{can_start, main_reward_xp, missing_skill, reward_xp, title};
 
 use crate::world::saves::SaveFile;
 use crate::world::World;
@@ -90,6 +90,15 @@ impl World {
             })
             .map(|(skill, level)| format!("{} {level}", SKILL_NAMES[skill as usize]))
             .unwrap_or_default()
+    }
+
+    pub(crate) fn reward_main(&mut self, id: u64, stage: QuestStage) {
+        for (skill, amount) in main_reward_xp(stage) {
+            self.grant_xp(id, *skill as usize, *amount, None);
+        }
+        if stage == QuestStage::Done {
+            self.log(id, Channel::System, "Quest complete: The Barrow Road.");
+        }
     }
 
     pub(crate) fn complete_quest(&mut self, id: u64, quest: QuestId) {

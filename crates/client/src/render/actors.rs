@@ -6,6 +6,7 @@ use barrow_proto::ground;
 use barrow_proto::proto::{Gear, ItemKind, ResourceKind};
 
 use crate::math::{add, cross, length, lerp3, normalize, perpendicular, round, scale, sub, P3};
+use crate::pick::peaceful;
 use crate::render::effects::draw_ring;
 use crate::render::painter::{
     draw_block, draw_ellipsoid, draw_panel, draw_prism, soft_shadow, Painter,
@@ -26,7 +27,7 @@ impl Body {
         Self {
             origin: (x + 0.5, y + 0.5, feet),
             forward: (pose.facing_x, pose.facing_y, 0.0),
-            right: (-pose.facing_y, pose.facing_x, 0.0),
+            right: anim::right_of(pose.facing_x, pose.facing_y),
         }
     }
 
@@ -41,8 +42,10 @@ impl Body {
         )
     }
 
+    /// Forward, left, up: a right-handed basis, so shapes built on it keep
+    /// their faces outward.
     fn axes(&self) -> [P3; 3] {
-        [self.forward, self.right, UP]
+        [self.forward, scale(self.right, -1.0), UP]
     }
 }
 
@@ -109,6 +112,7 @@ pub(crate) struct Dress {
     pub(crate) trinket: Trinket,
     pub(crate) prop: Prop,
     pub(crate) bones: bool,
+    pub(crate) eyes: Option<u32>,
 }
 
 impl Dress {
@@ -124,6 +128,7 @@ impl Dress {
             trinket: Trinket::None,
             prop: Prop::None,
             bones: false,
+            eyes: None,
         }
     }
 }
@@ -131,8 +136,11 @@ impl Dress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Breed {
     Wolf,
+    Fox,
     Boar,
     Rat,
+    Bear,
+    Spider,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -430,8 +438,8 @@ fn draw_human(
         }
     }
 
-    if let Some((metal, edge)) = dress.mail.filter(|_| !bones) {
-        draw_mail(p, &body, torso, metal, edge);
+    if let Some((metal, edge)) = dress.mail {
+        draw_mail(p, &body, torso, metal, edge, if bones { 0.78 } else { 1.0 });
     }
     if !bones {
         let (band, belt) = match (robe, dress.mail.is_some()) {
@@ -471,8 +479,8 @@ fn draw_human(
                     chest((0.124, 0.1, 0.5)),
                     chest((0.124, -0.1, 0.5)),
                 ],
-                inner,
                 apron,
+                inner,
             );
             draw_panel(
                 p,
@@ -482,16 +490,16 @@ fn draw_human(
                     chest((0.158, 0.118, 0.22)),
                     chest((0.158, -0.118, 0.22)),
                 ],
-                inner,
                 apron,
+                inner,
             );
         }
         Garb::Tunic | Garb::Robe => {}
     }
     match dress.trinket {
         Trinket::Badge => {
-            let tilt = normalize(add(r, UP));
-            let across = normalize(sub(UP, r));
+            let tilt = normalize(sub(UP, r));
+            let across = normalize(add(r, UP));
             draw_block(
                 p,
                 chest((0.112, -0.062, 0.635)),
@@ -574,7 +582,7 @@ fn draw_human(
         }
         Trinket::None => {}
     }
-    if let Some(color) = dress.cloak.filter(|_| !bones) {
+    if let Some(color) = dress.cloak {
         draw_cloak(p, &body, torso, color, pose);
     }
 
@@ -591,7 +599,11 @@ fn draw_human(
     match grip {
         Grip::Blade(..) => right = body.at((0.1, 0.19, 0.41), offset(Limb::RightArm)),
         Grip::Tool(Prop::Rod) if chop.is_some() => right = chest((0.2, 0.15, 0.52)),
-        Grip::Tool(Prop::Axe | Prop::Pick) if chop.is_some() => {
+        Grip::Tool(Prop::Pick) if chop.is_some() => {
+            let ((a, b, c), _) = anim::mine_key(chop.unwrap_or(1.0));
+            right = chest((0.1 + a, 0.17 + b, 0.45 + c));
+        }
+        Grip::Tool(Prop::Axe) if chop.is_some() => {
             let (a, b, c) = anim::slash_hand(chop.unwrap_or(1.0));
             right = chest((0.1 + a, 0.19 + b, 0.45 + c));
         }
@@ -706,7 +718,10 @@ fn draw_human(
         false,
     );
     if bones {
-        draw_skull(p, &body, head, bone);
+        draw_skull(p, &body, head, bone, dress.eyes);
+        if let Hat::Helm(metal, plume) = dress.hat {
+            draw_helm(p, &body, add(head, (0.0, 0.0, 0.035)), metal, plume);
+        }
     } else {
         draw_head(p, &body, head, skin_color, dress);
     }
@@ -759,6 +774,10 @@ fn draw_human(
             let dir = match (tool, chop) {
                 (Prop::Rod, Some(_)) => body.dir((0.85, 0.05, 0.42)),
                 (Prop::Rod, None) => body.dir((0.55, 0.08, 0.83)),
+                (Prop::Pick, Some(phase)) => {
+                    let (_, (a, b, c)) = anim::mine_key(phase);
+                    body.dir((a, b, c))
+                }
                 (_, Some(phase)) => {
                     let (a, b, c) = anim::blade_dir(phase);
                     body.dir((a, b, c))
@@ -851,8 +870,9 @@ fn draw_human(
     }
 }
 
-fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32) {
+fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32, slim: f32) {
     let f = body.forward;
+    let w = |a: f32, b: f32| (a * slim, b * slim);
     let chest = |local: P3| body.at(local, torso);
     let rings = cloth(metal);
     let rows = flat(shade(metal, 86));
@@ -861,8 +881,8 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32) {
         p,
         chest((0.0, 0.0, 0.4)),
         chest((0.0, 0.0, 0.745)),
-        (0.108, 0.15),
-        (0.112, 0.172),
+        w(0.108, 0.15),
+        w(0.112, 0.172),
         f,
         10,
         rings,
@@ -872,20 +892,20 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32) {
         p,
         chest((0.0, 0.0, 0.31)),
         chest((0.0, 0.0, 0.41)),
-        (0.136, 0.176),
-        (0.112, 0.152),
+        w(0.136, 0.176),
+        w(0.112, 0.152),
         f,
         10,
         rings,
         false,
     );
-    for (z, w) in [(0.555, 0.162), (0.645, 0.169)] {
+    for (z, width) in [(0.555, 0.162), (0.645, 0.169)] {
         draw_prism(
             p,
             chest((0.0, 0.0, z)),
             chest((0.0, 0.0, z + 0.012)),
-            (0.113, w),
-            (0.113, w),
+            w(0.113, width),
+            w(0.113, width),
             f,
             10,
             rows,
@@ -896,8 +916,8 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32) {
         p,
         chest((0.0, 0.0, 0.305)),
         chest((0.0, 0.0, 0.33)),
-        (0.139, 0.179),
-        (0.136, 0.176),
+        w(0.139, 0.179),
+        w(0.136, 0.176),
         f,
         10,
         trim,
@@ -907,8 +927,8 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32) {
         p,
         chest((0.0, 0.0, 0.725)),
         chest((0.0, 0.0, 0.76)),
-        (0.1, 0.13),
-        (0.07, 0.085),
+        w(0.1, 0.13),
+        w(0.07, 0.085),
         f,
         8,
         trim,
@@ -917,9 +937,9 @@ fn draw_mail(p: &mut Painter, body: &Body, torso: P3, metal: u32, edge: u32) {
     for side in [-1.0, 1.0] {
         draw_ellipsoid(
             p,
-            chest((0.0, side * 0.17, 0.705)),
+            chest((0.0, side * 0.17 * slim, 0.705)),
             body.axes(),
-            (0.072, 0.07, 0.052),
+            scale((0.072, 0.07, 0.052), slim),
             7,
             3,
             (-0.35, FRAC_PI_2),
@@ -953,8 +973,8 @@ fn draw_cloak(p: &mut Painter, body: &Body, torso: P3, color: u32, pose: &anim::
                     point(row + 1, col),
                     point(row + 1, col + 1),
                 ],
-                inside,
                 outside,
+                inside,
             );
         }
     }
@@ -980,7 +1000,6 @@ fn draw_cloak(p: &mut Painter, body: &Body, torso: P3, color: u32, pose: &anim::
 
 fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dress) {
     let f = body.forward;
-    let r = body.right;
     let axes = body.axes();
     let skin = cloth(skin_color);
     let hair = cloth(dress.hair);
@@ -1231,53 +1250,61 @@ fn draw_head(p: &mut Painter, body: &Body, head: P3, skin_color: u32, dress: &Dr
         }
         Hat::Helm(metal, plume) => {
             back_hair(p);
-            let steel = flat(metal);
-            draw_ellipsoid(
-                p,
-                near((-0.005, 0.0, 0.016)),
-                axes,
-                (0.1, 0.092, 0.104),
-                9,
-                3,
-                (0.0, FRAC_PI_2),
-                steel,
-            );
-            draw_prism(
-                p,
-                near((-0.005, 0.0, 0.006)),
-                near((-0.005, 0.0, 0.026)),
-                (0.112, 0.104),
-                (0.108, 0.1),
-                f,
-                9,
-                flat(shade(metal, 80)),
-                false,
-            );
-            draw_block(
-                p,
-                near((0.1, 0.0, -0.012)),
-                axes,
-                (0.006, 0.01, 0.036),
-                steel,
-            );
-            if let Some(color) = plume {
-                draw_prism(
-                    p,
-                    near((-0.01, 0.0, 0.11)),
-                    near((-0.12, 0.0, 0.16)),
-                    (0.022, 0.03),
-                    (0.008, 0.012),
-                    r,
-                    5,
-                    cloth(color),
-                    false,
-                );
-            }
+            draw_helm(p, body, head, metal, plume);
         }
     }
 }
 
-fn draw_skull(p: &mut Painter, body: &Body, head: P3, bone: Paint) {
+fn draw_helm(p: &mut Painter, body: &Body, head: P3, metal: u32, plume: Option<u32>) {
+    let f = body.forward;
+    let r = body.right;
+    let axes = body.axes();
+    let near = |local: P3| add(head, body.dir(local));
+    let steel = flat(metal);
+    draw_ellipsoid(
+        p,
+        near((-0.005, 0.0, 0.016)),
+        axes,
+        (0.1, 0.092, 0.104),
+        9,
+        3,
+        (0.0, FRAC_PI_2),
+        steel,
+    );
+    draw_prism(
+        p,
+        near((-0.005, 0.0, 0.006)),
+        near((-0.005, 0.0, 0.026)),
+        (0.112, 0.104),
+        (0.108, 0.1),
+        f,
+        9,
+        flat(shade(metal, 80)),
+        false,
+    );
+    draw_block(
+        p,
+        near((0.1, 0.0, -0.012)),
+        axes,
+        (0.006, 0.01, 0.036),
+        steel,
+    );
+    if let Some(color) = plume {
+        draw_prism(
+            p,
+            near((-0.01, 0.0, 0.11)),
+            near((-0.12, 0.0, 0.16)),
+            (0.022, 0.03),
+            (0.008, 0.012),
+            r,
+            5,
+            cloth(color),
+            false,
+        );
+    }
+}
+
+fn draw_skull(p: &mut Painter, body: &Body, head: P3, bone: Paint, eyes: Option<u32>) {
     let axes = body.axes();
     let near = |local: P3| add(head, body.dir(local));
     let hollow = flat(0x1c1612);
@@ -1313,6 +1340,15 @@ fn draw_skull(p: &mut Painter, body: &Body, head: P3, bone: Paint) {
             (0.014, 0.015, 0.015),
             hollow,
         );
+        if let Some(color) = eyes {
+            draw_block(
+                p,
+                near((0.084, side * 0.032, 0.01)),
+                axes,
+                (0.008, 0.008, 0.007),
+                Paint::of(Material::Glow(color)),
+            );
+        }
     }
     draw_block(
         p,
@@ -1659,8 +1695,14 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             );
         }
     };
-    let (hip_z, legs) = match breed {
-        Breed::Wolf => {
+    let legs = match breed {
+        Breed::Wolf | Breed::Fox => {
+            let fox = breed == Breed::Fox;
+            let pale = if fox {
+                cloth(mix_color(fur_color, 0xf6f0e6, 0.85))
+            } else {
+                pale
+            };
             draw_ellipsoid(
                 p,
                 at((0.12, 0.0, 0.42), torso),
@@ -1691,16 +1733,18 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 FULL_TURN,
                 pale,
             );
-            ridge(
-                p,
-                &[
-                    (0.24, 0.53, 0.04),
-                    (0.14, 0.55, 0.045),
-                    (0.04, 0.54, 0.04),
-                    (-0.06, 0.5, 0.03),
-                ],
-                dark,
-            );
+            if !fox {
+                ridge(
+                    p,
+                    &[
+                        (0.24, 0.53, 0.04),
+                        (0.14, 0.55, 0.045),
+                        (0.04, 0.54, 0.04),
+                        (-0.06, 0.5, 0.03),
+                    ],
+                    dark,
+                );
+            }
             let head = at((0.36, 0.0, 0.56), head_shift);
             draw_prism(
                 p,
@@ -1728,8 +1772,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 p,
                 add(head, lean((0.05, 0.0, -0.015))),
                 tip,
-                scale2(0.055, 0.05, s),
-                scale2(0.025, 0.022, s),
+                scale2(if fox { 0.045 } else { 0.055 }, 0.05, s),
+                scale2(if fox { 0.016 } else { 0.025 }, 0.022, s),
                 UP,
                 6,
                 fur,
@@ -1768,8 +1812,15 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 draw_prism(
                     p,
                     ear,
-                    add(ear, lean((-0.015, side * 0.012, 0.085))),
-                    scale2(0.03, 0.02, s),
+                    add(
+                        ear,
+                        lean((-0.015, side * 0.016, if fox { 0.11 } else { 0.085 })),
+                    ),
+                    if fox {
+                        scale2(0.045, 0.026, s)
+                    } else {
+                        scale2(0.03, 0.02, s)
+                    },
                     round(0.002),
                     f,
                     4,
@@ -1783,14 +1834,15 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             } else {
                 0.0
             };
+            let bush = if fox { 1.5 } else { 1.0 };
             let mid = add(tail, lean((-0.15, wag, -0.08)));
-            let end = add(mid, lean((-0.1, wag, -0.13)));
+            let end = add(mid, lean((-0.1 * bush, wag, -0.13)));
             draw_prism(
                 p,
                 tail,
                 mid,
                 round(0.04 * s),
-                round(0.055 * s),
+                round(0.055 * s * bush),
                 UP,
                 6,
                 fur,
@@ -1800,8 +1852,8 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 p,
                 mid,
                 end,
-                round(0.055 * s),
-                round(0.038 * s),
+                round(0.055 * s * bush),
+                round(0.038 * s * bush),
                 UP,
                 6,
                 fur,
@@ -1811,13 +1863,13 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 p,
                 end,
                 axes,
-                scale((0.045, 0.04, 0.045), s),
+                scale((0.045, 0.04, 0.045), s * bush),
                 6,
                 3,
                 FULL_TURN,
                 pale,
             );
-            (0.4, (0.18, -0.2, 0.08, 0.042, 1.0))
+            Some((0.4, (0.18, -0.2, 0.08, 0.042, 1.0)))
         }
         Breed::Boar => {
             draw_ellipsoid(
@@ -1953,7 +2005,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 FULL_TURN,
                 dark,
             );
-            (0.33, (0.15, -0.2, 0.095, 0.06, 1.25))
+            Some((0.33, (0.15, -0.2, 0.095, 0.06, 1.25)))
         }
         Breed::Rat => {
             draw_ellipsoid(
@@ -2049,8 +2101,230 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 pink,
                 false,
             );
-            (0.27, (0.15, -0.17, 0.075, 0.035, 0.85))
+            Some((0.27, (0.15, -0.17, 0.075, 0.035, 0.85)))
         }
+        Breed::Bear => {
+            draw_ellipsoid(
+                p,
+                at((0.02, 0.0, 0.42), torso),
+                axes,
+                scale((0.3, 0.19, 0.2), s),
+                10,
+                5,
+                FULL_TURN,
+                fur,
+            );
+            draw_ellipsoid(
+                p,
+                at((0.13, 0.0, 0.54), torso),
+                axes,
+                scale((0.15, 0.14, 0.1), s),
+                8,
+                4,
+                FULL_TURN,
+                fur,
+            );
+            draw_ellipsoid(
+                p,
+                at((-0.19, 0.0, 0.42), torso),
+                axes,
+                scale((0.15, 0.17, 0.17), s),
+                8,
+                4,
+                FULL_TURN,
+                fur,
+            );
+            let head = at((0.37, 0.0, 0.46), head_shift);
+            draw_prism(
+                p,
+                at((0.2, 0.0, 0.48), torso),
+                head,
+                scale2(0.13, 0.12, s),
+                scale2(0.09, 0.085, s),
+                UP,
+                7,
+                fur,
+                false,
+            );
+            draw_ellipsoid(
+                p,
+                head,
+                axes,
+                scale((0.11, 0.1, 0.095), s),
+                8,
+                4,
+                FULL_TURN,
+                fur,
+            );
+            let snout = cloth(mix_color(fur_color, 0xc8a878, 0.45));
+            let tip = add(head, lean((0.17, 0.0, -0.045)));
+            draw_prism(
+                p,
+                add(head, lean((0.06, 0.0, -0.02))),
+                tip,
+                scale2(0.058, 0.052, s),
+                scale2(0.038, 0.034, s),
+                UP,
+                6,
+                snout,
+                true,
+            );
+            draw_ellipsoid(
+                p,
+                tip,
+                axes,
+                scale((0.018, 0.026, 0.018), s),
+                5,
+                2,
+                FULL_TURN,
+                flat(0x161010),
+            );
+            for side in [-1.0, 1.0] {
+                draw_block(
+                    p,
+                    add(head, lean((0.085, side * 0.048, 0.03))),
+                    axes,
+                    scale((0.008, 0.012, 0.009), s),
+                    flat(0x0e0a08),
+                );
+                draw_ellipsoid(
+                    p,
+                    add(head, lean((-0.02, side * 0.075, 0.08))),
+                    axes,
+                    scale((0.018, 0.032, 0.032), s),
+                    6,
+                    3,
+                    FULL_TURN,
+                    dark,
+                );
+            }
+            draw_ellipsoid(
+                p,
+                at((-0.34, 0.0, 0.46), torso),
+                axes,
+                scale((0.035, 0.035, 0.035), s),
+                5,
+                2,
+                FULL_TURN,
+                dark,
+            );
+            Some((0.4, (0.19, -0.2, 0.115, 0.085, 1.6)))
+        }
+        Breed::Spider => {
+            let head = at((0.12, 0.0, 0.27), head_shift);
+            draw_ellipsoid(
+                p,
+                head,
+                axes,
+                scale((0.13, 0.11, 0.08), s),
+                8,
+                4,
+                FULL_TURN,
+                fur,
+            );
+            let belly = at((-0.2, 0.0, 0.34), torso);
+            draw_ellipsoid(
+                p,
+                belly,
+                axes,
+                scale((0.22, 0.18, 0.165), s),
+                9,
+                5,
+                FULL_TURN,
+                fur,
+            );
+            draw_ellipsoid(
+                p,
+                add(belly, lean((0.02, 0.0, 0.13))),
+                axes,
+                scale((0.1, 0.06, 0.045), s),
+                7,
+                3,
+                FULL_TURN,
+                cloth(0xd8ccb0),
+            );
+            draw_ellipsoid(
+                p,
+                add(belly, lean((-0.1, 0.0, 0.1))),
+                axes,
+                scale((0.05, 0.035, 0.04), s),
+                6,
+                3,
+                FULL_TURN,
+                cloth(0xd8ccb0),
+            );
+            let glow = Paint::of(Material::Glow(0xe8402a));
+            for side in [-1.0, 1.0] {
+                draw_prism(
+                    p,
+                    add(head, lean((0.1, side * 0.035, -0.02))),
+                    add(head, lean((0.15, side * 0.022, -0.1))),
+                    round(0.018 * s),
+                    round(0.003),
+                    f,
+                    4,
+                    flat(0x2a1e18),
+                    false,
+                );
+                for (ahead, out, up) in [(0.12, 0.025, 0.05), (0.1, 0.06, 0.035)] {
+                    draw_block(
+                        p,
+                        add(head, lean((ahead, side * out, up))),
+                        axes,
+                        scale((0.008, 0.012, 0.01), s),
+                        glow,
+                    );
+                }
+            }
+            for (i, (root, reach, splay)) in [
+                (0.08, 0.44, 0.3),
+                (0.04, 0.18, 0.42),
+                (0.0, -0.12, 0.42),
+                (-0.04, -0.38, 0.32),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for side in [-1.0, 1.0] {
+                    let gait = pose.phase * std::f32::consts::TAU
+                        + (i as f32 + if side > 0.0 { 1.0 } else { 0.0 }) * std::f32::consts::PI;
+                    let (lift, swing) = if pose.moving {
+                        (gait.sin().max(0.0) * 0.07, gait.cos() * 0.06)
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    let hip = at((0.1 + root, side * 0.08, 0.28), torso);
+                    let foot = at((reach + swing, side * splay, 0.015 + lift), none);
+                    let knee = add(lerp3(hip, foot, 0.4), (0.0, 0.0, 0.2 * s));
+                    draw_prism(
+                        p,
+                        hip,
+                        knee,
+                        round(0.024 * s),
+                        round(0.019 * s),
+                        f,
+                        4,
+                        fur,
+                        false,
+                    );
+                    draw_prism(
+                        p,
+                        knee,
+                        foot,
+                        round(0.019 * s),
+                        round(0.006 * s),
+                        f,
+                        4,
+                        dark,
+                        false,
+                    );
+                }
+            }
+            None
+        }
+    };
+    let Some((hip_z, legs)) = legs else {
+        return;
     };
     let (front, back, spread, thick, paw_scale) = legs;
     for (forward, side, step) in [
@@ -2134,7 +2408,7 @@ pub(crate) fn player_aim(view: &View, now: Instant, tick: Duration) -> Option<(f
         view.npcs
             .values()
             .filter(|sprite| {
-                matches!(sprite.kind.as_str(), "wolf" | "bandit" | "captain")
+                !peaceful(&sprite.kind)
                     && chebyshev(sprite.tile_x, sprite.tile_y, px as i32, py as i32) <= 3
             })
             .min_by_key(|sprite| chebyshev(sprite.tile_x, sprite.tile_y, px as i32, py as i32))
@@ -2150,8 +2424,7 @@ pub(crate) fn monster_aim(
     now: Instant,
     tick: Duration,
 ) -> Option<(f32, f32)> {
-    let hostile = matches!(sprite.kind.as_str(), "wolf" | "bandit" | "captain");
-    if !hostile {
+    if peaceful(&sprite.kind) {
         return None;
     }
     let (sx, sy) = sprite.motion.at(now, tick);
@@ -2281,6 +2554,56 @@ pub(crate) fn npc_look(kind: &str) -> Look {
             size: 0.55,
             breed: Breed::Rat,
         },
+        "fox" => Look::Beast {
+            fur: 0xc8602a,
+            dark: 0x2a1a14,
+            size: 0.72,
+            breed: Breed::Fox,
+        },
+        "dire wolf" => Look::Beast {
+            fur: 0x5a5652,
+            dark: 0x1e1c1c,
+            size: 1.35,
+            breed: Breed::Wolf,
+        },
+        "bear" => Look::Beast {
+            fur: 0x5a3a22,
+            dark: 0x2e1e12,
+            size: 1.25,
+            breed: Breed::Bear,
+        },
+        "barrow spider" => Look::Beast {
+            fur: 0x2e2622,
+            dark: 0x161210,
+            size: 1.2,
+            breed: Breed::Spider,
+        },
+        "barrow wight" => Look::Human {
+            tunic: 0x6a6a5e,
+            trim: 0x5a5a50,
+            skin: 0x9a9888,
+            dress: Dress {
+                hat: Hat::Helm(0x5a544c, None),
+                cloak: Some(0x262a2e),
+                mail: Some((0x5e5850, 0x8a6a3a)),
+                prop: Prop::Blade(0x6e767e, 0.58),
+                bones: true,
+                eyes: Some(0x8ff0d8),
+                ..plain(0x9a9888)
+            },
+        },
+        "bandit brute" => human(
+            0x4a3626,
+            0x2a2420,
+            Dress {
+                hat: Hat::Bare,
+                beard: Beard::Long(0x2a1a10),
+                mail: Some((0x4a4642, 0x7a5a32)),
+                trinket: Trinket::Stole(0x6a2430),
+                prop: Prop::Blade(0x7e8288, 0.56),
+                ..plain(0x2a1a10)
+            },
+        ),
         "skeleton" => Look::Human {
             tunic: 0xc9c0a6,
             trim: 0xbdb39a,
