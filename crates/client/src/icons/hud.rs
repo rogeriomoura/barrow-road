@@ -1,0 +1,164 @@
+use barrow_proto::proto::ItemKind;
+
+use crate::icons::items::{icon_layers, tint};
+use crate::icons::{quad, tri, Shape};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum HudIcon {
+    Bag,
+    Helm,
+    Skills,
+    Quests,
+    Medal,
+    Heart,
+    Shield,
+    Mace,
+    Anvil,
+    Pot,
+    Splat,
+    Block,
+    Legs,
+    Sword,
+    Chest,
+}
+
+#[cfg(test)]
+pub(crate) const ALL_HUD_ICONS: [HudIcon; 15] = [
+    HudIcon::Bag,
+    HudIcon::Helm,
+    HudIcon::Skills,
+    HudIcon::Quests,
+    HudIcon::Medal,
+    HudIcon::Heart,
+    HudIcon::Shield,
+    HudIcon::Mace,
+    HudIcon::Anvil,
+    HudIcon::Pot,
+    HudIcon::Splat,
+    HudIcon::Block,
+    HudIcon::Legs,
+    HudIcon::Sword,
+    HudIcon::Chest,
+];
+
+pub(crate) const GHOST: u32 = 0x40382d;
+
+fn splat(color: u32, light: u32) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    vec![
+        (Circle((0.24, 0.28), 0.13), color),
+        (Circle((0.78, 0.3), 0.12), color),
+        (Circle((0.26, 0.76), 0.12), color),
+        (Circle((0.76, 0.76), 0.13), color),
+        (Circle((0.5, 0.14), 0.09), color),
+        (Circle((0.5, 0.88), 0.09), color),
+        (Circle((0.5, 0.5), 0.36), color),
+        (Ellipse((0.42, 0.34), (0.14, 0.06), -0.5), light),
+    ]
+}
+
+pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    match icon {
+        HudIcon::Bag => vec![
+            (Ellipse((0.5, 0.64), (0.33, 0.28), 0.0), 0x8a6238),
+            (Ellipse((0.42, 0.56), (0.13, 0.12), 0.0), 0xa8794a),
+            (
+                quad((0.36, 0.26), (0.64, 0.26), (0.6, 0.4), (0.4, 0.4)),
+                0x7a5430,
+            ),
+            (Ellipse((0.5, 0.22), (0.18, 0.07), 0.0), 0x9a6c40),
+            (Rect((0.5, 0.36), (0.15, 0.035), 0.02), 0xd2aa52),
+            (Capsule((0.62, 0.38), (0.7, 0.5), 0.022), 0xd2aa52),
+        ],
+        HudIcon::Helm => vec![
+            (Circle((0.5, 0.5), 0.3), 0x9ea8b2),
+            (Rect((0.5, 0.74), (0.32, 0.07), 0.03), 0x6e7882),
+            (Rect((0.5, 0.56), (0.2, 0.045), 0.02), 0x1c2024),
+            (Rect((0.5, 0.66), (0.035, 0.1), 0.01), 0x9ea8b2),
+            (Capsule((0.5, 0.2), (0.5, 0.32), 0.05), 0xd2aa52),
+            (Ellipse((0.4, 0.36), (0.08, 0.04), -0.6), 0xe4ecf2),
+        ],
+        HudIcon::Skills => vec![
+            (Rect((0.5, 0.86), (0.4, 0.03), 0.01), 0x8a7a60),
+            (Rect((0.24, 0.68), (0.09, 0.16), 0.02), 0x6fbf5a),
+            (Rect((0.5, 0.56), (0.09, 0.28), 0.02), 0xe2bd62),
+            (Rect((0.76, 0.43), (0.09, 0.41), 0.02), 0xd8654f),
+        ],
+        HudIcon::Quests => vec![
+            (Rect((0.5, 0.5), (0.27, 0.3), 0.02), 0xe8d6a8),
+            (Capsule((0.18, 0.2), (0.82, 0.2), 0.075), 0xc49a5c),
+            (Capsule((0.18, 0.8), (0.82, 0.8), 0.075), 0xc49a5c),
+            (Rect((0.5, 0.4), (0.17, 0.022), 0.01), 0x8a6a40),
+            (Rect((0.5, 0.5), (0.17, 0.022), 0.01), 0x8a6a40),
+            (Rect((0.45, 0.6), (0.12, 0.022), 0.01), 0x8a6a40),
+            (Circle((0.7, 0.64), 0.06), 0xb8322a),
+        ],
+        HudIcon::Medal => vec![
+            (Circle((0.5, 0.5), 0.46), 0xc89a3e),
+            (Circle((0.5, 0.5), 0.36), 0x2b2219),
+        ],
+        HudIcon::Heart => vec![
+            (Circle((0.34, 0.38), 0.2), 0xd2302a),
+            (Circle((0.66, 0.38), 0.2), 0xd2302a),
+            (tri((0.15, 0.46), (0.85, 0.46), (0.5, 0.88)), 0xd2302a),
+            (Ellipse((0.32, 0.33), (0.08, 0.05), -0.6), 0xff9a8a),
+        ],
+        HudIcon::Shield => vec![
+            (
+                quad((0.16, 0.14), (0.84, 0.14), (0.82, 0.5), (0.18, 0.5)),
+                0x3f6aa6,
+            ),
+            (tri((0.18, 0.49), (0.82, 0.49), (0.5, 0.92)), 0x3f6aa6),
+            (Rect((0.5, 0.5), (0.04, 0.34), 0.0), 0xd2aa52),
+            (Rect((0.5, 0.4), (0.3, 0.035), 0.0), 0xd2aa52),
+            (Circle((0.5, 0.4), 0.07), 0xe8c66a),
+        ],
+        HudIcon::Mace => vec![
+            (Capsule((0.24, 0.84), (0.56, 0.48), 0.05), 0x7a4a26),
+            (Capsule((0.2, 0.88), (0.26, 0.82), 0.065), 0x4e2e18),
+            (tri((0.64, 0.08), (0.56, 0.24), (0.72, 0.24)), 0x8a9098),
+            (tri((0.92, 0.36), (0.76, 0.28), (0.76, 0.44)), 0x8a9098),
+            (tri((0.88, 0.12), (0.7, 0.2), (0.8, 0.3)), 0x8a9098),
+            (tri((0.4, 0.3), (0.56, 0.26), (0.5, 0.42)), 0x8a9098),
+            (Circle((0.64, 0.34), 0.17), 0xa4acb4),
+            (Ellipse((0.6, 0.29), (0.06, 0.035), -0.6), 0xe4ecf2),
+        ],
+        HudIcon::Anvil => vec![
+            (Rect((0.56, 0.8), (0.26, 0.07), 0.02), 0x3e4248),
+            (Rect((0.56, 0.64), (0.1, 0.12), 0.0), 0x4e545a),
+            (tri((0.3, 0.34), (0.3, 0.5), (0.06, 0.38)), 0x6a7078),
+            (Rect((0.6, 0.42), (0.3, 0.09), 0.02), 0x6a7078),
+            (Rect((0.6, 0.36), (0.28, 0.025), 0.01), 0xa8b0b8),
+            (Capsule((0.6, 0.12), (0.76, 0.28), 0.035), 0x7a4a26),
+            (Rect((0.56, 0.16), (0.1, 0.05), 0.02), 0x8a9098),
+        ],
+        HudIcon::Pot => vec![
+            (tri((0.32, 0.96), (0.4, 0.74), (0.48, 0.96)), 0xf08a2a),
+            (tri((0.52, 0.96), (0.6, 0.72), (0.68, 0.96)), 0xf0b03a),
+            (Ellipse((0.5, 0.56), (0.32, 0.22), 0.0), 0x3c3c42),
+            (Rect((0.5, 0.36), (0.34, 0.045), 0.02), 0x55555c),
+            (Ring((0.14, 0.48), 0.06, 0.03), 0x55555c),
+            (Ring((0.86, 0.48), 0.06, 0.03), 0x55555c),
+            (Ellipse((0.5, 0.36), (0.26, 0.025), 0.0), 0xc87a3a),
+            (Capsule((0.42, 0.24), (0.46, 0.08), 0.022), 0xd8d4cc),
+            (Capsule((0.58, 0.24), (0.54, 0.1), 0.022), 0xd8d4cc),
+        ],
+        HudIcon::Splat => splat(0xb8261c, 0xe86a58),
+        HudIcon::Block => splat(0x2c64b0, 0x7aa8e8),
+        HudIcon::Legs => vec![
+            (Rect((0.5, 0.2), (0.26, 0.07), 0.02), 0x6e5a40),
+            (Rect((0.37, 0.56), (0.11, 0.32), 0.04), 0x6e5a40),
+            (Rect((0.63, 0.56), (0.11, 0.32), 0.04), 0x6e5a40),
+        ],
+        HudIcon::Sword => tinted(ItemKind::Blade),
+        HudIcon::Chest => tinted(ItemKind::Mail),
+    }
+}
+
+fn tinted(kind: ItemKind) -> Vec<(Shape, u32)> {
+    icon_layers(kind)
+        .into_iter()
+        .map(|(shape, color)| (shape, tint(color, 1)))
+        .collect()
+}

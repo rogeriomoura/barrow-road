@@ -1,17 +1,22 @@
 use barrow_proto::proto::{ItemKind, Recipe, SelfView, Skill, SlotState};
 use winit::dpi::PhysicalPosition;
 
+use crate::hud::buttons::hud_buttons;
+use crate::hud::equipment::{equipment_chrome, equipment_hover};
+use crate::hud::journal::journal_hover;
 use crate::hud::menus::{article, examine_item, MenuAct, MenuRow};
-use crate::hud::sheets::{bag_chrome, equipment_chrome, equipment_hover, worn_line_box, Sheet};
+use crate::hud::sheets::{bag_chrome, worn_line_box, worn_text, Sheet};
 use crate::hud::shop::{sell_price, shop_window, shopping};
-use crate::hud::widgets::{fill_rect, inset};
+use crate::hud::skills::skills_hover;
+use crate::hud::status::status_hover;
+use crate::hud::widgets::{inset, paint_well};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
     bar_of, item_title, metal_word, piece_label, skill_level_of, smelt_inputs, tier_need, wood_word,
 };
 use crate::layout::{HitBox, Layout, INV_COLS, INV_ROWS, SAY_BAND, SLOT_PX};
 use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
-use crate::theme::{CHROME_EDGE, DIM, HOVER, INK};
+use crate::theme::{DIM, HOVER, INK, PARCHMENT, TIP_BG, TIP_EDGE};
 use crate::view::View;
 
 pub(crate) fn coin_total(slots: &[barrow_proto::proto::SlotState]) -> u32 {
@@ -301,6 +306,19 @@ pub(crate) fn item_hover(
     position: PhysicalPosition<f64>,
 ) -> ItemHover {
     let price = |amount: u32| (format!(" \u{2014} {amount} coins"), 0xe2b340);
+    if let Some(button) = hud_buttons(layout)
+        .into_iter()
+        .find(|button| button.hit.contains(position))
+    {
+        return ItemHover::Label {
+            parts: vec![(button.label.into(), PARCHMENT)],
+            cell: button.hit,
+        };
+    }
+    match status_hover(layout, you, position) {
+        ItemHover::Nothing => {}
+        found => return found,
+    }
     let shop = shopping(you);
     if let Some(window) = shop.and_then(|shop| shop_window(layout, shop)) {
         if let Some((cell, kind, cost)) = window.stock_at(position) {
@@ -311,15 +329,32 @@ pub(crate) fn item_hover(
             return ItemHover::Blocked;
         }
     }
-    if sheet == Some(Sheet::Equipment) {
-        return equipment_hover(layout, you, position);
-    }
-    if sheet != Some(Sheet::Inventory) {
-        return ItemHover::Nothing;
+    match sheet {
+        Some(Sheet::Equipment) => return equipment_hover(layout, you, position),
+        Some(Sheet::Skills) => return skills_hover(layout, you, position),
+        Some(Sheet::Quests) => return journal_hover(layout, you, position),
+        Some(Sheet::Inventory) => {}
+        None => return ItemHover::Nothing,
     }
     let bag = bag_chrome(layout);
+    let worn = worn_line_box(layout);
+    if worn.contains(position) {
+        let parts = match (you.weapon, you.armor) {
+            (None, None) => vec![("Nothing worn".into(), DIM)],
+            (Some(_), _) | (_, Some(_)) => vec![
+                ("Worn: ".into(), DIM),
+                (worn_text(you), INK),
+                (" (click to take off)".into(), DIM),
+            ],
+        };
+        return ItemHover::Label { parts, cell: worn };
+    }
     let Some(slot) = slot_under(bag.grid_x, bag.grid_y, position) else {
-        return ItemHover::Nothing;
+        return if bag.frame.contains(position) {
+            ItemHover::Blocked
+        } else {
+            ItemHover::Nothing
+        };
     };
     let Some(item) = you
         .slots
@@ -379,8 +414,8 @@ pub(crate) fn paint_item_hover(
         height,
     );
     overlay(Overlay::Edge(cell, HOVER));
-    overlay(Overlay::Shade(frame, 0x0d0c0a, 0.86));
-    overlay(Overlay::Edge(frame, CHROME_EDGE));
+    overlay(Overlay::Shade(frame, TIP_BG, 0.9));
+    overlay(Overlay::Edge(frame, TIP_EDGE));
     let mut x = frame.x + 5;
     for (text, color) in parts {
         let advance = text_width(&text);
@@ -420,9 +455,7 @@ pub(crate) fn draw_inventory(
 ) {
     for slot in 0..(INV_ROWS * INV_COLS) as u8 {
         let cell = bag_cell(panel_x, top, slot);
-        fill_rect(
-            buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f,
-        );
+        paint_well(buffer, width, height, cell);
         let Some(item) = slots
             .iter()
             .find(|item| item.index == slot && item.count > 0)

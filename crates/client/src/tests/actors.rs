@@ -1,9 +1,23 @@
-use barrow_proto::proto::{Gear, ItemKind};
+use barrow_proto::anim;
+use std::time::Instant;
 
+use barrow_proto::proto::{Gear, ItemKind, ResourceKind, ResourceView};
+
+use crate::camera::Camera;
+use crate::layout::Viewport;
+use crate::math::P3;
 use crate::net::Cmd;
 use crate::pick::{interact, peaceful};
-use crate::render::actors::{gear_color, held, mail_color, npc_look, Held, Look};
-use crate::tests::NPC_KINDS;
+use crate::render::actors::{
+    bend, draw_figure, draw_look, gear_color, grade_trim, held, mail_color, mail_tones, npc_look,
+    player_aim, Breed, Garb, Hat, Held, Look, Prop, Trinket,
+};
+use crate::render::materials::GroundCache;
+use crate::render::painter::Painter;
+use crate::render::raster::{rasterize, split_layer, Prefill, Sky};
+use crate::render::terrain::surface_at;
+use crate::shot::encode_png;
+use crate::tests::{tiny_world, NPC_KINDS};
 use crate::theme::{kind_color, INK, OTHER, SKIN, YOU};
 
 #[test]
@@ -72,7 +86,13 @@ fn beasts_walk_on_four_legs_and_a_rat_is_smaller_than_a_boar() {
     };
     assert!(size("rat") < size("wolf"));
     assert!(size("wolf") < size("boar"));
-    assert!(matches!(npc_look("boar"), Look::Beast { tusks: true, .. }));
+    assert!(matches!(
+        npc_look("boar"),
+        Look::Beast {
+            breed: Breed::Boar,
+            ..
+        }
+    ));
     assert!(matches!(
         npc_look("skeleton"),
         Look::Human { skin, .. } if skin != SKIN
@@ -130,4 +150,312 @@ fn worn_gear_picks_a_color_for_the_figure() {
     assert_eq!(mail_color(Some(night)), Some(0xc4ced8));
     assert_eq!(mail_color(Some(culm)), None);
     assert_eq!(mail_color(None), None);
+}
+
+const SHEET_CELL: (usize, usize) = (200, 240);
+
+fn sheet_painter(
+    yaw: f32,
+    pitch: f32,
+    distance: f32,
+    size: (usize, usize),
+    draw: &dyn Fn(&mut Painter, P3),
+) -> Painter {
+    let (w, h) = size;
+    let (x, y) = (40.0, 40.0);
+    let feet = surface_at(x + 0.5, y + 0.5);
+    let camera = Camera {
+        yaw,
+        pitch,
+        distance,
+    };
+    let viewport = Viewport {
+        x: 0.0,
+        y: 0.0,
+        w: w as f32,
+        h: h as f32,
+    };
+    let focus = (x + 0.5, y + 0.5, feet + 0.55);
+    let mut p = Painter {
+        lens: camera.lens(focus, viewport),
+        width: w as i32,
+        height: h as i32,
+        tris: Vec::new(),
+        dynamic: Vec::new(),
+        live: true,
+    };
+    draw(&mut p, (x, y, feet));
+    p
+}
+
+fn front_triangles(draw: &dyn Fn(&mut Painter, P3)) -> usize {
+    (0..4)
+        .map(|turn| {
+            sheet_painter(turn as f32 * 1.6, 0.72, 2.0, (2000, 2000), draw)
+                .dynamic
+                .len()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn sheet_cell(yaw: f32, pitch: f32, distance: f32, draw: &dyn Fn(&mut Painter, P3)) -> Vec<u32> {
+    let (w, h) = SHEET_CELL;
+    let p = sheet_painter(yaw, pitch, distance, SHEET_CELL, draw);
+    let mut color = vec![0u32; w * h];
+    let mut depth = vec![f32::MAX; w * h];
+    let (solid, glazed) = split_layer(p.dynamic);
+    let sky = Sky {
+        sun: None,
+        radius: 1.0,
+    };
+    rasterize(
+        (&mut color, &mut depth),
+        w,
+        h,
+        Prefill::Sky(sky),
+        &GroundCache::default(),
+        &[(&solid, &glazed)],
+    );
+    color
+}
+
+fn sheet_models() -> Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> {
+    let gear = |kind, tier| {
+        Some(Gear {
+            kind,
+            tier,
+            grade: 0,
+        })
+    };
+    let mut models: Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> = Vec::new();
+    let fine = Some(Gear {
+        kind: ItemKind::Blade,
+        tier: 2,
+        grade: 4,
+    });
+    let work = |kind, time| Some((kind, time));
+    for (name, weapon, armor, work) in [
+        ("player", None, None, None),
+        (
+            "bronze",
+            gear(ItemKind::Blade, 0),
+            gear(ItemKind::Mail, 0),
+            None,
+        ),
+        (
+            "iron",
+            gear(ItemKind::Blade, 1),
+            gear(ItemKind::Mail, 1),
+            None,
+        ),
+        (
+            "steel",
+            gear(ItemKind::Blade, 2),
+            gear(ItemKind::Mail, 2),
+            None,
+        ),
+        ("fine", fine, None, None),
+        ("bow", gear(ItemKind::Bow, 1), None, None),
+        ("chop", None, None, work(ResourceKind::Tree, 0.27)),
+        ("mine", None, None, work(ResourceKind::Rock, 0.5)),
+        ("fish", None, None, work(ResourceKind::Fishing, 0.0)),
+    ] {
+        models.push((
+            name.to_string(),
+            Box::new(move |p: &mut Painter, at: P3, pose: &anim::Pose| {
+                draw_figure(
+                    p,
+                    at.0,
+                    at.1,
+                    at.2,
+                    (YOU, 0x1d3f6e, SKIN),
+                    pose,
+                    weapon,
+                    armor,
+                    work,
+                )
+            }),
+        ));
+    }
+    for kind in NPC_KINDS {
+        models.push((
+            kind.to_string(),
+            Box::new(move |p: &mut Painter, at: P3, pose: &anim::Pose| {
+                draw_look(p, npc_look(kind), at, pose)
+            }),
+        ));
+    }
+    models
+}
+
+#[test]
+#[ignore = "writes target/actor_sheet.png for checking models by eye"]
+fn actor_sheet() {
+    let only = std::env::var("ACTORS").ok();
+    let models: Vec<_> = sheet_models()
+        .into_iter()
+        .filter(|(name, _)| {
+            only.as_ref()
+                .is_none_or(|list| list.split(',').any(|want| want == name))
+        })
+        .collect();
+    let half = std::f32::consts::FRAC_PI_2;
+    let still = |swing: f32| anim::Pose::compose(0.0, 0.0, 0.0, swing, (0.0, 1.0));
+    let walking = anim::Pose::compose(0.0, 1.0, 0.15, 1.0, (0.0, 1.0));
+    let close = |yaw: f32, pose: anim::Pose| (yaw, 0.5, 1.6, pose);
+    let columns = [
+        close(0.0, still(1.0)),
+        close(0.8, still(1.0)),
+        close(half, still(1.0)),
+        close(std::f32::consts::PI, still(1.0)),
+        close(0.8, walking),
+        close(half, still(0.25)),
+        close(half, still(0.5)),
+        (0.7, 0.72, 3.6, still(1.0)),
+    ];
+    for (name, draw) in &models {
+        let pose = still(1.0);
+        println!(
+            "{name}: {} front triangles",
+            front_triangles(&|p, at| draw(p, at, &pose))
+        );
+    }
+    let (cw, ch) = SHEET_CELL;
+    let dir = std::env::var("ACTOR_SHEET_DIR").unwrap_or_else(|_| {
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/actor_sheet").to_string()
+    });
+    std::fs::create_dir_all(&dir).unwrap();
+    for (page, group) in models.chunks(4).enumerate() {
+        let (w, h) = (cw * columns.len(), ch * group.len());
+        let mut sheet = vec![0u32; w * h];
+        for (row, (_, draw)) in group.iter().enumerate() {
+            for (column, (yaw, pitch, distance, pose)) in columns.iter().enumerate() {
+                let cell = sheet_cell(*yaw, *pitch, *distance, &|p, at| draw(p, at, pose));
+                for (line, pixels) in cell.chunks(cw).enumerate() {
+                    let start = (row * ch + line) * w + column * cw;
+                    sheet[start..start + cw].copy_from_slice(pixels);
+                }
+            }
+        }
+        let names: Vec<&str> = group.iter().map(|(name, _)| name.as_str()).collect();
+        std::fs::write(
+            format!("{dir}/{page:02}-{}.png", names.join("-")),
+            encode_png(&sheet, w as u32, h as u32),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn a_bent_limb_keeps_its_lengths_and_bends_toward_the_hint() {
+    let root = (0.0, 0.0, 1.0);
+    let tip = (0.1, 0.0, 0.7);
+    let joint = bend(root, tip, 0.2, 0.18, (1.0, 0.0, 0.0));
+    let dist =
+        |a: P3, b: P3| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)).sqrt();
+    assert!((dist(root, joint) - 0.2).abs() < 1e-3, "{joint:?}");
+    assert!((dist(joint, tip) - 0.18).abs() < 1e-3, "{joint:?}");
+    assert!(joint.0 > 0.1, "bends forward, got {joint:?}");
+    let far = bend(root, (0.0, 0.0, 0.0), 0.2, 0.18, (1.0, 0.0, 0.0));
+    assert!(
+        far.0.abs() < 0.01 && (far.2 - 0.8).abs() < 1e-3,
+        "straightens, got {far:?}"
+    );
+    let same = bend(root, root, 0.2, 0.18, (0.0, 1.0, 0.0));
+    assert!(same.1 > 0.19);
+}
+
+#[test]
+fn finer_grades_get_brighter_fittings() {
+    let light = |color: u32| (color >> 16) + ((color >> 8) & 0xff) + (color & 0xff);
+    for grade in 0..4u8 {
+        assert!(
+            light(grade_trim(grade)) < light(grade_trim(grade + 1)),
+            "{grade}"
+        );
+    }
+    assert_eq!(grade_trim(9), grade_trim(4));
+    let mail = Gear {
+        kind: ItemKind::Mail,
+        tier: 1,
+        grade: 3,
+    };
+    assert_eq!(
+        mail_tones(Some(mail)),
+        Some((gear_color(&mail), grade_trim(3)))
+    );
+    assert_eq!(mail_tones(None), None);
+}
+
+#[test]
+fn every_villager_has_a_mark_of_their_trade() {
+    let mut marks = Vec::new();
+    for kind in NPC_KINDS.iter().filter(|kind| peaceful(kind)) {
+        let Look::Human { dress, .. } = npc_look(kind) else {
+            panic!("{kind} should be a person");
+        };
+        let plain = dress.hat == Hat::Hair
+            && dress.garb == Garb::Tunic
+            && dress.prop == Prop::None
+            && dress.trinket == Trinket::None;
+        assert!(!plain, "{kind} looks like anyone else");
+        marks.push((kind, dress.hat, dress.garb, dress.prop, dress.trinket));
+    }
+    for (i, a) in marks.iter().enumerate() {
+        for b in &marks[i + 1..] {
+            assert!(
+                (a.1, a.2, a.3, a.4) != (b.1, b.2, b.3, b.4),
+                "{} and {} dress alike",
+                a.0,
+                b.0
+            );
+        }
+    }
+    for kind in ["bandit", "captain", "skeleton"] {
+        let Look::Human { dress, .. } = npc_look(kind) else {
+            panic!("{kind} should be a person");
+        };
+        assert!(matches!(dress.prop, Prop::Blade(..)), "{kind} goes armed");
+    }
+    assert!(matches!(npc_look("skeleton"), Look::Human { dress, .. } if dress.bones));
+}
+
+#[test]
+fn models_stay_within_their_triangle_budget() {
+    let still = anim::Pose::compose(0.0, 0.0, 0.0, 1.0, (0.0, 1.0));
+    for (name, draw) in sheet_models() {
+        let count = front_triangles(&|p, at| draw(p, at, &still));
+        let budget = if name == "rat" { 400 } else { 600 };
+        assert!(count <= budget, "{name} draws {count} front triangles");
+    }
+}
+
+#[test]
+fn a_working_player_faces_the_node_in_hand() {
+    let mut view = tiny_world();
+    let node = |id, kind, x, y| ResourceView {
+        id,
+        kind,
+        x,
+        y,
+        tier: 0,
+        down: false,
+    };
+    view.resources = vec![
+        node(1, ResourceKind::Tree, 5, 3),
+        node(2, ResourceKind::Rock, 9, 3),
+        node(3, ResourceKind::Rock, 7, 4),
+    ];
+    let now = Instant::now();
+    let tick = view.tick();
+    assert_eq!(player_aim(&view, now, tick), None);
+    if let Some(you) = view.you.as_mut() {
+        you.work = Some(ResourceKind::Rock);
+    }
+    assert_eq!(player_aim(&view, now, tick), Some((1.0, 1.0)));
+    if let Some(you) = view.you.as_mut() {
+        you.work = Some(ResourceKind::Tree);
+    }
+    assert_eq!(player_aim(&view, now, tick), Some((-1.0, 0.0)));
 }

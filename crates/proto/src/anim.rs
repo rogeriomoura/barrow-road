@@ -20,7 +20,6 @@ pub enum Limb {
     RightArm,
     Body,
     Head,
-    Weapon,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -99,23 +98,74 @@ pub fn limb_offset(pose: &Pose, limb: Limb) -> (f32, f32, f32) {
         }
         Limb::RightArm => {
             if swinging {
-                let blade = slash_offset(pose.swing);
-                let low = slash_offset(1.0);
-                at(
-                    (blade.0 - low.0) * 0.75,
-                    (blade.1 - low.1) * 0.75,
-                    (blade.2 - low.2) * 0.75,
-                )
+                let (forward, right, up) = slash_hand(pose.swing);
+                at(forward, right, up)
             } else {
                 at(wave * ARM_REACH, 0.0, 0.0)
             }
         }
         Limb::Body => at(lunge, 0.0, bob),
         Limb::Head => at(lunge * 0.8, 0.0, bob),
-        Limb::Weapon => {
-            let (forward, right, up) = slash_offset(pose.swing);
-            at(forward, right, up)
-        }
+    }
+}
+
+/// A slash as keys of (time, right hand offset from rest, blade direction),
+/// both in body axes: forward, right, up.
+const SLASH: [(f32, (f32, f32, f32), (f32, f32, f32)); 5] = [
+    (0.0, (0.0, 0.0, 0.0), (0.75, 0.08, 0.45)),
+    (0.3, (-0.10, 0.02, 0.40), (-0.35, 0.15, 0.92)),
+    (0.55, (0.30, -0.10, 0.20), (0.92, -0.25, -0.05)),
+    (0.75, (0.22, -0.14, 0.02), (0.55, -0.45, -0.65)),
+    (1.0, (0.0, 0.0, 0.0), (0.75, 0.08, 0.45)),
+];
+
+fn slash_key(swing: f32) -> ((f32, f32, f32), (f32, f32, f32)) {
+    if !(0.0..1.0).contains(&swing) {
+        return (SLASH[0].1, SLASH[0].2);
+    }
+    let next = SLASH.iter().position(|key| key.0 > swing).unwrap_or(4);
+    let (t0, hand0, dir0) = SLASH[next - 1];
+    let (t1, hand1, dir1) = SLASH[next];
+    let t = (swing - t0) / (t1 - t0);
+    let t = t * t * (3.0 - 2.0 * t);
+    let mix = |a: (f32, f32, f32), b: (f32, f32, f32)| {
+        (
+            a.0 + (b.0 - a.0) * t,
+            a.1 + (b.1 - a.1) * t,
+            a.2 + (b.2 - a.2) * t,
+        )
+    };
+    (mix(hand0, hand1), mix(dir0, dir1))
+}
+
+/// The right hand's offset from rest during a swing, in body axes
+/// (forward, right, up). Zero when not swinging.
+pub fn slash_hand(swing: f32) -> (f32, f32, f32) {
+    slash_key(swing).0
+}
+
+/// Unit direction a held blade points, in body axes (forward, right, up).
+/// At rest it is raised ahead; a swing lifts it behind the head, cuts it
+/// across the front, and lets it fall low before it returns.
+pub fn blade_dir(swing: f32) -> (f32, f32, f32) {
+    let (f, r, u) = slash_key(swing).1;
+    let len = (f * f + r * r + u * u).sqrt().max(1e-4);
+    (f / len, r / len, u / len)
+}
+
+/// How far a bowstring is drawn during a shot: 0 at rest, 1 at full draw.
+/// It draws over the first half of the swing and snaps back on release.
+pub fn bow_draw(swing: f32) -> f32 {
+    if !(0.0..1.0).contains(&swing) {
+        return 0.0;
+    }
+    if swing < 0.5 {
+        let t = swing / 0.5;
+        t * t * (3.0 - 2.0 * t)
+    } else if swing < 0.6 {
+        1.0
+    } else {
+        0.0
     }
 }
 
@@ -152,25 +202,6 @@ fn tent(swing: f32) -> f32 {
     } else {
         (1.0 - swing) * 2.0
     }
-}
-
-fn slash_offset(swing: f32) -> (f32, f32, f32) {
-    let back = (-0.20, 0.26, 0.02);
-    let front = (0.22, 0.10, 0.30);
-    let low = (0.00, 0.12, 0.00);
-    if !(0.0..1.0).contains(&swing) {
-        return low;
-    }
-    let (from, to, t) = if swing < 0.5 {
-        (back, front, swing * 2.0)
-    } else {
-        (front, low, (swing - 0.5) * 2.0)
-    };
-    (
-        from.0 + (to.0 - from.0) * t,
-        from.1 + (to.1 - from.1) * t,
-        from.2 + (to.2 - from.2) * t,
-    )
 }
 
 #[cfg(test)]
@@ -217,23 +248,44 @@ mod tests {
     }
 
     #[test]
-    fn the_weapon_starts_back_on_the_right_and_finishes_low() {
-        let at = |swing: f32| {
-            let pose = Pose::compose(0.0, -1.0, 0.0, swing, (0.0, -1.0));
-            limb_offset(&pose, Limb::Weapon)
-        };
-        let start = at(0.0);
-        let mid = at(0.5);
-        let end = at(1.0);
-        assert!(start.0 > 0.15, "back on the right (east), got {start:?}");
-        assert!(start.1 > 0.08, "cocked back (south), got {start:?}");
-        assert!(mid.1 < -0.08, "crosses in front, got {mid:?}");
-        assert!(mid.0 > 0.05, "the cross stays on the right, got {mid:?}");
-        assert!(mid.2 > start.2 + 0.15, "raised in the middle, got {mid:?}");
-        assert!(end.2 < 0.02, "finishes low, got {end:?}");
-        assert!(mid.2 > end.2 + 0.15);
+    fn a_slash_raises_the_blade_then_cuts_down_in_front() {
+        let rest = blade_dir(1.0);
+        let windup = blade_dir(0.3);
+        let strike = blade_dir(0.55);
+        let follow = blade_dir(0.75);
+        assert!(rest.0 > 0.5 && rest.2 > 0.2, "held up ahead, got {rest:?}");
+        assert!(
+            windup.2 > 0.8 && windup.0 < 0.0,
+            "raised behind, got {windup:?}"
+        );
+        assert!(strike.0 > 0.85, "cuts out in front, got {strike:?}");
+        assert!(follow.2 < -0.4, "falls low, got {follow:?}");
+        for swing in [0.0, 0.1, 0.42, 0.6, 0.9, 1.0, 2.0] {
+            let (f, r, u) = blade_dir(swing);
+            assert!(((f * f + r * r + u * u).sqrt() - 1.0).abs() < 1e-4);
+        }
+        assert_eq!(blade_dir(0.0), blade_dir(1.0));
+        let up = slash_hand(0.3);
+        let out = slash_hand(0.55);
+        assert!(up.2 > 0.3, "hand lifts above the shoulder, got {up:?}");
+        assert!(out.0 > 0.2, "hand reaches forward, got {out:?}");
+        assert_eq!(slash_hand(1.0), (0.0, 0.0, 0.0));
+        let pose = Pose::compose(0.0, -1.0, 0.0, 0.3, (0.0, -1.0));
+        let hand = limb_offset(&pose, Limb::RightArm);
+        assert!(
+            hand.2 > 0.3 && hand.1 > 0.05,
+            "north facing winds up south, got {hand:?}"
+        );
         let done = limb_offset(&Pose::compose(0.0, -1.0, 0.0, 1.0, (0.0, -1.0)), Limb::Body);
         assert!(done.1.abs() < 1e-4, "lunge returns, got {done:?}");
+    }
+
+    #[test]
+    fn a_bow_draws_then_releases() {
+        assert_eq!(bow_draw(1.0), 0.0);
+        assert!(bow_draw(0.25) > 0.3 && bow_draw(0.25) < 0.7);
+        assert_eq!(bow_draw(0.55), 1.0);
+        assert_eq!(bow_draw(0.8), 0.0);
     }
 
     #[test]

@@ -6,8 +6,8 @@ use crate::camera::Camera;
 use crate::hud::quest_marks::quest_marks;
 use crate::layout::{HitBox, Layout, MARGIN};
 use crate::net::Cmd;
-use crate::text::hide_text_under;
-use crate::theme::{kind_color, CHROME_EDGE, DIM, HOVER, OTHER, SUN, YOU};
+use crate::text::{draw_text_bold, hide_text_under, text_width_bold};
+use crate::theme::{kind_color, DIM, HOVER, OTHER, PANEL_RIM, SUN, YOU};
 use crate::view::{occupied, walk_path, View};
 
 const COMPASS_R: i32 = 18;
@@ -143,10 +143,10 @@ pub(crate) fn paint_map(
     now: Instant,
 ) {
     let chrome = map_chrome(layout.view_w);
-    let left = chrome.map.0 - chrome.map_r - 2;
-    let top = chrome.compass.1 - chrome.compass_r - 2;
-    let right = chrome.map.0 + chrome.map_r + 2;
-    let bottom = chrome.map.1 + chrome.map_r + 2;
+    let left = chrome.map.0 - chrome.map_r - 3;
+    let top = chrome.compass.1 - chrome.compass_r - 10;
+    let right = chrome.map.0 + chrome.map_r + 10;
+    let bottom = chrome.map.1 + chrome.map_r + 3;
     hide_text_under(HitBox {
         x: left,
         y: top,
@@ -213,8 +213,18 @@ fn paint_compass(
     );
     fill_disc(buffer, width, height, cx, cy, 2, DISC);
     put_px(buffer, width, height, cx, cy, BRASS);
+    bezel(buffer, width, height, cx, cy, r);
+    let reach = (r + 7) as f32;
+    let label_x = cx as f32 + north.0 * reach - text_width_bold("N") as f32 / 2.0;
+    let label_y = cy as f32 + north.1 * reach - 4.0;
+    draw_text_bold(label_x.round() as i32, label_y.round() as i32 - 1, "N", SUN);
+}
+
+fn bezel(buffer: &mut [u32], width: u32, height: u32, cx: i32, cy: i32, r: i32) {
+    stroke_ring(buffer, width, height, cx, cy, r - 1, 0x0e0c0a);
     stroke_ring(buffer, width, height, cx, cy, r, BRASS);
-    stroke_ring(buffer, width, height, cx, cy, r + 1, CHROME_EDGE);
+    stroke_ring(buffer, width, height, cx, cy, r + 1, 0x8a6c34);
+    stroke_ring(buffer, width, height, cx, cy, r + 2, PANEL_RIM);
 }
 
 fn paint_minimap(
@@ -338,8 +348,7 @@ fn paint_minimap(
             1,
         );
     }
-    stroke_ring(buffer, width, height, cx, cy, r, BRASS);
-    stroke_ring(buffer, width, height, cx, cy, r + 1, CHROME_EDGE);
+    bezel(buffer, width, height, cx, cy, r);
     let notch = cy - (r - 3);
     put_px(buffer, width, height, cx, notch, SUN);
     put_px(buffer, width, height, cx - 1, notch + 1, SUN);

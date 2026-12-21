@@ -190,7 +190,7 @@ fn a_menu_click_hits_one_row_and_stays_on_screen() {
     assert_eq!((menu.frame.x, menu.frame.y), (10, 20));
     let first = PhysicalPosition {
         x: (menu.frame.x + 4) as f64,
-        y: (menu.frame.y + 2 + menu.row_h / 2) as f64,
+        y: (menu.row_top(0) + menu.row_h / 2) as f64,
     };
     assert!(matches!(
         menu.rows[menu.row_at(first).unwrap()].act,
@@ -198,6 +198,16 @@ fn a_menu_click_hits_one_row_and_stays_on_screen() {
     ));
     let outside = PhysicalPosition { x: 2.0, y: 2.0 };
     assert!(menu.row_at(outside).is_none());
+    let title = PhysicalPosition {
+        x: (menu.frame.x + 4) as f64,
+        y: (menu.frame.y + 3) as f64,
+    };
+    assert!(menu.row_at(title).is_none());
+    let last = PhysicalPosition {
+        x: (menu.frame.x + 4) as f64,
+        y: (menu.row_top(menu.rows.len() - 1) + menu.row_h / 2) as f64,
+    };
+    assert_eq!(menu.row_at(last), Some(menu.rows.len() - 1));
     let low = open_menu(
         vec![
             MenuRow {

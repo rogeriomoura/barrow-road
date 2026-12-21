@@ -203,3 +203,8 @@ pub(crate) fn soft_shadow(p: &mut Painter, cx: f32, cy: f32, rx: f32, ry: f32) {
         p.face(&corners, Paint::glaze(Material::Flat(0x141a0e), 0.2));
     }
 }
+
+pub(crate) fn draw_panel(p: &mut Painter, corners: [P3; 4], front: Paint, back: Paint) {
+    p.face(&corners, front);
+    p.face(&[corners[3], corners[2], corners[1], corners[0]], back);
+}

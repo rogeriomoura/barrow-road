@@ -374,6 +374,9 @@ pub struct SelfView {
     pub weapon: Option<Gear>,
     #[serde(default)]
     pub armor: Option<Gear>,
+    /// The kind of node being worked while standing at it, for the tool in hand.
+    #[serde(default)]
+    pub work: Option<ResourceKind>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -427,6 +430,7 @@ mod tests {
                 level: 4,
                 weapon: None,
                 armor: None,
+                work: None,
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -549,6 +553,7 @@ mod tests {
                 level: 3,
                 weapon: None,
                 armor: None,
+                work: None,
             },
             others: vec![],
             npcs: vec![],

@@ -161,10 +161,9 @@ fn hovering_an_item_names_it_with_its_price() {
         )),
         "nothing"
     );
-    assert_eq!(
-        hover_text(item_hover(&layout, &walking, Some(Sheet::Quests), hide)),
-        "nothing"
-    );
+    let over_journal = hover_text(item_hover(&layout, &walking, Some(Sheet::Quests), hide));
+    assert_ne!(over_journal, "Hide");
+    assert_ne!(over_journal, "nothing");
     assert_eq!(
         hover_text(item_hover(
             &layout,

@@ -10,7 +10,7 @@ use crate::camera::Camera;
 use crate::hud::hover::{loot_name, HoverLabel};
 use crate::hud::minimap::BRASS;
 use crate::hud::quest_marks::carried;
-use crate::hud::widgets::{fill_rect, stroke_rect};
+use crate::hud::widgets::{engrave, fill_rect, paint_chrome};
 use crate::items::{
     bar_of, item_title, metal_word, skill_level_of, smelt_inputs, tier_need, wood_word,
 };
@@ -18,8 +18,8 @@ use crate::layout::{HitBox, Viewport, SAY_BAND};
 use crate::pick::{peaceful, sprite_covers_tile};
 use crate::render::props::{change_tile_f, world_changes, WorldChange};
 use crate::render::terrain::surface_at;
-use crate::text::{draw_text, hide_text_under, text_width, LINE};
-use crate::theme::{kind_color, CHROME, CHROME_EDGE, DIM, INK};
+use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, LINE};
+use crate::theme::{kind_color, DIM, GOLD, HOVER, INK};
 use crate::view::{Sprite, View};
 
 #[derive(Clone)]
@@ -67,8 +67,16 @@ impl ActionMenu {
         if !self.frame.contains(position) {
             return None;
         }
-        let index = (position.y as i32 - (self.frame.y + 2)) / self.row_h;
-        (index >= 0 && (index as usize) < self.rows.len()).then_some(index as usize)
+        let offset = position.y as i32 - self.row_top(0);
+        if offset < 0 {
+            return None;
+        }
+        let index = offset / self.row_h;
+        ((index as usize) < self.rows.len()).then_some(index as usize)
+    }
+
+    pub(crate) fn row_top(&self, index: usize) -> i32 {
+        self.frame.y + MENU_HEAD + index as i32 * self.row_h
     }
 }
 
@@ -493,11 +501,19 @@ pub(crate) fn tile_menu(view: &View, x: i32, y: i32, now: Instant) -> Vec<MenuRo
     rows
 }
 
+const MENU_HEAD: i32 = LINE + 7;
+const MENU_TITLE: &str = "Choose an action";
+
 pub(crate) fn open_menu(rows: Vec<MenuRow>, at: (i32, i32), win_w: u32, win_h: u32) -> ActionMenu {
     let row_h = LINE + 4;
-    let text_w = rows.iter().map(MenuRow::width).max().unwrap_or(40);
-    let w = text_w + 14;
-    let h = row_h * rows.len() as i32 + 4;
+    let text_w = rows
+        .iter()
+        .map(MenuRow::width)
+        .max()
+        .unwrap_or(40)
+        .max(text_width_bold(MENU_TITLE));
+    let w = text_w + 18;
+    let h = MENU_HEAD + row_h * rows.len() as i32 + 4;
     let max_x = win_w as i32 - 2;
     let max_y = win_h as i32 - SAY_BAND - 2;
     let mut x = at.0;
@@ -531,23 +547,19 @@ pub(crate) fn paint_menu(
     cursor: Option<PhysicalPosition<f64>>,
 ) {
     let frame = menu.frame;
-    hide_text_under(frame);
-    fill_rect(
-        buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME,
-    );
-    stroke_rect(
+    paint_chrome(buffer, width, height, frame);
+    draw_text_bold(frame.x + 9, frame.y + 5, MENU_TITLE, GOLD);
+    engrave(
         buffer,
         width,
         height,
-        frame.x,
-        frame.y,
-        frame.w,
-        frame.h,
-        CHROME_EDGE,
+        frame.x + 4,
+        frame.y + MENU_HEAD - 3,
+        frame.w - 8,
     );
     let hot = cursor.and_then(|position| menu.row_at(position));
     for (index, row) in menu.rows.iter().enumerate() {
-        let y = frame.y + 2 + index as i32 * menu.row_h;
+        let y = menu.row_top(index);
         if hot == Some(index) {
             fill_rect(
                 buffer,
@@ -557,10 +569,11 @@ pub(crate) fn paint_menu(
                 y,
                 frame.w - 4,
                 menu.row_h,
-                0x3a3428,
+                0x4a3d24,
             );
+            fill_rect(buffer, width, height, frame.x + 2, y, 2, menu.row_h, HOVER);
         }
-        let mut x = frame.x + 7;
+        let mut x = frame.x + 9;
         for (text, color) in &row.parts {
             draw_text(x, y + 3, text, *color);
             x += text_width(text);

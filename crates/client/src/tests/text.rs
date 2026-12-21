@@ -9,7 +9,7 @@ use crate::text::{
     clear_text, draw_text, flush_text, hide_text_under, text_width, text_width_bold, wrap, LINE,
     TEXT_RUNS,
 };
-use crate::theme::{CHROME, INK};
+use crate::theme::{INK, PANEL_BOTTOM, PANEL_TOP, WELL};
 
 #[test]
 fn each_message_channel_has_its_own_color() {
@@ -22,7 +22,9 @@ fn each_message_channel_has_its_own_color() {
     ];
     let colors: std::collections::HashSet<u32> = channels.into_iter().map(channel_color).collect();
     assert_eq!(colors.len(), channels.len());
-    assert!(!colors.contains(&CHROME));
+    for background in [PANEL_TOP, PANEL_BOTTOM, WELL] {
+        assert!(!colors.contains(&background));
+    }
 }
 
 #[test]

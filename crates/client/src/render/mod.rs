@@ -194,6 +194,7 @@ pub(crate) fn render_world(
             &pose,
             sprite.weapon,
             sprite.armor,
+            None,
         );
     }
     if let Some(motion) = view.you_motion {
@@ -214,11 +215,11 @@ pub(crate) fn render_world(
         view.you_facing = facing;
         view.you_swing = swing;
         view.you_flinch = flinch;
-        let (weapon, armor) = view
+        let (weapon, armor, work) = view
             .you
             .as_ref()
-            .map(|you| (you.weapon, you.armor))
-            .unwrap_or((None, None));
+            .map(|you| (you.weapon, you.armor, you.work))
+            .unwrap_or((None, None, None));
         draw_figure(
             &mut p,
             x,
@@ -228,6 +229,7 @@ pub(crate) fn render_world(
             &pose,
             weapon,
             armor,
+            work.map(|kind| (kind, time_secs)),
         );
     }
     let sun_at = add(focus, scale(normalize((0.55, 0.22, 0.80)), 90.0));

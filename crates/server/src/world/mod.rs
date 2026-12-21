@@ -314,6 +314,7 @@ impl World {
     }
 
     pub fn snapshot_for(&mut self, id: u64) -> Option<Snapshot> {
+        let work = self.work_of(id);
         let (x, y, you, messages, xp_gains) = {
             let player = self.players.get_mut(&id)?;
             let messages: Vec<Message> = std::mem::take(&mut player.inbox);
@@ -332,6 +333,7 @@ impl World {
                 level: player_level(&player.xp),
                 weapon: player.weapon,
                 armor: player.armor,
+                work,
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)

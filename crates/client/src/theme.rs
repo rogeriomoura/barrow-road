@@ -8,9 +8,6 @@ pub(crate) const INK: u32 = 0xe7e1d6;
 pub(crate) const DIM: u32 = 0x9a9388;
 pub(crate) const HP_BACK: u32 = 0x3a2220;
 pub(crate) const HP_FILL: u32 = 0x63c46c;
-pub(crate) const SAY_BG: u32 = 0x221f1c;
-pub(crate) const CHROME: u32 = SAY_BG;
-pub(crate) const CHROME_EDGE: u32 = 0x3e3a36;
 pub(crate) const SUN: u32 = 0xfff1c4;
 pub(crate) const HOVER: u32 = 0xf0d78a;
 pub(crate) const SKIN: u32 = 0xd7a67a;
@@ -22,10 +19,6 @@ pub(crate) fn lerp_rgb(a: u32, b: u32, t: u32) -> u32 {
     let rb = ((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8;
     let g = ((a & 0x00ff00) * (256 - t) + (b & 0x00ff00) * t) >> 8;
     (rb & 0xff00ff) | (g & 0x00ff00)
-}
-
-pub(crate) fn scale_color(color: u32, percent: u32) -> u32 {
-    shade(color, percent)
 }
 
 pub(crate) fn mix_color(a: u32, b: u32, t: f32) -> u32 {
@@ -86,3 +79,19 @@ pub(crate) fn shade(color: u32, percent: u32) -> u32 {
     let b = scale(color & 0xff);
     (r << 16) | (g << 8) | b
 }
+
+pub(crate) const PANEL_TOP: u32 = 0x2d271f;
+pub(crate) const PANEL_BOTTOM: u32 = 0x1f1b16;
+pub(crate) const PANEL_RIM: u32 = 0x0b0907;
+pub(crate) const BEVEL_LIGHT: u32 = 0x5a4d3b;
+pub(crate) const BEVEL_DARK: u32 = 0x15120e;
+pub(crate) const WELL: u32 = 0x17140f;
+pub(crate) const WELL_LIGHT: u32 = 0x3c3429;
+pub(crate) const GOLD: u32 = 0xe2bd62;
+pub(crate) const GOLD_DIM: u32 = 0x7d6540;
+pub(crate) const PARCHMENT: u32 = 0xeee2c6;
+pub(crate) const TIP_BG: u32 = 0x110f0c;
+pub(crate) const TIP_EDGE: u32 = 0x7a6440;
+pub(crate) const QUEST_TODO: u32 = 0xd8654f;
+pub(crate) const QUEST_OPEN: u32 = 0xeed36a;
+pub(crate) const QUEST_DONE: u32 = 0x74c66c;
