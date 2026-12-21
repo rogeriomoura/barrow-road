@@ -1,3 +1,4 @@
+use barrow_proto::trade::TradeAct;
 use std::time::Instant;
 
 use barrow_proto::proto::{
@@ -46,25 +47,29 @@ fn a_tile_menu_lists_everyone_standing_there() {
     assert!(matches!(rows[0].act, MenuAct::Talk(2)));
     assert!(matches!(rows[2].act, MenuAct::Attack(4)));
     assert!(matches!(
+        rows[4].act,
+        MenuAct::Trade(TradeAct::Ask { player: 8 })
+    ));
+    assert!(matches!(
         rows[1].act,
         MenuAct::Examine(ref text) if text.contains("mill")
     ));
     assert!(matches!(
-        rows[5].act,
+        rows[6].act,
         MenuAct::Take {
             item: 3,
             tile: (1, 1)
         }
     ));
     assert!(matches!(
-        rows[7].act,
+        rows[8].act,
         MenuAct::Take {
             item: 9,
             tile: (1, 1)
         }
     ));
-    assert!(matches!(rows[9].act, MenuAct::Walk(1, 1)));
-    assert!(matches!(rows[10].act, MenuAct::Cancel));
+    assert!(matches!(rows[10].act, MenuAct::Walk(1, 1)));
+    assert!(matches!(rows[11].act, MenuAct::Cancel));
     let elsewhere = tile_menu(&view, 2, 2, now);
     let labels: Vec<String> = elsewhere.iter().map(MenuRow::plain).collect();
     assert_eq!(
