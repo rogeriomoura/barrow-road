@@ -55,16 +55,21 @@ pub(crate) fn draw_npc(
     if marked {
         draw_ring(p, x, y);
     }
-    match npc_look(&sprite.kind) {
+    draw_look(p, npc_look(&sprite.kind), (x, y, feet), &pose);
+}
+
+pub(crate) fn draw_look(p: &mut Painter, look: Look, at: P3, pose: &anim::Pose) {
+    let (x, y, feet) = at;
+    match look {
         Look::Human { tunic, trim, skin } => {
-            draw_figure(p, x, y, feet, (tunic, trim, skin), &pose, None, None)
+            draw_figure(p, x, y, feet, (tunic, trim, skin), pose, None, None)
         }
         Look::Beast {
             fur,
             dark,
             size,
             tusks,
-        } => draw_beast(p, x, y, feet, (fur, dark, size, tusks), &pose),
+        } => draw_beast(p, x, y, feet, (fur, dark, size, tusks), pose),
     }
 }
 
