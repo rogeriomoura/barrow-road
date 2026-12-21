@@ -14,8 +14,8 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
-pub const WIDTH: i32 = 72;
-pub const HEIGHT: i32 = 56;
+pub const WIDTH: i32 = 104;
+pub const HEIGHT: i32 = 80;
 pub const VIEW_RADIUS: i32 = 15;
 
 pub const SPAWN_TILE: (i32, i32) = (4, 7);
@@ -88,6 +88,21 @@ const TREES: [(i32, i32); 17] = [
     (36, 48),
 ];
 
+const WOOD: [(i32, i32); 12] = [
+    (78, 17),
+    (79, 18),
+    (77, 19),
+    (79, 21),
+    (81, 16),
+    (83, 17),
+    (85, 16),
+    (87, 17),
+    (88, 19),
+    (88, 22),
+    (85, 23),
+    (83, 23),
+];
+
 struct Grid {
     tiles: Vec<char>,
     walls: Vec<bool>,
@@ -130,7 +145,7 @@ fn compute_tile(x: i32, y: i32) -> char {
     if ridge(x, y) {
         return '#';
     }
-    if TREES.contains(&(x, y)) {
+    if TREES.contains(&(x, y)) || WOOD.contains(&(x, y)) {
         return '^';
     }
     if timber(x, y) {
@@ -160,7 +175,14 @@ fn compute_tile(x: i32, y: i32) -> char {
     if in_town(x, y) {
         return town_floor(x, y);
     }
-    if beside_road(x, y) || yard(x, y) || hermit_ground(x, y) || skeleton_ground(x, y) {
+    if beside_road(x, y)
+        || yard(x, y)
+        || hermit_ground(x, y)
+        || skeleton_ground(x, y)
+        || holt_yard(x, y)
+        || quarry_ground(x, y)
+        || pond_yard(x, y)
+    {
         return ',';
     }
     if meadow(x, y) {
@@ -220,7 +242,10 @@ thread_local! {
 
 /// Breadth-first in [`DIRS`] order, so ties always resolve the same way.
 /// Diagonal steps need both shoulder tiles open: a wall corner cannot be cut.
-fn route(start: (i32, i32), mut is_goal: impl FnMut((i32, i32)) -> bool) -> Option<Vec<(i32, i32)>> {
+fn route(
+    start: (i32, i32),
+    mut is_goal: impl FnMut((i32, i32)) -> bool,
+) -> Option<Vec<(i32, i32)>> {
     let start_index = cell(start.0, start.1)?;
     let walls = &grid().walls;
     if walls[start_index] {
@@ -260,7 +285,10 @@ fn route(start: (i32, i32), mut is_goal: impl FnMut((i32, i32)) -> bool) -> Opti
                 if seen[next] == stamp || walls[next] {
                     continue;
                 }
-                if dx != 0 && dy != 0 && (walls[side] || walls[next.wrapping_add_signed(-dx as isize)]) {
+                if dx != 0
+                    && dy != 0
+                    && (walls[side] || walls[next.wrapping_add_signed(-dx as isize)])
+                {
                     continue;
                 }
                 seen[next] = stamp;
@@ -290,7 +318,7 @@ fn reconstruct(parent: &[u32], start: usize, end: usize) -> Vec<(i32, i32)> {
 }
 
 fn on_road(x: i32, y: i32) -> bool {
-    town_road(x, y) || shrine_road(x, y) || mill_road(x, y)
+    town_road(x, y) || shrine_road(x, y) || mill_road(x, y) || country_road(x, y)
 }
 
 fn town_road(x: i32, y: i32) -> bool {
@@ -299,7 +327,15 @@ fn town_road(x: i32, y: i32) -> bool {
 }
 
 fn shrine_road(x: i32, y: i32) -> bool {
-    (x == 39 && (22..=26).contains(&y)) || (y == 24 && (36..=57).contains(&x))
+    (x == 39 && (22..=26).contains(&y)) || (y == 24 && (36..=90).contains(&x))
+}
+
+fn country_road(x: i32, y: i32) -> bool {
+    let holt = x == 76 && (17..=23).contains(&y);
+    let sela = x == 90 && (25..=31).contains(&y);
+    let south_track = x == 18 && (52..=62).contains(&y);
+    let nim_track = y == 62 && (18..=33).contains(&x);
+    holt || sela || south_track || nim_track
 }
 
 fn mill_road(x: i32, y: i32) -> bool {
@@ -319,6 +355,12 @@ fn timber(x: i32, y: i32) -> bool {
         || (in_box(x, y, 30, 5, 31, 6) && (x, y) != (30, 6))
         || in_box(x, y, 34, 10, 35, 11)
         || in_box(x, y, 14, 42, 15, 43)
+        || in_box(x, y, 72, 14, 73, 15)
+        || in_box(x, y, 78, 14, 79, 15)
+        || in_box(x, y, 86, 32, 87, 33)
+        || in_box(x, y, 86, 35, 87, 36)
+        || in_box(x, y, 26, 59, 27, 60)
+        || in_box(x, y, 30, 59, 31, 60)
 }
 
 fn in_box(x: i32, y: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
@@ -349,7 +391,13 @@ fn water(x: i32, y: i32) -> bool {
     let pond = (15..=18).contains(&x) && (30..=33).contains(&y);
     let river = (36..=38).contains(&x) && (14..=33).contains(&y) && y != 24;
     let east_pond = (65..=68).contains(&x) && (30..=33).contains(&y);
-    pond || river || east_pond
+    pond || river || east_pond || nim_pond(x, y)
+}
+
+fn nim_pond(x: i32, y: i32) -> bool {
+    let pool = (36..=40).contains(&x) && (64..=67).contains(&y);
+    let bank = (x == 35 && (63..=67).contains(&y)) || (x, y) == (34, 63);
+    pool || bank
 }
 
 fn camp(x: i32, y: i32) -> bool {
@@ -411,7 +459,21 @@ fn meadow(x: i32, y: i32) -> bool {
     let pond_basin = (12..=21).contains(&x) && (29..=34).contains(&y);
     let mill_fields = (14..=28).contains(&x) && (42..=52).contains(&y);
     let east_fields = (40..=49).contains(&x) && (18..=34).contains(&y);
-    pastures || pond_basin || mill_fields || east_fields
+    let east_pasture = (72..=88).contains(&x) && (26..=50).contains(&y);
+    let south_meadow = (4..=100).contains(&x) && (56..=74).contains(&y);
+    pastures || pond_basin || mill_fields || east_fields || east_pasture || south_meadow
+}
+
+fn holt_yard(x: i32, y: i32) -> bool {
+    (72..=80).contains(&x) && (14..=17).contains(&y)
+}
+
+fn quarry_ground(x: i32, y: i32) -> bool {
+    ((86..=100).contains(&x) && (31..=38).contains(&y)) || (x, y) == (90, 32)
+}
+
+fn pond_yard(x: i32, y: i32) -> bool {
+    (25..=34).contains(&x) && (59..=63).contains(&y)
 }
 
 fn ridge(x: i32, y: i32) -> bool {
@@ -444,7 +506,8 @@ mod tests {
         let dx = to.0 - from.0;
         let dy = to.1 - from.1;
         if dx != 0 && dy != 0 {
-            return !original_is_wall(from.0 + dx, from.1) && !original_is_wall(from.0, from.1 + dy);
+            return !original_is_wall(from.0 + dx, from.1)
+                && !original_is_wall(from.0, from.1 + dy);
         }
         true
     }
@@ -486,9 +549,25 @@ mod tests {
 
     fn sample_tiles() -> Vec<(i32, i32)> {
         let mut tiles = vec![
-            SPAWN_TILE, MARSHAL_TILE, WOLF_TILE, BANDIT_TILE, CAPTAIN_TILE, (58, 24), (18, 44),
-            (60, 22), (54, 28), (22, 26), (10, 7), (9, 6), (0, 0), (-3, 4), (71, 55), (39, 24),
-            (17, 31), (65, 50), (2, 2),
+            SPAWN_TILE,
+            MARSHAL_TILE,
+            WOLF_TILE,
+            BANDIT_TILE,
+            CAPTAIN_TILE,
+            (58, 24),
+            (18, 44),
+            (60, 22),
+            (54, 28),
+            (22, 26),
+            (10, 7),
+            (9, 6),
+            (0, 0),
+            (-3, 4),
+            (WIDTH - 1, HEIGHT - 1),
+            (39, 24),
+            (17, 31),
+            (65, 50),
+            (2, 2),
         ];
         for y in (3..HEIGHT).step_by(14) {
             for x in (5..WIDTH).step_by(18) {
@@ -522,7 +601,11 @@ mod tests {
                 for range in [1, 4] {
                     let expected = original_route(start, |tile| chebyshev(tile, goal) <= range)
                         .and_then(|path| path.into_iter().next());
-                    assert_eq!(first_step(start, goal, range), expected, "{start:?} -> {goal:?} r{range}");
+                    assert_eq!(
+                        first_step(start, goal, range),
+                        expected,
+                        "{start:?} -> {goal:?} r{range}"
+                    );
                 }
             }
         }
@@ -616,9 +699,63 @@ mod tests {
         }
         assert!(is_wall(39, 35));
         assert!(is_wall(0, 0));
-        assert!(is_wall(71, 0));
-        assert!(is_wall(0, 55));
-        assert!(is_wall(71, 55));
+        assert!(is_wall(WIDTH - 1, 0));
+        assert!(is_wall(0, HEIGHT - 1));
+        assert!(is_wall(WIDTH - 1, HEIGHT - 1));
+    }
+
+    #[test]
+    fn spawn_reaches_the_woodcutter_the_mason_and_the_fisher() {
+        assert!(matches!(tile_at(76, 16), '.' | ',' | 'g'));
+        assert!(matches!(tile_at(90, 32), '.' | ',' | 'g'));
+        assert!(matches!(tile_at(34, 62), '.' | ',' | 'g'));
+        assert!(!is_wall(71, 55));
+        for x in 58..=90 {
+            assert_eq!(tile_at(x, 24), '=', "{x},24");
+        }
+        for y in 17..=23 {
+            assert_eq!(tile_at(76, y), '=', "76,{y}");
+        }
+        for y in 25..=31 {
+            assert_eq!(tile_at(90, y), '=', "90,{y}");
+        }
+        for y in 52..=62 {
+            assert_eq!(tile_at(18, y), '=', "18,{y}");
+        }
+        for x in 18..=33 {
+            assert_eq!(tile_at(x, 62), '=', "{x},62");
+        }
+        for (x, y) in [(80, 20), (82, 18), (84, 22), (86, 19), (81, 24)] {
+            assert!(!is_wall(x, y), "{x},{y}");
+            assert_ne!(tile_at(x, y), '^', "{x},{y}");
+        }
+        for (x, y) in [(94, 34), (96, 33), (95, 36), (98, 35), (93, 34)] {
+            assert_eq!(tile_at(x, y), ',', "{x},{y}");
+        }
+        for x in 36..=40 {
+            for y in 64..=67 {
+                assert_eq!(tile_at(x, y), '~', "{x},{y}");
+            }
+        }
+        assert!(DIRS
+            .iter()
+            .any(|&(dx, dy)| tile_at(34 + dx, 62 + dy) == '~'));
+        let mut trees = 0;
+        for y in 14..24 {
+            for x in 74..92 {
+                if tile_at(x, y) == '^' {
+                    trees += 1;
+                }
+            }
+        }
+        assert!(trees >= 12, "{trees}");
+        assert_eq!(tile_at(24, 70), 'g');
+        for goal in [(76, 16), (90, 32), (34, 62)] {
+            let path = path_to(SPAWN_TILE, goal).expect("route");
+            assert!(!path.is_empty(), "{goal:?}");
+            assert_eq!(path.last().copied(), Some(goal));
+            assert!(path.iter().all(|step| !is_wall(step.0, step.1)));
+        }
     }
 
     #[test]

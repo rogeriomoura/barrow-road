@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 use barrow_road::anim::{self, Limb};
 use barrow_road::ground;
 use barrow_road::proto::{
-    xp_until_next, ActorView, Channel, ClientMsg, Dialogue, GroundItemView, ItemKind, Message, QuestId,
-    QuestProgress, QuestStage, SelfView, ServerMsg, SideStage, Skill, SlotState, Snapshot, XpGain,
+    xp_until_next, ActorView, Channel, ClientMsg, Dialogue, FireView, Gear, GroundItemView,
+    ItemKind, Message, QuestId, QuestProgress, QuestStage, Recipe, ResourceKind, ResourceView,
+    SelfView, ServerMsg, SideStage, Skill, SkillState, SlotState, Snapshot, XpGain,
 };
 use softbuffer::{Context, Surface};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -47,8 +48,9 @@ const FUR: u32 = 0x6b5134;
 const FRAME: Duration = Duration::from_micros(16_667);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(50);
 const COMBAT_HOLD: Duration = Duration::from_millis(3500);
-const PANEL: i32 = 280;
 const MARGIN: i32 = 16;
+const HUD_INSET: i32 = 8;
+const LOG_H: i32 = 150;
 const SAY_BAND: i32 = 36;
 const SLOT_PX: i32 = 28;
 const INV_COLS: i32 = 4;
@@ -64,6 +66,12 @@ enum Cmd {
     Buy { kind: ItemKind },
     Sell { kind: ItemKind },
     Take { item: u64 },
+    Shift { from: u8, to: u8 },
+    Split { slot: u8 },
+    Choose { option: u8 },
+    Gather { node: u64 },
+    Make { recipe: Recipe, tier: u8 },
+    Unequip { weapon: bool },
     Close,
 }
 
@@ -158,6 +166,8 @@ struct View {
     log: Vec<Message>,
     popups: Vec<Popup>,
     ground: Vec<GroundItemView>,
+    resources: Vec<ResourceView>,
+    fires: Vec<FireView>,
 }
 
 struct Popup {
@@ -193,6 +203,8 @@ impl View {
             log: Vec::new(),
             popups: Vec::new(),
             ground: Vec::new(),
+            resources: Vec::new(),
+            fires: Vec::new(),
         }
     }
 
@@ -256,6 +268,8 @@ impl View {
         sync_sprites(&mut self.others, &snapshot.others, now, tick);
         sync_sprites(&mut self.npcs, &snapshot.npcs, now, tick);
         self.ground = snapshot.ground.clone();
+        self.resources = snapshot.resources.clone();
+        self.fires = snapshot.fires.clone();
         self.note_swings(&snapshot, now);
         self.you = Some(snapshot.you);
     }
@@ -280,7 +294,9 @@ impl View {
                 self.you_flinch = Some(now);
                 self.you_combat = Some(until);
                 for sprite in self.npcs.values_mut() {
-                    if !peaceful(&sprite.kind) && chebyshev(sprite.tile_x, sprite.tile_y, px, py) <= 2 {
+                    if !peaceful(&sprite.kind)
+                        && chebyshev(sprite.tile_x, sprite.tile_y, px, py) <= 2
+                    {
                         sprite.swing_started = Some(now);
                         sprite.combat_until = Some(until);
                     }
@@ -360,7 +376,13 @@ impl View {
         }
     }
 
-    fn npc_place(&self, id: u64, snapshot: &Snapshot, now: Instant, tick: Duration) -> Option<(f32, f32)> {
+    fn npc_place(
+        &self,
+        id: u64,
+        snapshot: &Snapshot,
+        now: Instant,
+        tick: Duration,
+    ) -> Option<(f32, f32)> {
         if let Some(sprite) = self.npcs.get(&id) {
             return Some(sprite.motion.at(now, tick));
         }
@@ -371,7 +393,13 @@ impl View {
             .map(|npc| (npc.x as f32, npc.y as f32))
     }
 
-    fn player_place(&self, id: u64, snapshot: &Snapshot, now: Instant, tick: Duration) -> Option<(f32, f32)> {
+    fn player_place(
+        &self,
+        id: u64,
+        snapshot: &Snapshot,
+        now: Instant,
+        tick: Duration,
+    ) -> Option<(f32, f32)> {
         if self.you.as_ref().map(|you| you.id) == Some(id) {
             return self.you_motion.as_ref().map(|motion| motion.at(now, tick));
         }
@@ -400,7 +428,12 @@ impl View {
     }
 }
 
-fn sync_sprites(map: &mut HashMap<u64, Sprite>, actors: &[ActorView], now: Instant, tick: Duration) {
+fn sync_sprites(
+    map: &mut HashMap<u64, Sprite>,
+    actors: &[ActorView],
+    now: Instant,
+    tick: Duration,
+) {
     let live: Vec<u64> = actors.iter().map(|actor| actor.id).collect();
     map.retain(|id, _| live.contains(id));
     for actor in actors {
@@ -445,16 +478,14 @@ struct Layout {
     view_y: i32,
     view_w: i32,
     view_h: i32,
-    panel_x: i32,
 }
 
 fn layout(win_w: u32, win_h: u32) -> Layout {
     Layout {
         view_x: 0,
         view_y: 0,
-        view_w: (win_w as i32 - PANEL).max(1),
+        view_w: (win_w as i32).max(1),
         view_h: (win_h as i32 - SAY_BAND).max(1),
-        panel_x: (win_w as i32 - PANEL + 12).max(0),
     }
 }
 
@@ -488,11 +519,19 @@ impl Camera {
         self.distance = (self.distance - closer).clamp(8.0, 24.0);
     }
 
+    fn face_north(&mut self) {
+        let turn = std::f32::consts::TAU;
+        self.yaw = (self.yaw / turn).round() * turn;
+    }
+
     fn turn_held(&mut self, keys: HeldArrows, secs: f32) {
         let secs = secs.clamp(0.0, 0.1);
         let yaw = (keys.right as i32 - keys.left as i32) as f32;
         let pitch = (keys.up as i32 - keys.down as i32) as f32;
-        self.orbit(yaw * KEY_YAW_PER_SEC * secs, pitch * KEY_PITCH_PER_SEC * secs);
+        self.orbit(
+            yaw * KEY_YAW_PER_SEC * secs,
+            pitch * KEY_PITCH_PER_SEC * secs,
+        );
     }
 }
 
@@ -541,6 +580,13 @@ fn parse_tiles(width: i32, height: i32, tiles: &str) -> Option<Vec<char>> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sheet {
+    Inventory,
+    Skills,
+    Quests,
+}
+
 struct App {
     name: String,
     window: Option<Rc<Window>>,
@@ -555,6 +601,10 @@ struct App {
     zoom: i32,
     command_held: bool,
     say: String,
+    sheet: Option<Sheet>,
+    saw_shop: bool,
+    menu: Option<ActionMenu>,
+    drag: Option<BagDrag>,
     camera: Camera,
     epoch: Instant,
     frame: Vec<u32>,
@@ -584,12 +634,26 @@ impl App {
         while let Ok(incoming) = self.incoming.try_recv() {
             self.view.apply(incoming, now);
         }
+        let shopping = self
+            .view
+            .you
+            .as_ref()
+            .is_some_and(|you| shopping(you).is_some());
+        if shopping && !self.saw_shop {
+            self.sheet = Some(Sheet::Inventory);
+        }
+        self.saw_shop = shopping;
     }
 
     fn frame_size(&self) -> Option<FrameSize> {
         let window = self.window.as_ref()?;
         let size = window.inner_size();
-        Some(frame_size(size.width, size.height, window.scale_factor(), self.zoom))
+        Some(frame_size(
+            size.width,
+            size.height,
+            window.scale_factor(),
+            self.zoom,
+        ))
     }
 
     fn take_loot(&mut self, spot: LootSpot) {
@@ -598,12 +662,19 @@ impl App {
         self.send(Cmd::Take { item: spot.id });
     }
 
+    fn gather_node(&mut self, id: u64, x: i32, y: i32) {
+        self.view.you_focus = None;
+        self.view.destination = Some((x, y));
+        self.send(Cmd::Gather { node: id });
+    }
+
     fn act(&mut self, action: UiAction) {
         match action {
             UiAction::Buy(kind) => self.send(Cmd::Buy { kind }),
             UiAction::Sell(kind) => self.send(Cmd::Sell { kind }),
             UiAction::Use(slot) => self.send(Cmd::Use { slot }),
             UiAction::Close => self.send(Cmd::Close),
+            UiAction::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
             UiAction::Refuse(kind) => {
                 let shopkeeper = self
                     .view
@@ -614,7 +685,10 @@ impl App {
                     .to_string();
                 self.view.push_log(Message {
                     channel: Channel::System,
-                    text: format!("{shopkeeper} won't buy the {}.", item_title(kind).to_lowercase()),
+                    text: format!(
+                        "{shopkeeper} won't buy the {}.",
+                        item_title(kind).to_lowercase()
+                    ),
                 });
             }
             UiAction::Block => {}
@@ -622,6 +696,17 @@ impl App {
     }
 
     fn click(&mut self, position: PhysicalPosition<f64>) {
+        if self.menu.is_some() {
+            let chosen = self.menu.as_ref().and_then(|menu| {
+                let index = menu.row_at(position)?;
+                Some(menu.rows[index].act.clone())
+            });
+            self.menu = None;
+            if let Some(act) = chosen {
+                self.run_menu(act);
+            }
+            return;
+        }
         let Some(size) = self.frame_size() else {
             return;
         };
@@ -636,9 +721,13 @@ impl App {
         let spoken = self.view.you.as_ref().and_then(|you| {
             you.dialogue
                 .as_ref()
-                .map(|dialogue| dialogue_chrome(&layout, size.height, dialogue).hit(position))
+                .map(|dialogue| dialogue_chrome(&layout, dialogue).hit(position))
         });
         match spoken {
+            Some(DialogueHit::Choose(option)) => {
+                self.send(Cmd::Choose { option });
+                return;
+            }
             Some(DialogueHit::Close) => {
                 self.send(Cmd::Close);
                 return;
@@ -646,27 +735,68 @@ impl App {
             Some(DialogueHit::Frame) => return,
             Some(DialogueHit::Outside) | None => {}
         }
-        let top = bag_top(&self.view, layout.panel_x, size.width);
-        if let Some(action) = self.view.you.as_ref().and_then(|you| ui_action(&layout, you, top, position)) {
+        if let Some(sheet) = button_at(&layout, position) {
+            self.sheet = toggle_sheet(self.sheet, sheet);
+            return;
+        }
+        let sheet = self.sheet;
+        if let Some(slot) = filled_bag_slot(&layout, &self.view, sheet, position) {
+            self.drag = Some(BagDrag {
+                slot,
+                origin: position,
+            });
+            return;
+        }
+        if let Some(action) = self
+            .view
+            .you
+            .as_ref()
+            .and_then(|you| ui_action(&layout, you, sheet, position))
+        {
             self.act(action);
             return;
         }
-        let tick = self.view.tick();
-        if let Some((id, kind)) = actor_at(
-            &self.view.npcs,
-            &self.camera,
-            focus,
-            view,
-            mouse,
-            now,
-            tick,
+        if let Some(open) = sheet {
+            if sheet_frame(&layout, open, self.view.you.as_ref()).contains(position) {
+                return;
+            }
+        }
+        if let Some(pick) = map_pick(
+            &map_chrome(layout.view_w),
+            self.camera,
+            (focus.0, focus.1),
+            position,
         ) {
+            match pick {
+                MapPick::North => self.camera.face_north(),
+                MapPick::Tile(x, y) => {
+                    if let Some(cmd) = follow_map(&mut self.view, x, y) {
+                        self.send(cmd);
+                    }
+                }
+            }
+            return;
+        }
+        if blocks_ground(&layout, sheet, self.view.you.as_ref(), position) {
+            return;
+        }
+        let tick = self.view.tick();
+        if let Some((id, kind)) =
+            actor_at(&self.view.npcs, &self.camera, focus, view, mouse, now, tick)
+        {
             self.command_actor(id, &kind);
             return;
         }
         let spots = loot_spots(&self.view.ground);
         if let Some(spot) = loot_at(&spots, &self.camera, focus, view, mouse) {
             self.take_loot(spot);
+            return;
+        }
+        if let Some((id, x, y)) =
+            resource_at(&self.view.resources, &self.camera, focus, view, mouse)
+                .map(|node| (node.id, node.x, node.y))
+        {
+            self.gather_node(id, x, y);
             return;
         }
         let Some((x, y)) = ground_tile(&self.camera, focus, view, mouse) else {
@@ -680,12 +810,175 @@ impl App {
             self.take_loot(spot);
             return;
         }
+        if let Some((id, tx, ty)) =
+            resource_on_tile(&self.view.resources, x, y).map(|node| (node.id, node.x, node.y))
+        {
+            self.gather_node(id, tx, ty);
+            return;
+        }
         if self.view.wall_at(x, y) {
             return;
         }
         self.view.you_focus = None;
         self.view.destination = Some((x, y));
         self.send(Cmd::Walk { x, y });
+    }
+
+    fn release(&mut self, position: PhysicalPosition<f64>) {
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+        let Some(size) = self.frame_size() else {
+            return;
+        };
+        if self.view.width <= 0 {
+            return;
+        }
+        let layout = layout(size.width, size.height);
+        let dx = position.x - drag.origin.x;
+        let dy = position.y - drag.origin.y;
+        let slipped = dx * dx + dy * dy >= 16.0;
+        let target = if self.sheet == Some(Sheet::Inventory) {
+            let covered = self.view.you.as_ref().is_some_and(|you| {
+                shopping(you)
+                    .and_then(|shop| shop_window(&layout, shop))
+                    .is_some_and(|window| window.frame.contains(position))
+            });
+            if covered {
+                None
+            } else {
+                let bag = bag_chrome(&layout);
+                slot_under(bag.grid_x, bag.grid_y, position)
+            }
+        } else {
+            None
+        };
+        if let Some(to) = target {
+            if to != drag.slot {
+                self.send(Cmd::Shift {
+                    from: drag.slot,
+                    to,
+                });
+                return;
+            }
+        }
+        if slipped {
+            return;
+        }
+        let action = self.view.you.as_ref().map(|you| bag_action(you, drag.slot));
+        if let Some(action) = action {
+            self.act(action);
+        }
+    }
+
+    fn right_click(&mut self, position: PhysicalPosition<f64>) {
+        self.drag = None;
+        self.menu = None;
+        let Some(size) = self.frame_size() else {
+            return;
+        };
+        if self.view.width <= 0 {
+            return;
+        }
+        let layout = layout(size.width, size.height);
+        let now = Instant::now();
+        let focus = focus_point(&self.view, now);
+        let scene = scene_viewport(&layout);
+        let spoken = self.view.you.as_ref().and_then(|you| {
+            you.dialogue
+                .as_ref()
+                .map(|dialogue| dialogue_chrome(&layout, dialogue).hit(position))
+        });
+        if !matches!(spoken, None | Some(DialogueHit::Outside)) {
+            return;
+        }
+        let bag_rows = self.view.you.as_ref().and_then(|you| {
+            let shop_hit = shopping(you)
+                .and_then(|shop| shop_window(&layout, shop))
+                .is_some_and(|window| window.frame.contains(position));
+            if shop_hit || self.sheet != Some(Sheet::Inventory) {
+                return None;
+            }
+            let bag = bag_chrome(&layout);
+            let slot = slot_under(bag.grid_x, bag.grid_y, position)?;
+            you.slots
+                .iter()
+                .any(|item| item.index == slot && item.count > 0)
+                .then(|| bag_menu(you, slot))
+        });
+        if let Some(rows) = bag_rows {
+            self.menu = Some(open_menu(
+                rows,
+                (position.x as i32, position.y as i32),
+                size.width,
+                size.height,
+            ));
+            return;
+        }
+        if blocks_ground(&layout, self.sheet, self.view.you.as_ref(), position) {
+            return;
+        }
+        if map_chrome(layout.view_w).covers(position) {
+            return;
+        }
+        let px = position.x as i32 - layout.view_x;
+        let py = position.y as i32 - layout.view_y;
+        if px < 0 || py < 0 || px >= layout.view_w || py >= layout.view_h {
+            return;
+        }
+        let mouse = scene_mouse(&layout, position);
+        let Some((x, y)) = ground_tile(&self.camera, focus, scene, mouse) else {
+            return;
+        };
+        let rows = tile_menu(&self.view, x, y, now);
+        if rows.is_empty() {
+            return;
+        }
+        self.menu = Some(open_menu(
+            rows,
+            (position.x as i32, position.y as i32),
+            size.width,
+            size.height,
+        ));
+    }
+
+    fn run_menu(&mut self, act: MenuAct) {
+        match act {
+            MenuAct::Attack(npc) => {
+                self.view.you_focus = Some(npc);
+                self.send(Cmd::Attack { npc });
+            }
+            MenuAct::Talk(npc) => self.send(Cmd::Talk { npc }),
+            MenuAct::Take { item, tile } => {
+                self.view.you_focus = None;
+                self.view.destination = Some(tile);
+                self.send(Cmd::Take { item });
+            }
+            MenuAct::Gather { node, tile } => {
+                self.view.you_focus = None;
+                self.view.destination = Some(tile);
+                self.send(Cmd::Gather { node });
+            }
+            MenuAct::Walk(x, y) => {
+                if self.view.wall_at(x, y) {
+                    return;
+                }
+                self.view.you_focus = None;
+                self.view.destination = Some((x, y));
+                self.send(Cmd::Walk { x, y });
+            }
+            MenuAct::Examine(text) => self.view.push_log(Message {
+                channel: Channel::System,
+                text,
+            }),
+            MenuAct::UseSlot(slot) => self.send(Cmd::Use { slot }),
+            MenuAct::Split(slot) => self.send(Cmd::Split { slot }),
+            MenuAct::Make { recipe, tier } => self.send(Cmd::Make { recipe, tier }),
+            MenuAct::Unequip(weapon) => self.send(Cmd::Unequip { weapon }),
+            MenuAct::Sell(kind) => self.send(Cmd::Sell { kind }),
+            MenuAct::Refuse(kind) => self.act(UiAction::Refuse(kind)),
+            MenuAct::Cancel => {}
+        }
     }
 
     fn redraw(&mut self) {
@@ -715,8 +1008,10 @@ impl App {
         }
         self.scene.scale = scene_scale(size);
         let now = Instant::now();
-        self.camera
-            .turn_held(self.arrows, now.saturating_duration_since(self.last_frame).as_secs_f32());
+        self.camera.turn_held(
+            self.arrows,
+            now.saturating_duration_since(self.last_frame).as_secs_f32(),
+        );
         self.last_frame = now;
         self.view.settle_destination(now);
         let time_secs = now.saturating_duration_since(self.epoch).as_secs_f32();
@@ -731,6 +1026,9 @@ impl App {
             self.cursor,
             now,
             time_secs,
+            self.sheet,
+            self.menu.as_ref(),
+            self.drag.as_ref().map(|drag| (drag.slot, self.cursor)),
         );
         if self.scene.live {
             let layout = layout(size.width, size.height);
@@ -785,7 +1083,8 @@ impl ApplicationHandler for App {
             WindowEvent::MouseWheel { delta, .. } => match delta {
                 MouseScrollDelta::LineDelta(_, y) => self.camera.zoom(y * 1.15),
                 MouseScrollDelta::PixelDelta(offset) => {
-                    self.camera.orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
+                    self.camera
+                        .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
                 }
             },
             WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => {
@@ -796,10 +1095,24 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseInput { state, button, .. } => match (button, state) {
                 (winit::event::MouseButton::Middle, ElementState::Pressed) => self.orbiting = true,
-                (winit::event::MouseButton::Middle, ElementState::Released) => self.orbiting = false,
+                (winit::event::MouseButton::Middle, ElementState::Released) => {
+                    self.orbiting = false
+                }
                 (winit::event::MouseButton::Left, ElementState::Pressed) => {
                     if let Some(position) = self.cursor {
                         self.click(position);
+                    }
+                }
+                (winit::event::MouseButton::Left, ElementState::Released) => {
+                    if let Some(position) = self.cursor {
+                        self.release(position);
+                    } else {
+                        self.drag = None;
+                    }
+                }
+                (winit::event::MouseButton::Right, ElementState::Pressed) => {
+                    if let Some(position) = self.cursor {
+                        self.right_click(position);
                     }
                 }
                 _ => {}
@@ -810,6 +1123,7 @@ impl ApplicationHandler for App {
                     self.orbiting = false;
                     self.arrows = HeldArrows::default();
                     self.command_held = false;
+                    self.drag = None;
                 }
             }
             WindowEvent::Occluded(occluded) => {
@@ -835,7 +1149,12 @@ impl ApplicationHandler for App {
                         };
                         if let Some(window) = &self.window {
                             let size = window.inner_size();
-                            self.zoom = settle_zoom(size.width, size.height, window.scale_factor(), self.zoom + step);
+                            self.zoom = settle_zoom(
+                                size.width,
+                                size.height,
+                                window.scale_factor(),
+                                self.zoom + step,
+                            );
                         }
                     }
                     Key::Named(NamedKey::Enter) if !event.repeat => {
@@ -888,7 +1207,11 @@ impl ApplicationHandler for App {
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
-            let interval = if self.focused { FRAME } else { BACKGROUND_FRAME };
+            let interval = if self.focused {
+                FRAME
+            } else {
+                BACKGROUND_FRAME
+            };
             self.next_frame = next_deadline(self.next_frame, now, interval);
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
@@ -915,33 +1238,82 @@ fn paint(
     cursor: Option<PhysicalPosition<f64>>,
     now: Instant,
     time_secs: f32,
+    sheet: Option<Sheet>,
+    menu: Option<&ActionMenu>,
+    drag: Option<(u8, Option<PhysicalPosition<f64>>)>,
 ) {
     buffer.fill(BG);
     clear_text();
     if view.width <= 0 || view.you.is_none() {
         scene.live = false;
         draw_text(MARGIN, MARGIN, &view.status, INK);
-        draw_text(MARGIN, MARGIN + LINE + 4, "Start the server with cargo run, then click the ground.", DIM);
+        draw_text(
+            MARGIN,
+            MARGIN + LINE + 4,
+            "Start the server with cargo run, then click the ground.",
+            DIM,
+        );
         return;
     }
     let layout = layout(width, height);
     let viewport = scene_viewport(&layout);
     let focus = focus_point(view, now);
-    let hover = cursor.and_then(|position| {
-        ground_tile(camera, focus, viewport, scene_mouse(&layout, position))
-    });
+    let over_menu =
+        menu.is_some_and(|menu| cursor.is_some_and(|position| menu.frame.contains(position)));
+    let hover = cursor
+        .filter(|_| !over_menu)
+        .filter(|position| !blocks_ground(&layout, sheet, view.you.as_ref(), *position))
+        .and_then(|position| ground_tile(camera, focus, viewport, scene_mouse(&layout, position)));
     scene.fit(layout.view_w, layout.view_h);
     render_world(scene, view, camera, focus, hover, now, time_secs);
     scene.live = true;
     blit_scene(buffer, width, &layout, scene);
-    paint_bars(buffer, width, height, &layout, view, camera, focus, viewport, now);
+    paint_bars(
+        buffer, width, height, &layout, view, camera, focus, viewport, now,
+    );
+    paint_quest_marks(
+        buffer, width, height, &layout, view, camera, focus, viewport, now, time_secs,
+    );
     paint_popups(
         buffer, width, height, &layout, view, camera, focus, viewport, now,
     );
-    paint_hover(buffer, width, height, &layout, view, camera, focus, viewport, cursor, now);
-    paint_panel(buffer, width, height, view, &layout);
+    if drag.is_none() && !over_menu {
+        paint_hover(
+            buffer, width, height, &layout, view, camera, focus, viewport, cursor, now, sheet,
+        );
+    }
+    paint_map(buffer, width, height, view, camera, &layout, now);
+    paint_vitals(buffer, width, height, view, &layout);
     if let Some(dialogue) = view.you.as_ref().and_then(|you| you.dialogue.as_ref()) {
-        paint_dialogue(buffer, width, height, &layout, dialogue);
+        paint_dialogue(buffer, width, height, &layout, dialogue, cursor);
+    } else {
+        paint_log(buffer, width, height, view, &layout);
+    }
+    if let Some(you) = view.you.as_ref() {
+        paint_sheet(buffer, width, height, &layout, you, sheet);
+    }
+    paint_buttons(buffer, width, height, &layout, sheet);
+    if let Some(menu) = menu {
+        paint_menu(buffer, width, height, menu, cursor);
+    }
+    if let Some((slot, Some(at))) = drag {
+        if let Some(kind) = view.you.as_ref().and_then(|you| {
+            you.slots
+                .iter()
+                .find(|item| item.index == slot && item.count > 0)
+                .map(|item| item.kind)
+        }) {
+            let side = SLOT_PX - 8;
+            paint_item_icon(
+                kind,
+                HitBox {
+                    x: at.x as i32 - side / 2,
+                    y: at.y as i32 - side / 2,
+                    w: side,
+                    h: side,
+                },
+            );
+        }
     }
     let band = HitBox {
         x: 0,
@@ -950,141 +1322,330 @@ fn paint(
         h: SAY_BAND,
     };
     hide_text_under(band);
-    fill_rect(buffer, width, height, band.x, band.y, band.w, band.h, SAY_BG);
+    fill_rect(
+        buffer, width, height, band.x, band.y, band.w, band.h, SAY_BG,
+    );
     let prompt = format!("say: {say}_");
     draw_text(MARGIN, height as i32 - SAY_BAND / 2 - 5, &prompt, INK);
 }
 
-const HELP_LINES: [&str; 8] = [
-    "Click ground to walk",
-    "Click a neighbor to talk",
-    "Click a monster to fight",
-    "Middle drag, arrows, or two",
-    "fingers to look; pinch to zoom",
-    "Click meat, or press 1",
-    "Type, then Enter, to say",
-    "Cmd/Ctrl +/- to resize",
-];
-const MIN_MESSAGE_ROWS: i32 = 4;
-const SECTION_GAP: i32 = 10;
-
-#[derive(Debug, PartialEq, Eq)]
-struct PanelTail {
-    nearby: usize,
-    help: bool,
-    messages_y: i32,
-    rows: usize,
+fn message_panel(layout: &Layout) -> HitBox {
+    let w = ((layout.view_w * 46) / 100).clamp(120, (layout.view_w - HUD_INSET * 2).max(120));
+    HitBox {
+        x: layout.view_x + HUD_INSET,
+        y: layout.view_y + layout.view_h - HUD_INSET - LOG_H,
+        w,
+        h: LOG_H,
+    }
 }
 
-fn panel_tail(top: i32, bottom: i32, nearby: usize, help: usize) -> PanelTail {
-    let header = LINE + 2;
-    let messages_min = header + MIN_MESSAGE_ROWS * LINE;
-    let nearby_rows = nearby.max(1) as i32;
-    let nearby_h = |rows: i32| if rows > 0 { header + rows * LINE + SECTION_GAP } else { 0 };
-    let help_h = help as i32 * LINE + SECTION_GAP;
-    let (shown, show_help) = if top + nearby_h(nearby_rows) + help_h + messages_min <= bottom {
-        (nearby_rows, true)
+struct HudButton {
+    sheet: Sheet,
+    label: &'static str,
+    hit: HitBox,
+}
+
+fn hud_buttons(layout: &Layout) -> [HudButton; 3] {
+    let specs = [
+        (Sheet::Inventory, "Inventory"),
+        (Sheet::Skills, "Skills"),
+        (Sheet::Quests, "Quests"),
+    ];
+    let h = LINE + 10;
+    let gap = 6;
+    let widths: [i32; 3] = [
+        text_width_bold(specs[0].1) + 16,
+        text_width_bold(specs[1].1) + 16,
+        text_width_bold(specs[2].1) + 16,
+    ];
+    let total = widths.iter().sum::<i32>() + gap * 2;
+    let y = layout.view_y + layout.view_h - HUD_INSET - h;
+    let mut x = layout.view_x + layout.view_w - HUD_INSET - total;
+    let mut buttons = specs.map(|(sheet, label)| HudButton {
+        sheet,
+        label,
+        hit: HitBox { x: 0, y, w: 0, h },
+    });
+    for (button, width) in buttons.iter_mut().zip(widths) {
+        button.hit.x = x;
+        button.hit.w = width;
+        x += width + gap;
+    }
+    buttons
+}
+
+fn button_at(layout: &Layout, position: PhysicalPosition<f64>) -> Option<Sheet> {
+    hud_buttons(layout)
+        .into_iter()
+        .find(|button| button.hit.contains(position))
+        .map(|button| button.sheet)
+}
+
+fn toggle_sheet(open: Option<Sheet>, hit: Sheet) -> Option<Sheet> {
+    if open == Some(hit) {
+        None
     } else {
-        let room = bottom - top - messages_min - header - SECTION_GAP;
-        ((room / LINE).clamp(0, nearby_rows), false)
+        Some(hit)
+    }
+}
+
+fn place_popup(layout: &Layout, w: i32, h: i32) -> HitBox {
+    let buttons = hud_buttons(layout);
+    let y = (buttons[0].hit.y - 4 - h).max(layout.view_y + 4);
+    let x = layout.view_x + layout.view_w - HUD_INSET - w;
+    HitBox {
+        x: x.max(layout.view_x + 4),
+        y,
+        w,
+        h,
+    }
+}
+
+struct BagChrome {
+    frame: HitBox,
+    grid_x: i32,
+    grid_y: i32,
+}
+
+fn bag_chrome(layout: &Layout) -> BagChrome {
+    let pad = 8;
+    let header = LINE + 4 + LINE + 4;
+    let w = INV_COLS * SLOT_PX + pad * 2;
+    let h = pad + header + INV_ROWS * SLOT_PX + pad;
+    let frame = place_popup(layout, w, h);
+    BagChrome {
+        grid_x: frame.x + pad,
+        grid_y: frame.y + pad + header,
+        frame,
+    }
+}
+
+fn skills_popup(layout: &Layout, skills: &[SkillState]) -> HitBox {
+    let pad = 8;
+    let text_w = skills
+        .iter()
+        .map(|skill| text_width(&skill_line(skill)))
+        .max()
+        .unwrap_or(120);
+    let w = (text_w + pad * 2)
+        .max(text_width_bold("Skills") + pad * 2)
+        .min((layout.view_w - HUD_INSET * 2).max(80));
+    let rows = skills.len().max(1) as i32;
+    let h = pad + LINE + 4 + rows * LINE + pad;
+    place_popup(layout, w, h)
+}
+
+fn quests_popup(layout: &Layout) -> HitBox {
+    let w = 268.min((layout.view_w - HUD_INSET * 2).max(120));
+    let h = 8 + LINE + 4 + INV_ROWS * SLOT_PX + 8;
+    place_popup(layout, w, h)
+}
+
+fn sheet_frame(layout: &Layout, sheet: Sheet, you: Option<&SelfView>) -> HitBox {
+    match sheet {
+        Sheet::Inventory => bag_chrome(layout).frame,
+        Sheet::Skills => skills_popup(layout, you.map(|you| you.skills.as_slice()).unwrap_or(&[])),
+        Sheet::Quests => quests_popup(layout),
+    }
+}
+
+fn blocks_ground(
+    layout: &Layout,
+    sheet: Option<Sheet>,
+    you: Option<&SelfView>,
+    position: PhysicalPosition<f64>,
+) -> bool {
+    if message_panel(layout).contains(position) || button_at(layout, position).is_some() {
+        return true;
+    }
+    if let Some(sheet) = sheet {
+        if sheet_frame(layout, sheet, you).contains(position) {
+            return true;
+        }
+    }
+    if you
+        .and_then(shopping)
+        .and_then(|dialogue| shop_window(layout, dialogue))
+        .is_some_and(|window| window.frame.contains(position))
+    {
+        return true;
+    }
+    map_chrome(layout.view_w).covers(position)
+}
+
+fn paint_chrome(buffer: &mut [u32], width: u32, height: u32, frame: HitBox) {
+    hide_text_under(frame);
+    fill_rect(
+        buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME,
+    );
+    stroke_rect(
+        buffer,
+        width,
+        height,
+        frame.x,
+        frame.y,
+        frame.w,
+        frame.h,
+        CHROME_EDGE,
+    );
+}
+
+fn paint_vitals(buffer: &mut [u32], width: u32, height: u32, view: &View, layout: &Layout) {
+    let Some(you) = view.you.as_ref() else {
+        return;
     };
-    let messages_y = top + nearby_h(shown) + if show_help { help_h } else { 0 };
-    PanelTail {
-        nearby: shown as usize,
-        help: show_help,
-        messages_y,
-        rows: ((bottom - messages_y - header) / LINE).max(0) as usize,
+    let x = layout.view_x + HUD_INSET;
+    let y = layout.view_y + HUD_INSET;
+    let name = you.name.clone();
+    let level = if you.level > 0 {
+        format!(" (level {})", you.level)
+    } else {
+        String::new()
+    };
+    let hp = format!("HP {}/{}", you.hp, you.max_hp);
+    let quest = quest_label(you.quest);
+    let lines = [&name, &hp, quest, view.status.as_str()];
+    let text_w = text_width_bold(&name) + text_width(&level);
+    let widest = lines
+        .iter()
+        .map(|line| text_width(line))
+        .max()
+        .unwrap_or(0)
+        .max(text_w);
+    blend_rect(
+        buffer,
+        width,
+        height,
+        HitBox {
+            x: x - 4,
+            y: y - 4,
+            w: widest + 12,
+            h: LINE * 4 + 8,
+        },
+        0x141311,
+        0.62,
+    );
+    draw_text_bold(x, y, &name, YOU);
+    if !level.is_empty() {
+        draw_text(x + text_width_bold(&name), y, &level, DIM);
     }
+    draw_text(x, y + LINE, &hp, INK);
+    draw_text(x, y + LINE * 2, quest, INK);
+    draw_text(x, y + LINE * 3, &view.status, DIM);
 }
 
-fn panel_text_w(panel_x: i32, win_w: u32) -> i32 {
-    (win_w as i32 - panel_x - 10).max(40)
-}
-
-fn paint_panel(buffer: &mut [u32], width: u32, height: u32, view: &View, layout: &Layout) {
-    paint_panel_frame(buffer, width, height, layout);
-    let x = layout.panel_x;
-    let (title_y, status_y, body_y) = panel_head();
-    draw_text_bold(x, title_y, "Barrow Road", INK);
-    draw_text(x, status_y, &view.status, DIM);
-    let mut y = body_y;
-    if let Some(you) = &view.you {
-        let column = panel_column(you, x, width);
-        draw_text_bold(x, column.name_y, &you.name, YOU);
-        if you.level > 0 {
-            let after = x + text_width_bold(&you.name) + 5;
-            draw_text(after, column.name_y, &format!("(level {})", you.level), DIM);
-        }
-        draw_text(
-            x,
-            column.hp_y,
-            &format!("HP {}/{}  {}", you.hp, you.max_hp, quest_label(you.quest)),
-            INK,
-        );
-        for (index, line) in column.quest_lines.iter().enumerate() {
-            draw_text(x, column.quest_y + index as i32 * LINE, line, 0xe4d2a1);
-        }
-        for (index, line) in column.journal_lines.iter().enumerate() {
-            draw_text(x, column.journal_y + index as i32 * LINE, line, INK);
-        }
-        for (index, skill) in you.skills.iter().enumerate() {
-            draw_text(
-                x,
-                column.skill_y + index as i32 * LINE,
-                &format!(
-                    "{} {}   {} left",
-                    skill_name(skill.skill),
-                    skill.level,
-                    xp_until_next(skill.level, skill.xp)
-                ),
-                INK,
-            );
-        }
-        draw_text_bold(x, column.coins_y, &format!("Coins {}", column.coins), 0xe2b340);
-        draw_text(x, column.bag_label_y, "Bag", DIM);
-        draw_inventory(buffer, width, height, x, column.bag_y, &you.slots);
-        y = column.after_bag;
-    }
-    let mut nearby: Vec<&Sprite> = view.npcs.values().chain(view.others.values()).collect();
-    nearby.sort_by_key(|sprite| (sprite.tile_y, sprite.tile_x, sprite.id));
-    let bottom = height as i32 - SAY_BAND - 6;
-    let tail = panel_tail(y, bottom, nearby.len(), HELP_LINES.len());
-    if tail.nearby > 0 {
-        draw_text_bold(x, y, "Nearby", INK);
-        y += LINE + 2;
-        if nearby.is_empty() {
-            draw_text(x, y, "nothing in view", DIM);
-            y += LINE;
-        }
-        for sprite in nearby.iter().take(tail.nearby) {
-            let line = format!(
-                "{} {}/{}  {}, {}",
-                sprite.name, sprite.hp, sprite.max_hp, sprite.tile_x, sprite.tile_y
-            );
-            draw_text(x, y, &line, kind_color(&sprite.kind));
-            y += LINE;
-        }
-        y += SECTION_GAP;
-    }
-    if tail.help {
-        for line in HELP_LINES {
-            draw_text(x, y, line, DIM);
-            y += LINE;
-        }
-    }
-    y = tail.messages_y;
-    draw_text_bold(x, y, "Messages", INK);
-    y += LINE + 2;
-    let text_w = panel_text_w(x, width);
+fn log_lines(log: &[Message], text_w: i32) -> Vec<(String, u32)> {
     let mut lines = Vec::new();
-    for message in view.log.iter().rev().take(12) {
+    for message in log.iter().rev() {
         let color = channel_color(message.channel);
-        lines.extend(wrap(&message.text, text_w).into_iter().rev().map(|line| (line, color)));
+        lines.extend(
+            wrap(&message.text, text_w)
+                .into_iter()
+                .rev()
+                .map(|line| (line, color)),
+        );
     }
     lines.reverse();
-    for (line, color) in lines.into_iter().rev().take(tail.rows).rev() {
+    lines
+}
+
+fn paint_log(buffer: &mut [u32], width: u32, height: u32, view: &View, layout: &Layout) {
+    let frame = message_panel(layout);
+    paint_chrome(buffer, width, height, frame);
+    let pad = 8;
+    let x = frame.x + pad;
+    let text_w = (frame.w - pad * 2).max(40);
+    let rows = ((frame.h - pad * 2) / LINE).max(0) as usize;
+    let lines = log_lines(&view.log, text_w);
+    let mut y = frame.y + pad;
+    for (line, color) in lines.into_iter().rev().take(rows).rev() {
         draw_text(x, y, &line, color);
         y += LINE;
+    }
+}
+
+fn skill_line(skill: &SkillState) -> String {
+    format!(
+        "{} {}    {} left",
+        skill_name(skill.skill),
+        skill.level,
+        xp_until_next(skill.level, skill.xp)
+    )
+}
+
+fn paint_buttons(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    layout: &Layout,
+    open: Option<Sheet>,
+) {
+    for button in hud_buttons(layout) {
+        let hit = button.hit;
+        paint_chrome(buffer, width, height, hit);
+        if open == Some(button.sheet) {
+            fill_rect(
+                buffer,
+                width,
+                height,
+                hit.x + 1,
+                hit.y + hit.h - 2,
+                hit.w - 2,
+                2,
+                BRASS,
+            );
+        }
+        let color = if open == Some(button.sheet) { INK } else { DIM };
+        draw_text_bold(hit.x + 8, hit.y + (hit.h - 8) / 2, button.label, color);
+    }
+}
+
+fn paint_sheet(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    layout: &Layout,
+    you: &SelfView,
+    sheet: Option<Sheet>,
+) {
+    let Some(sheet) = sheet else {
+        return;
+    };
+    match sheet {
+        Sheet::Inventory => {
+            let bag = bag_chrome(layout);
+            paint_chrome(buffer, width, height, bag.frame);
+            draw_text_bold(bag.frame.x + 8, bag.frame.y + 8, "Inventory", INK);
+            let worn = worn_text(you);
+            let worn_color = if you.weapon.is_some() || you.armor.is_some() {
+                0xe2b340
+            } else {
+                DIM
+            };
+            draw_text(
+                bag.frame.x + 8,
+                bag.frame.y + 8 + LINE + 4,
+                &worn,
+                worn_color,
+            );
+            draw_inventory(buffer, width, height, bag.grid_x, bag.grid_y, &you.slots);
+        }
+        Sheet::Skills => {
+            let frame = skills_popup(layout, &you.skills);
+            paint_chrome(buffer, width, height, frame);
+            draw_text_bold(frame.x + 8, frame.y + 8, "Skills", INK);
+            let mut y = frame.y + 8 + LINE + 4;
+            for skill in &you.skills {
+                draw_text(frame.x + 8, y, &skill_line(skill), INK);
+                y += LINE;
+            }
+        }
+        Sheet::Quests => {
+            let frame = quests_popup(layout);
+            paint_chrome(buffer, width, height, frame);
+            draw_text_bold(frame.x + 8, frame.y + 8, "Quests", INK);
+            draw_quest_tracker(frame.x + 8, frame.y + 8 + LINE + 4, you, frame.w - 16);
+        }
     }
 }
 
@@ -1096,6 +1657,499 @@ fn channel_color(channel: Channel) -> u32 {
         Channel::Dialogue => 0x9cc8ff,
         Channel::Chat => INK,
     }
+}
+
+const COMPASS_R: i32 = 18;
+const MAP_R: i32 = 54;
+const MAP_GAP: i32 = 6;
+const MAP_REACH: f32 = 21.0;
+const DISC: u32 = 0x1a1714;
+const BRASS: u32 = 0xc4a15a;
+const NEEDLE: u32 = 0xd24b4b;
+
+#[derive(Clone, Copy, Debug)]
+struct MapChrome {
+    compass: (i32, i32),
+    compass_r: i32,
+    map: (i32, i32),
+    map_r: i32,
+}
+
+impl MapChrome {
+    fn covers(self, position: PhysicalPosition<f64>) -> bool {
+        in_disc(self.compass, self.compass_r, position) || in_disc(self.map, self.map_r, position)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MapPick {
+    North,
+    Tile(i32, i32),
+}
+
+fn map_chrome(view_w: i32) -> MapChrome {
+    let right = view_w - MARGIN;
+    let compass = (right - COMPASS_R, MARGIN + COMPASS_R);
+    let map = (right - MAP_R, compass.1 + COMPASS_R + MAP_GAP + MAP_R);
+    MapChrome {
+        compass,
+        compass_r: COMPASS_R,
+        map,
+        map_r: MAP_R,
+    }
+}
+
+fn map_scale(radius: i32) -> f32 {
+    (radius - 3) as f32 / MAP_REACH
+}
+
+fn screen_basis(camera: Camera) -> ((f32, f32), (f32, f32)) {
+    let (_, right, _, forward) = camera.axes((0.0, 0.0, 0.0));
+    (unit2(right.0, right.1), unit2(forward.0, forward.1))
+}
+
+fn unit2(x: f32, y: f32) -> (f32, f32) {
+    let len = (x * x + y * y).sqrt();
+    if len < 1e-5 {
+        (0.0, -1.0)
+    } else {
+        (x / len, y / len)
+    }
+}
+
+fn screen_offset(basis: ((f32, f32), (f32, f32)), east: f32, south: f32) -> (f32, f32) {
+    let (right, ahead) = basis;
+    (
+        east * right.0 + south * right.1,
+        -(east * ahead.0 + south * ahead.1),
+    )
+}
+
+fn world_offset(basis: ((f32, f32), (f32, f32)), sx: f32, sy: f32) -> (f32, f32) {
+    let (right, ahead) = basis;
+    (sx * right.0 - sy * ahead.0, sx * right.1 - sy * ahead.1)
+}
+
+fn in_disc(center: (i32, i32), radius: i32, position: PhysicalPosition<f64>) -> bool {
+    let dx = position.x - center.0 as f64;
+    let dy = position.y - center.1 as f64;
+    let reach = radius as f64 + 1.0;
+    dx * dx + dy * dy <= reach * reach
+}
+
+fn in_disc_i(center: (i32, i32), radius: i32, x: i32, y: i32) -> bool {
+    let dx = x - center.0;
+    let dy = y - center.1;
+    dx * dx + dy * dy <= radius * radius
+}
+
+fn map_pick(
+    chrome: &MapChrome,
+    camera: Camera,
+    origin: (f32, f32),
+    position: PhysicalPosition<f64>,
+) -> Option<MapPick> {
+    if in_disc(chrome.compass, chrome.compass_r, position) {
+        return Some(MapPick::North);
+    }
+    if !in_disc(chrome.map, chrome.map_r, position) {
+        return None;
+    }
+    let scale = map_scale(chrome.map_r);
+    let dx = (position.x as f32 - chrome.map.0 as f32) / scale;
+    let dy = (position.y as f32 - chrome.map.1 as f32) / scale;
+    let (east, south) = world_offset(screen_basis(camera), dx, dy);
+    Some(MapPick::Tile(
+        (origin.0 + east).floor() as i32,
+        (origin.1 + south).floor() as i32,
+    ))
+}
+
+fn follow_map(view: &mut View, x: i32, y: i32) -> Option<Cmd> {
+    if view.wall_at(x, y) {
+        return None;
+    }
+    view.you_focus = None;
+    view.destination = Some((x, y));
+    Some(Cmd::Walk { x, y })
+}
+
+fn player_origin(view: &View, now: Instant) -> (f32, f32) {
+    let Some(motion) = view.you_motion else {
+        return (0.5, 0.5);
+    };
+    let (x, y) = motion.at(now, view.tick());
+    (x + 0.5, y + 0.5)
+}
+
+fn paint_map(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    view: &View,
+    camera: &Camera,
+    layout: &Layout,
+    now: Instant,
+) {
+    let chrome = map_chrome(layout.view_w);
+    let left = chrome.map.0 - chrome.map_r - 2;
+    let top = chrome.compass.1 - chrome.compass_r - 2;
+    let right = chrome.map.0 + chrome.map_r + 2;
+    let bottom = chrome.map.1 + chrome.map_r + 2;
+    hide_text_under(HitBox {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+    });
+    let basis = screen_basis(*camera);
+    paint_compass(buffer, width, height, chrome, basis);
+    paint_minimap(buffer, width, height, view, chrome, basis, now);
+}
+
+fn paint_compass(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    chrome: MapChrome,
+    basis: ((f32, f32), (f32, f32)),
+) {
+    let (cx, cy) = chrome.compass;
+    let r = chrome.compass_r;
+    fill_disc(buffer, width, height, cx, cy, r - 1, DISC);
+    let len = (r - 5) as f32;
+    let north = screen_offset(basis, 0.0, -1.0);
+    let east = screen_offset(basis, 1.0, 0.0);
+    paint_spoke(
+        buffer,
+        width,
+        height,
+        (cx, cy),
+        north,
+        -0.62 * len,
+        -0.16 * len,
+        DIM,
+    );
+    paint_spoke(
+        buffer,
+        width,
+        height,
+        (cx, cy),
+        east,
+        0.42 * len,
+        0.74 * len,
+        DIM,
+    );
+    paint_spoke(
+        buffer,
+        width,
+        height,
+        (cx, cy),
+        east,
+        -0.74 * len,
+        -0.42 * len,
+        DIM,
+    );
+    paint_needle(
+        buffer,
+        width,
+        height,
+        (cx, cy),
+        north,
+        0.1 * len,
+        len,
+        NEEDLE,
+    );
+    fill_disc(buffer, width, height, cx, cy, 2, DISC);
+    put_px(buffer, width, height, cx, cy, BRASS);
+    stroke_ring(buffer, width, height, cx, cy, r, BRASS);
+    stroke_ring(buffer, width, height, cx, cy, r + 1, CHROME_EDGE);
+}
+
+fn paint_minimap(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    view: &View,
+    chrome: MapChrome,
+    basis: ((f32, f32), (f32, f32)),
+    now: Instant,
+) {
+    let (cx, cy) = chrome.map;
+    let r = chrome.map_r;
+    fill_disc(buffer, width, height, cx, cy, r - 1, DISC);
+    let origin = player_origin(view, now);
+    let scale = map_scale(r);
+    let inner = r - 2;
+    for dy in -inner..=inner {
+        for dx in -inner..=inner {
+            if dx * dx + dy * dy > inner * inner {
+                continue;
+            }
+            let (east, south) = world_offset(basis, dx as f32 / scale, dy as f32 / scale);
+            let tx = (origin.0 + east).floor() as i32;
+            let ty = (origin.1 + south).floor() as i32;
+            put_px(
+                buffer,
+                width,
+                height,
+                cx + dx,
+                cy + dy,
+                map_ink(view, tx, ty),
+            );
+        }
+    }
+    if let (Some(goal), Some(motion)) = (view.destination, view.you_motion) {
+        let start = occupied(&motion, now, view.tick());
+        for (tx, ty) in walk_path(view, start, goal) {
+            if (tx, ty) == goal {
+                continue;
+            }
+            stamp(
+                buffer,
+                width,
+                height,
+                chrome,
+                basis,
+                origin,
+                (tx as f32 + 0.5, ty as f32 + 0.5),
+                0xf3e6c0,
+                0,
+            );
+        }
+        stamp(
+            buffer,
+            width,
+            height,
+            chrome,
+            basis,
+            origin,
+            (goal.0 as f32 + 0.5, goal.1 as f32 + 0.5),
+            HOVER,
+            1,
+        );
+    }
+    for item in &view.ground {
+        stamp(
+            buffer,
+            width,
+            height,
+            chrome,
+            basis,
+            origin,
+            (item.x as f32 + 0.5, item.y as f32 + 0.5),
+            0xe2b340,
+            0,
+        );
+    }
+    let stage = view.you.as_ref().map(|you| you.quest);
+    let tick = view.tick();
+    for sprite in view.npcs.values() {
+        let (x, y) = sprite.motion.at(now, tick);
+        let marked =
+            stage.is_some_and(|stage| quest_marks(stage).iter().any(|kind| sprite.kind == *kind));
+        if marked {
+            stamp(
+                buffer,
+                width,
+                height,
+                chrome,
+                basis,
+                origin,
+                (x + 0.5, y + 0.5),
+                HOVER,
+                2,
+            );
+        }
+        stamp(
+            buffer,
+            width,
+            height,
+            chrome,
+            basis,
+            origin,
+            (x + 0.5, y + 0.5),
+            kind_color(&sprite.kind),
+            0,
+        );
+    }
+    for sprite in view.others.values() {
+        let (x, y) = sprite.motion.at(now, tick);
+        stamp(
+            buffer,
+            width,
+            height,
+            chrome,
+            basis,
+            origin,
+            (x + 0.5, y + 0.5),
+            OTHER,
+            1,
+        );
+    }
+    stroke_ring(buffer, width, height, cx, cy, r, BRASS);
+    stroke_ring(buffer, width, height, cx, cy, r + 1, CHROME_EDGE);
+    let notch = cy - (r - 3);
+    put_px(buffer, width, height, cx, notch, SUN);
+    put_px(buffer, width, height, cx - 1, notch + 1, SUN);
+    put_px(buffer, width, height, cx + 1, notch + 1, SUN);
+    fill_disc(buffer, width, height, cx, cy, 3, 0x100e0c);
+    fill_disc(buffer, width, height, cx, cy, 2, YOU);
+}
+
+fn map_ink(view: &View, x: i32, y: i32) -> u32 {
+    if x < 0 || y < 0 || x >= view.width || y >= view.height {
+        return DISC;
+    }
+    match view.tile_at(x, y) {
+        '#' => 0x2c302c,
+        'W' => 0xd2c3a4,
+        'B' => 0x6a655e,
+        'H' => 0x7c4034,
+        '^' => 0x1d4018,
+        '~' => 0x3a7090,
+        '=' => 0xc4a36a,
+        '+' => 0xa39c92,
+        'c' => 0x514c46,
+        ',' => 0x6a5538,
+        'g' => 0x7ea04c,
+        _ => 0x4e7434,
+    }
+}
+
+fn stamp(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    chrome: MapChrome,
+    basis: ((f32, f32), (f32, f32)),
+    origin: (f32, f32),
+    world: (f32, f32),
+    color: u32,
+    radius: i32,
+) {
+    let scale = map_scale(chrome.map_r);
+    let (sx, sy) = screen_offset(basis, world.0 - origin.0, world.1 - origin.1);
+    let x = chrome.map.0 + (sx * scale).round() as i32;
+    let y = chrome.map.1 + (sy * scale).round() as i32;
+    let keep = chrome.map_r - 3;
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            if dx * dx + dy * dy > radius * radius {
+                continue;
+            }
+            let px = x + dx;
+            let py = y + dy;
+            if in_disc_i(chrome.map, keep, px, py) {
+                put_px(buffer, width, height, px, py, color);
+            }
+        }
+    }
+}
+
+fn paint_spoke(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    center: (i32, i32),
+    dir: (f32, f32),
+    from: f32,
+    to: f32,
+    color: u32,
+) {
+    let steps = ((to - from).abs() * 2.0).ceil().max(1.0) as i32;
+    for i in 0..=steps {
+        let t = from + (to - from) * (i as f32 / steps as f32);
+        put_px(
+            buffer,
+            width,
+            height,
+            (center.0 as f32 + dir.0 * t).round() as i32,
+            (center.1 as f32 + dir.1 * t).round() as i32,
+            color,
+        );
+    }
+}
+
+fn paint_needle(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    center: (i32, i32),
+    dir: (f32, f32),
+    from: f32,
+    to: f32,
+    color: u32,
+) {
+    let steps = ((to - from).abs() * 2.0).ceil().max(1.0) as i32;
+    for i in 0..=steps {
+        let t = from + (to - from) * (i as f32 / steps as f32);
+        let x = center.0 as f32 + dir.0 * t;
+        let y = center.1 as f32 + dir.1 * t;
+        put_px(
+            buffer,
+            width,
+            height,
+            x.round() as i32,
+            y.round() as i32,
+            color,
+        );
+        put_px(
+            buffer,
+            width,
+            height,
+            (x + dir.1).round() as i32,
+            (y - dir.0).round() as i32,
+            color,
+        );
+    }
+}
+
+fn fill_disc(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    color: u32,
+) {
+    let r2 = radius * radius;
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            if dx * dx + dy * dy <= r2 {
+                put_px(buffer, width, height, cx + dx, cy + dy, color);
+            }
+        }
+    }
+}
+
+fn stroke_ring(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    color: u32,
+) {
+    let r = radius as f32;
+    let limit = radius + 1;
+    for dy in -limit..=limit {
+        for dx in -limit..=limit {
+            let dist = ((dx * dx + dy * dy) as f32).sqrt();
+            if (dist - r).abs() < 0.65 {
+                put_px(buffer, width, height, cx + dx, cy + dy, color);
+            }
+        }
+    }
+}
+
+fn put_px(buffer: &mut [u32], width: u32, height: u32, x: i32, y: i32, color: u32) {
+    if x < 0 || y < 0 || x as u32 >= width || y as u32 >= height {
+        return;
+    }
+    buffer[(y as u32 * width + x as u32) as usize] = color;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1210,15 +2264,27 @@ struct Paint {
 
 impl Paint {
     fn of(material: Material) -> Self {
-        Self { material, dim: false, blend: 0.0 }
+        Self {
+            material,
+            dim: false,
+            blend: 0.0,
+        }
     }
 
     fn dim(material: Material, dim: bool) -> Self {
-        Self { material, dim, blend: 0.0 }
+        Self {
+            material,
+            dim,
+            blend: 0.0,
+        }
     }
 
     fn glaze(material: Material, blend: f32) -> Self {
-        Self { material, dim: false, blend }
+        Self {
+            material,
+            dim: false,
+            blend,
+        }
     }
 }
 
@@ -1250,8 +2316,21 @@ impl StaticKey {
         let l = lens;
         Self {
             lens: [
-                l.eye.0, l.eye.1, l.eye.2, l.right.0, l.right.1, l.right.2, l.up.0, l.up.1, l.up.2,
-                l.forward.0, l.forward.1, l.forward.2, l.focal, l.cx, l.cy,
+                l.eye.0,
+                l.eye.1,
+                l.eye.2,
+                l.right.0,
+                l.right.1,
+                l.right.2,
+                l.up.0,
+                l.up.1,
+                l.up.2,
+                l.forward.0,
+                l.forward.1,
+                l.forward.2,
+                l.focal,
+                l.cx,
+                l.cy,
             ],
             size: (scene.width, scene.height),
             center,
@@ -1338,7 +2417,10 @@ fn block_texel(block: &[u32], u: f32, v: f32) -> u32 {
     let fixed = |t: f32| ((t * (GROUND_TEXELS * 256) as f32) as i32 - 128).clamp(0, last) as u32;
     let (u, v) = (fixed(u), fixed(v));
     let (u0, v0) = ((u >> 8) as usize, (v >> 8) as usize);
-    let (u1, v1) = ((u0 + 1).min(GROUND_TEXELS - 1), (v0 + 1).min(GROUND_TEXELS - 1));
+    let (u1, v1) = (
+        (u0 + 1).min(GROUND_TEXELS - 1),
+        (v0 + 1).min(GROUND_TEXELS - 1),
+    );
     let (fu, fv) = (u & 255, v & 255);
     let (row0, row1) = (v0 * GROUND_TEXELS, v1 * GROUND_TEXELS);
     let top = lerp_rgb(block[row0 + u0], block[row0 + u1], fu);
@@ -1349,7 +2431,12 @@ fn block_texel(block: &[u32], u: f32, v: f32) -> u32 {
 fn cacheable(material: Material) -> bool {
     matches!(
         material,
-        Material::Grass | Material::Meadow | Material::Path | Material::Earth | Material::Cobble | Material::Crypt
+        Material::Grass
+            | Material::Meadow
+            | Material::Path
+            | Material::Earth
+            | Material::Cobble
+            | Material::Crypt
     )
 }
 
@@ -1517,7 +2604,6 @@ impl Plane {
             c: f[0] - dx * a.x - dy * a.y,
         }
     }
-
 }
 
 #[derive(Clone, Copy)]
@@ -1535,7 +2621,14 @@ struct Tri {
     tile: Option<(i32, i32)>,
 }
 
-fn setup_tri(a: Corner, b: Corner, c: Corner, paint: Paint, width: i32, height: i32) -> Option<Tri> {
+fn setup_tri(
+    a: Corner,
+    b: Corner,
+    c: Corner,
+    paint: Paint,
+    width: i32,
+    height: i32,
+) -> Option<Tri> {
     let (mut b, mut c) = (b, c);
     let mut area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     if area.abs() < 0.5 {
@@ -1579,7 +2672,11 @@ fn setup_tri(a: Corner, b: Corner, c: Corner, paint: Paint, width: i32, height: 
             fit([a.light.2, b.light.2, c.light.2]),
         ],
         paint,
-        tile: if cacheable(paint.material) { tile_of([a.world, b.world, c.world]) } else { None },
+        tile: if cacheable(paint.material) {
+            tile_of([a.world, b.world, c.world])
+        } else {
+            None
+        },
     })
 }
 
@@ -1636,8 +2733,17 @@ fn raster_rows(
                     .unwrap_or_else(|| sample(tri.paint.material, wx, wy, at(world[2]))),
                 Texture::Procedural => sample(tri.paint.material, wx, wy, at(world[2])),
             };
-            let lit = tone(albedo, (at(light[0]), at(light[1]), at(light[2])), dim, fog_at(d));
-            *pixel = if glaze > 0.0 { mix_color(*pixel, lit, glaze) } else { lit };
+            let lit = tone(
+                albedo,
+                (at(light[0]), at(light[1]), at(light[2])),
+                dim,
+                fog_at(d),
+            );
+            *pixel = if glaze > 0.0 {
+                mix_color(*pixel, lit, glaze)
+            } else {
+                lit
+            };
         }
     }
 }
@@ -1653,7 +2759,11 @@ fn tri_texture<'a>(tri: &Tri, ground: &'a GroundCache) -> Texture<'a> {
     if !cacheable(tri.paint.material) {
         return Texture::Procedural;
     }
-    match tri.tile.and_then(|tile| ground.block(tri.paint.material, tile).map(|block| (block, tile))) {
+    match tri.tile.and_then(|tile| {
+        ground
+            .block(tri.paint.material, tile)
+            .map(|block| (block, tile))
+    }) {
         Some((block, (x, y))) => Texture::Block(block, x as f32, y as f32),
         None => Texture::Lookup,
     }
@@ -1770,11 +2880,26 @@ fn split_layer(tris: Vec<Tri>) -> (Vec<Tri>, Vec<Tri>) {
     (solid, glazed)
 }
 
-fn present_scene(scene: &mut SceneBuffer, key: StaticKey, sky: Sky, statics: Option<Vec<Tri>>, dynamic: Vec<Tri>) {
+fn present_scene(
+    scene: &mut SceneBuffer,
+    key: StaticKey,
+    sky: Sky,
+    statics: Option<Vec<Tri>>,
+    dynamic: Vec<Tri>,
+) {
     let (width, height) = (scene.width, scene.height);
     let pixels = width * height;
     let dynamic = split_layer(dynamic);
-    let SceneBuffer { color, depth, ground, base_color, base_depth, base_key, pending_key, .. } = scene;
+    let SceneBuffer {
+        color,
+        depth,
+        ground,
+        base_color,
+        base_depth,
+        base_key,
+        pending_key,
+        ..
+    } = scene;
     let Some(statics) = statics else {
         rasterize(
             (color, depth),
@@ -1896,7 +3021,11 @@ fn perpendicular(axis: P3, hint: P3) -> P3 {
     if length(u) > 1e-3 {
         return normalize(u);
     }
-    let other = if axis.2.abs() < 0.9 { UP } else { (1.0, 0.0, 0.0) };
+    let other = if axis.2.abs() < 0.9 {
+        UP
+    } else {
+        (1.0, 0.0, 0.0)
+    };
     normalize(cross(axis, other))
 }
 
@@ -1928,7 +3057,13 @@ fn draw_block(p: &mut Painter, center: P3, axes: [P3; 3], half: P3, paint: Paint
 fn draw_box(p: &mut Painter, low: P3, high: P3, paint: Paint) {
     let center = scale(add(low, high), 0.5);
     let half = scale(sub(high, low), 0.5);
-    draw_block(p, center, [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP], half, paint);
+    draw_block(
+        p,
+        center,
+        [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP],
+        half,
+        paint,
+    );
 }
 
 fn draw_prism(
@@ -1967,8 +3102,16 @@ fn draw_prism(
     }
     for i in 0..sides {
         let j = (i + 1) % sides;
-        p.tri([ring_a[i], ring_a[j], ring_b[j]], [lights[i], lights[j], lights[j]], paint);
-        p.tri([ring_a[i], ring_b[j], ring_b[i]], [lights[i], lights[j], lights[i]], paint);
+        p.tri(
+            [ring_a[i], ring_a[j], ring_b[j]],
+            [lights[i], lights[j], lights[j]],
+            paint,
+        );
+        p.tri(
+            [ring_a[i], ring_b[j], ring_b[i]],
+            [lights[i], lights[j], lights[i]],
+            paint,
+        );
     }
     if cap {
         let top = light_at(w);
@@ -2087,7 +3230,11 @@ fn render_world(
     };
     let tick = view.tick();
     let time_ms = (time_secs * 1000.0) as u32;
-    let (px, py) = view.you.as_ref().map(|you| (you.x, you.y)).unwrap_or((0, 0));
+    let (px, py) = view
+        .you
+        .as_ref()
+        .map(|you| (you.x, you.y))
+        .unwrap_or((0, 0));
     let reach = view.view_radius + 3;
     let x0 = (px - reach).max(0);
     let y0 = (py - reach).max(0);
@@ -2111,20 +3258,34 @@ fn render_world(
         }
     }
     p.live = true;
-    let standing = view
-        .you_motion
-        .map(|motion| occupied(&motion, now, tick));
+    if within_reach(px, py, WAYSTONE_AT, reach) {
+        draw_waystone(&mut p, WAYSTONE_AT.0, WAYSTONE_AT.1, false);
+    }
+    if let Some(you) = view.you.as_ref() {
+        draw_quest_changes(&mut p, you, time_secs, (px, py), reach);
+    }
+    let standing = view.you_motion.map(|motion| occupied(&motion, now, tick));
     if let Some(goal) = view.destination {
         if let Some(start) = standing {
             for (tx, ty) in walk_path(view, start, goal) {
-                if (tx, ty) != goal {
+                if (tx, ty) != goal && within_reach(px, py, (tx as f32, ty as f32), reach) {
                     draw_path_mark(&mut p, tx as f32, ty as f32);
                 }
             }
         }
-        if !view.wall_at(goal.0, goal.1) {
+        if within_reach(px, py, (goal.0 as f32, goal.1 as f32), reach)
+            && !view.wall_at(goal.0, goal.1)
+        {
             draw_tile_fill(&mut p, goal.0 as f32, goal.1 as f32, 0.03, 0xf0d35a, 0.40);
-            draw_tile_outline(&mut p, goal.0 as f32, goal.1 as f32, 0.05, 0xf5d76e, 0.02, 0.07);
+            draw_tile_outline(
+                &mut p,
+                goal.0 as f32,
+                goal.1 as f32,
+                0.05,
+                0xf5d76e,
+                0.02,
+                0.07,
+            );
         }
     }
     if let Some((sx, sy)) = standing {
@@ -2133,23 +3294,46 @@ fn render_world(
         }
     }
     if let Some((hx, hy)) = hover {
-        if hx >= 0 && hy >= 0 && hx < view.width && hy < view.height && !view.wall_at(hx, hy) {
+        if within_reach(px, py, (hx as f32, hy as f32), reach)
+            && hx >= 0
+            && hy >= 0
+            && hx < view.width
+            && hy < view.height
+            && !view.wall_at(hx, hy)
+        {
             draw_marker(&mut p, hx, hy);
         }
     }
     for spot in loot_spots(&view.ground) {
-        draw_loot(&mut p, &spot);
+        if within_reach(px, py, (spot.x, spot.y), reach) {
+            draw_loot(&mut p, &spot);
+        }
+    }
+    for node in &view.resources {
+        if within_reach(px, py, (node.x as f32, node.y as f32), reach) {
+            draw_resource(&mut p, node, time_secs);
+        }
+    }
+    for fire in &view.fires {
+        if within_reach(px, py, (fire.x as f32 + 0.5, fire.y as f32 + 0.5), reach) {
+            draw_fire(&mut p, fire.x, fire.y, time_secs);
+        }
     }
     let stage = view.you.as_ref().map(|you| you.quest);
     let player_at = view.you_motion.map(|motion| motion.at(now, tick));
     for sprite in view.npcs.values_mut() {
-        let marked = stage.is_some_and(|stage| {
-            quest_marks(stage).iter().any(|kind| sprite.kind == *kind)
-        });
+        if !within_reach(px, py, (sprite.tile_x as f32, sprite.tile_y as f32), reach) {
+            continue;
+        }
+        let marked =
+            stage.is_some_and(|stage| quest_marks(stage).iter().any(|kind| sprite.kind == *kind));
         let aim = player_at.and_then(|(px, py)| monster_aim(sprite, px, py, now, tick));
         draw_npc(&mut p, sprite, now, tick, time_secs, marked, aim);
     }
     for sprite in view.others.values_mut() {
+        if !within_reach(px, py, (sprite.tile_x as f32, sprite.tile_y as f32), reach) {
+            continue;
+        }
         let ((x, y, feet), pose) = pose_sprite(sprite, now, tick, time_secs, None);
         draw_figure(&mut p, x, y, feet, (OTHER, 0x245e58, SKIN), &pose);
     }
@@ -2159,7 +3343,14 @@ fn render_world(
         let mut flinch = view.you_flinch;
         let aim = player_aim(view, now, tick);
         let ((x, y, feet), pose) = pose_for(
-            &mut facing, &motion, &mut swing, &mut flinch, now, tick, time_secs, aim,
+            &mut facing,
+            &motion,
+            &mut swing,
+            &mut flinch,
+            now,
+            tick,
+            time_secs,
+            aim,
         );
         view.you_facing = facing;
         view.you_swing = swing;
@@ -2189,13 +3380,23 @@ fn draw_npc(
     }
     match npc_look(&sprite.kind) {
         Look::Human { tunic, trim, skin } => draw_figure(p, x, y, feet, (tunic, trim, skin), &pose),
-        Look::Beast { fur, dark, size, tusks } => {
-            draw_beast(p, x, y, feet, (fur, dark, size, tusks), &pose)
-        }
+        Look::Beast {
+            fur,
+            dark,
+            size,
+            tusks,
+        } => draw_beast(p, x, y, feet, (fur, dark, size, tusks), &pose),
     }
 }
 
-fn draw_figure(p: &mut Painter, x: f32, y: f32, feet: f32, look: (u32, u32, u32), pose: &anim::Pose) {
+fn draw_figure(
+    p: &mut Painter,
+    x: f32,
+    y: f32,
+    feet: f32,
+    look: (u32, u32, u32),
+    pose: &anim::Pose,
+) {
     let (tunic, trim, skin_color) = look;
     let bony = skin_color != SKIN;
     soft_shadow(p, x + 0.5, y + 0.5, 0.30, 0.24);
@@ -2206,7 +3407,11 @@ fn draw_figure(p: &mut Painter, x: f32, y: f32, feet: f32, look: (u32, u32, u32)
     let torso = offset(Limb::Body);
     let head = offset(Limb::Head);
     let cloth = Paint::of(Material::Cloth(tunic));
-    let trousers = Paint::of(Material::Cloth(if bony { skin_color } else { mix_color(tunic, 0x2b241e, 0.6) }));
+    let trousers = Paint::of(Material::Cloth(if bony {
+        skin_color
+    } else {
+        mix_color(tunic, 0x2b241e, 0.6)
+    }));
     let boots = Paint::of(Material::Cloth(if bony { skin_color } else { BOOT }));
     let skin = Paint::of(Material::Cloth(skin_color));
     let hair = Paint::of(Material::Cloth(trim));
@@ -2216,15 +3421,61 @@ fn draw_figure(p: &mut Painter, x: f32, y: f32, feet: f32, look: (u32, u32, u32)
         let hip = body.at((0.0, side * 0.068, 0.47), torso);
         let ankle = body.at((0.0, side * 0.072, 0.075), shift);
         let knee = add(lerp3(hip, ankle, 0.5), scale(f, 0.035));
-        draw_prism(p, hip, knee, round(0.062 * limb), round(0.05 * limb), f, 7, trousers, false);
-        draw_prism(p, knee, ankle, round(0.048 * limb), round(0.038 * limb), f, 7, trousers, false);
+        draw_prism(
+            p,
+            hip,
+            knee,
+            round(0.062 * limb),
+            round(0.05 * limb),
+            f,
+            7,
+            trousers,
+            false,
+        );
+        draw_prism(
+            p,
+            knee,
+            ankle,
+            round(0.048 * limb),
+            round(0.038 * limb),
+            f,
+            7,
+            trousers,
+            false,
+        );
         if !bony {
-            draw_prism(p, sub(ankle, (0.0, 0.0, 0.05)), add(ankle, (0.0, 0.0, 0.08)), round(0.047), round(0.045), f, 7, boots, true);
+            draw_prism(
+                p,
+                sub(ankle, (0.0, 0.0, 0.05)),
+                add(ankle, (0.0, 0.0, 0.08)),
+                round(0.047),
+                round(0.045),
+                f,
+                7,
+                boots,
+                true,
+            );
         }
-        draw_block(p, add(sub(ankle, (0.0, 0.0, 0.045)), scale(f, 0.035)), axes, (0.075, 0.042, 0.032), boots);
+        draw_block(
+            p,
+            add(sub(ankle, (0.0, 0.0, 0.045)), scale(f, 0.035)),
+            axes,
+            (0.075, 0.042, 0.032),
+            boots,
+        );
     }
     if !bony {
-        draw_prism(p, body.at((0.0, 0.0, 0.33), torso), body.at((0.0, 0.0, 0.5), torso), (0.118, 0.158), (0.1, 0.142), f, 10, cloth, false);
+        draw_prism(
+            p,
+            body.at((0.0, 0.0, 0.33), torso),
+            body.at((0.0, 0.0, 0.5), torso),
+            (0.118, 0.158),
+            (0.1, 0.142),
+            f,
+            10,
+            cloth,
+            false,
+        );
     }
     draw_prism(
         p,
@@ -2239,49 +3490,210 @@ fn draw_figure(p: &mut Painter, x: f32, y: f32, feet: f32, look: (u32, u32, u32)
     );
     if bony {
         for z in [0.56, 0.62, 0.68] {
-            draw_prism(p, body.at((0.0, 0.0, z), torso), body.at((0.0, 0.0, z + 0.018), torso), (0.08, 0.125), (0.08, 0.125), f, 8, Paint::of(Material::Flat(0x3a332a)), false);
+            draw_prism(
+                p,
+                body.at((0.0, 0.0, z), torso),
+                body.at((0.0, 0.0, z + 0.018), torso),
+                (0.08, 0.125),
+                (0.08, 0.125),
+                f,
+                8,
+                Paint::of(Material::Flat(0x3a332a)),
+                false,
+            );
         }
     } else {
-        draw_prism(p, body.at((0.0, 0.0, 0.47), torso), body.at((0.0, 0.0, 0.515), torso), (0.106, 0.147), (0.106, 0.147), f, 10, Paint::of(Material::Cloth(0x3a2616)), false);
-        draw_block(p, body.at((0.106, 0.0, 0.492), torso), axes, (0.008, 0.022, 0.018), Paint::of(Material::Flat(0xc9a24a)));
+        draw_prism(
+            p,
+            body.at((0.0, 0.0, 0.47), torso),
+            body.at((0.0, 0.0, 0.515), torso),
+            (0.106, 0.147),
+            (0.106, 0.147),
+            f,
+            10,
+            Paint::of(Material::Cloth(0x3a2616)),
+            false,
+        );
+        draw_block(
+            p,
+            body.at((0.106, 0.0, 0.492), torso),
+            axes,
+            (0.008, 0.022, 0.018),
+            Paint::of(Material::Flat(0xc9a24a)),
+        );
     }
     for side in [-1.0, 1.0] {
-        draw_ellipsoid(p, body.at((0.0, side * 0.15, 0.705), torso), axes, (0.058 * girth, 0.06 * girth, 0.05), 7, 3, FULL_TURN, cloth);
+        draw_ellipsoid(
+            p,
+            body.at((0.0, side * 0.15, 0.705), torso),
+            axes,
+            (0.058 * girth, 0.06 * girth, 0.05),
+            7,
+            3,
+            FULL_TURN,
+            cloth,
+        );
     }
     for (side, limb_kind) in [(-1.0, Limb::LeftArm), (1.0, Limb::RightArm)] {
         let shoulder = body.at((0.0, side * 0.165 * girth, 0.7), torso);
         let hand = body.at((0.03, side * 0.19, 0.37), offset(limb_kind));
-        let elbow = add(lerp3(shoulder, hand, 0.5), add(scale(f, -0.03), scale(body.right, side * 0.015)));
-        draw_prism(p, shoulder, elbow, round(0.046 * limb), round(0.04 * limb), f, 7, if bony { skin } else { cloth }, false);
-        draw_prism(p, elbow, hand, round(0.04 * limb), round(0.032 * limb), f, 7, if bony { skin } else { cloth }, false);
-        draw_ellipsoid(p, sub(hand, (0.0, 0.0, 0.02)), axes, (0.034, 0.03, 0.038), 6, 3, FULL_TURN, skin);
+        let elbow = add(
+            lerp3(shoulder, hand, 0.5),
+            add(scale(f, -0.03), scale(body.right, side * 0.015)),
+        );
+        draw_prism(
+            p,
+            shoulder,
+            elbow,
+            round(0.046 * limb),
+            round(0.04 * limb),
+            f,
+            7,
+            if bony { skin } else { cloth },
+            false,
+        );
+        draw_prism(
+            p,
+            elbow,
+            hand,
+            round(0.04 * limb),
+            round(0.032 * limb),
+            f,
+            7,
+            if bony { skin } else { cloth },
+            false,
+        );
+        draw_ellipsoid(
+            p,
+            sub(hand, (0.0, 0.0, 0.02)),
+            axes,
+            (0.034, 0.03, 0.038),
+            6,
+            3,
+            FULL_TURN,
+            skin,
+        );
     }
     let head_center = body.at((0.005, 0.0, 0.865), head);
-    draw_prism(p, body.at((0.0, 0.0, 0.715), torso), sub(head_center, (0.0, 0.0, 0.06)), round(0.04 * limb.max(0.8)), round(0.036 * limb.max(0.8)), f, 6, skin, false);
-    draw_ellipsoid(p, head_center, axes, (0.088, 0.076, 0.1), 9, 6, FULL_TURN, skin);
+    draw_prism(
+        p,
+        body.at((0.0, 0.0, 0.715), torso),
+        sub(head_center, (0.0, 0.0, 0.06)),
+        round(0.04 * limb.max(0.8)),
+        round(0.036 * limb.max(0.8)),
+        f,
+        6,
+        skin,
+        false,
+    );
+    draw_ellipsoid(
+        p,
+        head_center,
+        axes,
+        (0.088, 0.076, 0.1),
+        9,
+        6,
+        FULL_TURN,
+        skin,
+    );
     let right = body.right;
     if bony {
         for side in [-1.0, 1.0] {
-            draw_block(p, add(head_center, add(add(scale(f, 0.074), scale(right, side * 0.032)), (0.0, 0.0, 0.01))), axes, (0.014, 0.019, 0.017), Paint::of(Material::Flat(0x1c1612)));
+            draw_block(
+                p,
+                add(
+                    head_center,
+                    add(
+                        add(scale(f, 0.074), scale(right, side * 0.032)),
+                        (0.0, 0.0, 0.01),
+                    ),
+                ),
+                axes,
+                (0.014, 0.019, 0.017),
+                Paint::of(Material::Flat(0x1c1612)),
+            );
         }
     } else {
-        draw_ellipsoid(p, add(head_center, add(scale(f, -0.012), (0.0, 0.0, 0.024))), axes, (0.094, 0.083, 0.088), 9, 3, (0.0, std::f32::consts::FRAC_PI_2), hair);
-        draw_ellipsoid(p, add(head_center, add(scale(f, -0.038), (0.0, 0.0, -0.004))), axes, (0.064, 0.08, 0.09), 8, 4, FULL_TURN, hair);
+        draw_ellipsoid(
+            p,
+            add(head_center, add(scale(f, -0.012), (0.0, 0.0, 0.024))),
+            axes,
+            (0.094, 0.083, 0.088),
+            9,
+            3,
+            (0.0, std::f32::consts::FRAC_PI_2),
+            hair,
+        );
+        draw_ellipsoid(
+            p,
+            add(head_center, add(scale(f, -0.038), (0.0, 0.0, -0.004))),
+            axes,
+            (0.064, 0.08, 0.09),
+            8,
+            4,
+            FULL_TURN,
+            hair,
+        );
         for side in [-1.0, 1.0] {
-            draw_block(p, add(head_center, add(add(scale(f, 0.083), scale(right, side * 0.03)), (0.0, 0.0, 0.002))), axes, (0.006, 0.011, 0.009), Paint::of(Material::Flat(0x2a1e18)));
+            draw_block(
+                p,
+                add(
+                    head_center,
+                    add(
+                        add(scale(f, 0.083), scale(right, side * 0.03)),
+                        (0.0, 0.0, 0.002),
+                    ),
+                ),
+                axes,
+                (0.006, 0.011, 0.009),
+                Paint::of(Material::Flat(0x2a1e18)),
+            );
         }
-        draw_prism(p, add(head_center, add(scale(f, 0.075), (0.0, 0.0, -0.012))), add(head_center, add(scale(f, 0.104), (0.0, 0.0, -0.028))), round(0.014), round(0.008), f, 5, skin, true);
+        draw_prism(
+            p,
+            add(head_center, add(scale(f, 0.075), (0.0, 0.0, -0.012))),
+            add(head_center, add(scale(f, 0.104), (0.0, 0.0, -0.028))),
+            round(0.014),
+            round(0.008),
+            f,
+            5,
+            skin,
+            true,
+        );
     }
     if pose.swing < 1.0 {
         let grip_shift = add(offset(Limb::RightArm), offset(Limb::Weapon));
         let grip = body.at((0.12, 0.2, 0.4), grip_shift);
         let tip = body.at((0.58, 0.22, 0.44), grip_shift);
-        draw_prism(p, grip, tip, (0.012, 0.03), (0.004, 0.008), UP, 4, Paint::of(Material::Flat(0xd5dde6)), false);
-        draw_block(p, grip, axes, (0.012, 0.05, 0.012), Paint::of(Material::Flat(0x8a6a2a)));
+        draw_prism(
+            p,
+            grip,
+            tip,
+            (0.012, 0.03),
+            (0.004, 0.008),
+            UP,
+            4,
+            Paint::of(Material::Flat(0xd5dde6)),
+            false,
+        );
+        draw_block(
+            p,
+            grip,
+            axes,
+            (0.012, 0.05, 0.012),
+            Paint::of(Material::Flat(0x8a6a2a)),
+        );
     }
 }
 
-fn draw_beast(p: &mut Painter, x: f32, y: f32, feet: f32, look: (u32, u32, f32, bool), pose: &anim::Pose) {
+fn draw_beast(
+    p: &mut Painter,
+    x: f32,
+    y: f32,
+    feet: f32,
+    look: (u32, u32, f32, bool),
+    pose: &anim::Pose,
+) {
     let (fur_color, dark_color, size, tusks) = look;
     let s = size;
     let rat = s < 0.7;
@@ -2300,49 +3712,269 @@ fn draw_beast(p: &mut Painter, x: f32, y: f32, feet: f32, look: (u32, u32, f32, 
     let bz = if tusks { 0.32 } else { 0.36 };
     let at = |local: P3, shift: P3| body.at(scale(local, s), shift);
     let none = (0.0, 0.0, 0.0);
-    draw_ellipsoid(p, at((-0.05, 0.0, bz), torso), axes, scale((0.3, 0.14 * stocky, 0.13 * stocky), s), 10, 5, FULL_TURN, fur);
-    draw_ellipsoid(p, at((0.15, 0.0, bz + 0.03), torso), axes, scale((0.17, 0.145 * stocky, 0.15 * stocky), s), 9, 5, FULL_TURN, fur);
+    draw_ellipsoid(
+        p,
+        at((-0.05, 0.0, bz), torso),
+        axes,
+        scale((0.3, 0.14 * stocky, 0.13 * stocky), s),
+        10,
+        5,
+        FULL_TURN,
+        fur,
+    );
+    draw_ellipsoid(
+        p,
+        at((0.15, 0.0, bz + 0.03), torso),
+        axes,
+        scale((0.17, 0.145 * stocky, 0.15 * stocky), s),
+        9,
+        5,
+        FULL_TURN,
+        fur,
+    );
     let head_center = at((0.36, 0.0, bz + 0.11), head);
-    draw_prism(p, at((0.2, 0.0, bz + 0.06), torso), head_center, round(0.085 * s * stocky), round(0.07 * s), UP, 7, fur, false);
-    draw_ellipsoid(p, head_center, axes, scale((0.12, 0.095, 0.095), s), 9, 5, FULL_TURN, fur);
-    let muzzle = if tusks { 0.13 } else if rat { 0.15 } else { 0.17 };
-    let snout_tip = add(head_center, scale(add(scale(f, 0.08 + muzzle), (0.0, 0.0, -0.03)), s));
+    draw_prism(
+        p,
+        at((0.2, 0.0, bz + 0.06), torso),
+        head_center,
+        round(0.085 * s * stocky),
+        round(0.07 * s),
+        UP,
+        7,
+        fur,
+        false,
+    );
+    draw_ellipsoid(
+        p,
+        head_center,
+        axes,
+        scale((0.12, 0.095, 0.095), s),
+        9,
+        5,
+        FULL_TURN,
+        fur,
+    );
+    let muzzle = if tusks {
+        0.13
+    } else if rat {
+        0.15
+    } else {
+        0.17
+    };
+    let snout_tip = add(
+        head_center,
+        scale(add(scale(f, 0.08 + muzzle), (0.0, 0.0, -0.03)), s),
+    );
     let tip_radius = if tusks { 0.055 } else { 0.03 };
-    draw_prism(p, add(head_center, scale(f, 0.05 * s)), snout_tip, round(0.065 * s), round(tip_radius * s), UP, 8, fur, true);
-    draw_ellipsoid(p, snout_tip, axes, scale(if tusks { (0.02, 0.05, 0.045) } else { (0.022, 0.022, 0.02) }, s), 6, 3, FULL_TURN, Paint::of(Material::Flat(0x1a1210)));
+    draw_prism(
+        p,
+        add(head_center, scale(f, 0.05 * s)),
+        snout_tip,
+        round(0.065 * s),
+        round(tip_radius * s),
+        UP,
+        8,
+        fur,
+        true,
+    );
+    draw_ellipsoid(
+        p,
+        snout_tip,
+        axes,
+        scale(
+            if tusks {
+                (0.02, 0.05, 0.045)
+            } else {
+                (0.022, 0.022, 0.02)
+            },
+            s,
+        ),
+        6,
+        3,
+        FULL_TURN,
+        Paint::of(Material::Flat(0x1a1210)),
+    );
     for side in [-1.0, 1.0] {
-        let eye = add(head_center, scale(add(add(scale(f, 0.085), scale(right, side * 0.05)), (0.0, 0.0, 0.03)), s));
-        draw_block(p, eye, axes, scale((0.012, 0.012, 0.012), s), Paint::of(Material::Flat(0x15100c)));
-        let ear = add(head_center, scale(add(add(scale(f, -0.02), scale(right, side * 0.055)), (0.0, 0.0, 0.07)), s));
-        let ear_tip = add(ear, scale(add(add(scale(f, -0.02), scale(right, side * 0.02)), (0.0, 0.0, if rat { 0.04 } else { 0.09 })), s));
-        draw_prism(p, ear, ear_tip, scale2(0.03, 0.022, s), round(0.003), f, 5, dark, false);
+        let eye = add(
+            head_center,
+            scale(
+                add(
+                    add(scale(f, 0.085), scale(right, side * 0.05)),
+                    (0.0, 0.0, 0.03),
+                ),
+                s,
+            ),
+        );
+        draw_block(
+            p,
+            eye,
+            axes,
+            scale((0.012, 0.012, 0.012), s),
+            Paint::of(Material::Flat(0x15100c)),
+        );
+        let ear = add(
+            head_center,
+            scale(
+                add(
+                    add(scale(f, -0.02), scale(right, side * 0.055)),
+                    (0.0, 0.0, 0.07),
+                ),
+                s,
+            ),
+        );
+        let ear_tip = add(
+            ear,
+            scale(
+                add(
+                    add(scale(f, -0.02), scale(right, side * 0.02)),
+                    (0.0, 0.0, if rat { 0.04 } else { 0.09 }),
+                ),
+                s,
+            ),
+        );
+        draw_prism(
+            p,
+            ear,
+            ear_tip,
+            scale2(0.03, 0.022, s),
+            round(0.003),
+            f,
+            5,
+            dark,
+            false,
+        );
     }
-    for (forward, side, step) in [(0.17, -1.0, left), (0.17, 1.0, right_leg), (-0.2, -1.0, right_leg), (-0.2, 1.0, left)] {
+    for (forward, side, step) in [
+        (0.17, -1.0, left),
+        (0.17, 1.0, right_leg),
+        (-0.2, -1.0, right_leg),
+        (-0.2, 1.0, left),
+    ] {
         let top = at((forward, side * 0.08, bz - 0.02), torso);
         let paw = add(at((forward, side * 0.085, 0.03), none), step);
-        let knee = add(lerp3(top, paw, 0.5), scale(f, if forward > 0.0 { -0.02 * s } else { 0.03 * s }));
-        draw_prism(p, top, knee, round(0.055 * s * stocky), round(0.04 * s), f, 6, fur, false);
-        draw_prism(p, knee, paw, round(0.038 * s), round(0.03 * s), f, 6, dark, false);
-        draw_ellipsoid(p, paw, axes, scale((0.045, 0.035, 0.025), s), 6, 3, FULL_TURN, dark);
+        let knee = add(
+            lerp3(top, paw, 0.5),
+            scale(f, if forward > 0.0 { -0.02 * s } else { 0.03 * s }),
+        );
+        draw_prism(
+            p,
+            top,
+            knee,
+            round(0.055 * s * stocky),
+            round(0.04 * s),
+            f,
+            6,
+            fur,
+            false,
+        );
+        draw_prism(
+            p,
+            knee,
+            paw,
+            round(0.038 * s),
+            round(0.03 * s),
+            f,
+            6,
+            dark,
+            false,
+        );
+        draw_ellipsoid(
+            p,
+            paw,
+            axes,
+            scale((0.045, 0.035, 0.025), s),
+            6,
+            3,
+            FULL_TURN,
+            dark,
+        );
     }
     let tail = at((-0.33, 0.0, bz + 0.04), torso);
     if rat {
         let end = add(tail, scale(add(scale(f, -0.55), (0.0, 0.0, -0.22)), s));
-        draw_prism(p, tail, end, round(0.022 * s), round(0.006 * s), UP, 5, Paint::of(Material::Cloth(0xa08070)), false);
+        draw_prism(
+            p,
+            tail,
+            end,
+            round(0.022 * s),
+            round(0.006 * s),
+            UP,
+            5,
+            Paint::of(Material::Cloth(0xa08070)),
+            false,
+        );
     } else if tusks {
         let end = add(tail, scale(add(scale(f, -0.1), (0.0, 0.0, -0.08)), s));
-        draw_prism(p, tail, end, round(0.02 * s), round(0.008 * s), UP, 5, dark, false);
+        draw_prism(
+            p,
+            tail,
+            end,
+            round(0.02 * s),
+            round(0.008 * s),
+            UP,
+            5,
+            dark,
+            false,
+        );
     } else {
         let mid = add(tail, scale(add(scale(f, -0.16), (0.0, 0.0, -0.06)), s));
         let end = add(mid, scale(add(scale(f, -0.13), (0.0, 0.0, -0.1)), s));
-        draw_prism(p, tail, mid, round(0.045 * s), round(0.05 * s), UP, 7, fur, false);
-        draw_prism(p, mid, end, round(0.05 * s), round(0.012 * s), UP, 7, dark, false);
+        draw_prism(
+            p,
+            tail,
+            mid,
+            round(0.045 * s),
+            round(0.05 * s),
+            UP,
+            7,
+            fur,
+            false,
+        );
+        draw_prism(
+            p,
+            mid,
+            end,
+            round(0.05 * s),
+            round(0.012 * s),
+            UP,
+            7,
+            dark,
+            false,
+        );
     }
     if tusks {
         for side in [-1.0, 1.0] {
-            let root = add(head_center, scale(add(add(scale(f, 0.16), scale(right, side * 0.045)), (0.0, 0.0, -0.04)), s));
-            let point = add(root, scale(add(add(scale(f, 0.05), scale(right, side * 0.03)), (0.0, 0.0, 0.07)), s));
-            draw_prism(p, root, point, round(0.014 * s), round(0.004 * s), f, 5, Paint::of(Material::Flat(0xeee6d0)), false);
+            let root = add(
+                head_center,
+                scale(
+                    add(
+                        add(scale(f, 0.16), scale(right, side * 0.045)),
+                        (0.0, 0.0, -0.04),
+                    ),
+                    s,
+                ),
+            );
+            let point = add(
+                root,
+                scale(
+                    add(
+                        add(scale(f, 0.05), scale(right, side * 0.03)),
+                        (0.0, 0.0, 0.07),
+                    ),
+                    s,
+                ),
+            );
+            draw_prism(
+                p,
+                root,
+                point,
+                round(0.014 * s),
+                round(0.004 * s),
+                f,
+                5,
+                Paint::of(Material::Flat(0xeee6d0)),
+                false,
+            );
         }
     }
 }
@@ -2377,19 +4009,39 @@ impl Side {
         match self {
             Side::East => {
                 let px = x + 1.0 + out;
-                [(px, y + a0, h0), (px, y + a1, h0), (px, y + a1, h1), (px, y + a0, h1)]
+                [
+                    (px, y + a0, h0),
+                    (px, y + a1, h0),
+                    (px, y + a1, h1),
+                    (px, y + a0, h1),
+                ]
             }
             Side::West => {
                 let px = x - out;
-                [(px, y + a0, h0), (px, y + a0, h1), (px, y + a1, h1), (px, y + a1, h0)]
+                [
+                    (px, y + a0, h0),
+                    (px, y + a0, h1),
+                    (px, y + a1, h1),
+                    (px, y + a1, h0),
+                ]
             }
             Side::South => {
                 let py = y + 1.0 + out;
-                [(x + a0, py, h0), (x + a0, py, h1), (x + a1, py, h1), (x + a1, py, h0)]
+                [
+                    (x + a0, py, h0),
+                    (x + a0, py, h1),
+                    (x + a1, py, h1),
+                    (x + a1, py, h0),
+                ]
             }
             Side::North => {
                 let py = y - out;
-                [(x + a0, py, h0), (x + a1, py, h0), (x + a1, py, h1), (x + a0, py, h1)]
+                [
+                    (x + a0, py, h0),
+                    (x + a1, py, h0),
+                    (x + a1, py, h1),
+                    (x + a0, py, h1),
+                ]
             }
         }
     }
@@ -2426,8 +4078,28 @@ fn draw_tile(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool, time_ms: u
     match ch {
         '~' => draw_water(p, view, x, y, time_ms),
         '#' => draw_cliff(p, x, y, z, dim, open),
-        'W' => draw_wall(p, xf, yf, z, 1.9, Material::TownWall, Material::Flat(0xb9a88e), dim, open),
-        'B' => draw_wall(p, xf, yf, z, 2.3, Material::BarrowWall, Material::Moss, dim, open),
+        'W' => draw_wall(
+            p,
+            xf,
+            yf,
+            z,
+            1.9,
+            Material::TownWall,
+            Material::Flat(0xb9a88e),
+            dim,
+            open,
+        ),
+        'B' => draw_wall(
+            p,
+            xf,
+            yf,
+            z,
+            2.3,
+            Material::BarrowWall,
+            Material::Moss,
+            dim,
+            open,
+        ),
         'H' => draw_house(p, view, x, y, dim),
         '^' => {
             draw_ground(p, x, y, Material::Grass, dim);
@@ -2475,15 +4147,31 @@ fn draw_wall(
     let top = z + height;
     for side in Side::ALL {
         if open(side) {
-            p.face(&side.rect(x, y, (0.0, 1.0), (z - 0.3, top), 0.0), Paint::dim(side_material, dim));
-            p.face(&side.rect(x, y, (0.0, 1.0), (top - 0.1, top + 0.06), 0.05), Paint::dim(top_material, dim));
+            p.face(
+                &side.rect(x, y, (0.0, 1.0), (z - 0.3, top), 0.0),
+                Paint::dim(side_material, dim),
+            );
+            p.face(
+                &side.rect(x, y, (0.0, 1.0), (top - 0.1, top + 0.06), 0.05),
+                Paint::dim(top_material, dim),
+            );
         }
     }
     let lip = |side: Side| if open(side) { 0.05 } else { 0.0 };
-    let (w, e, n, s) = (lip(Side::West), lip(Side::East), lip(Side::North), lip(Side::South));
+    let (w, e, n, s) = (
+        lip(Side::West),
+        lip(Side::East),
+        lip(Side::North),
+        lip(Side::South),
+    );
     let cap = top + 0.06;
     p.face(
-        &[(x - w, y - n, cap), (x + 1.0 + e, y - n, cap), (x + 1.0 + e, y + 1.0 + s, cap), (x - w, y + 1.0 + s, cap)],
+        &[
+            (x - w, y - n, cap),
+            (x + 1.0 + e, y - n, cap),
+            (x + 1.0 + e, y + 1.0 + s, cap),
+            (x - w, y + 1.0 + s, cap),
+        ],
         Paint::dim(top_material, dim),
     );
 }
@@ -2500,18 +4188,33 @@ fn draw_cliff(p: &mut Painter, x: i32, y: i32, z: f32, dim: bool, open: impl Fn(
     let h01 = z + cliff_top(x, y + 1);
     let base = z - 0.3;
     let rock = Paint::dim(Material::Rock, dim);
-    p.face(&[(x0, y0, h00), (x1, y0, h10), (x1, y1, h11), (x0, y1, h01)], Paint::dim(Material::Moss, dim));
+    p.face(
+        &[(x0, y0, h00), (x1, y0, h10), (x1, y1, h11), (x0, y1, h01)],
+        Paint::dim(Material::Moss, dim),
+    );
     if open(Side::East) {
-        p.face(&[(x1, y0, base), (x1, y1, base), (x1, y1, h11), (x1, y0, h10)], rock);
+        p.face(
+            &[(x1, y0, base), (x1, y1, base), (x1, y1, h11), (x1, y0, h10)],
+            rock,
+        );
     }
     if open(Side::West) {
-        p.face(&[(x0, y0, base), (x0, y0, h00), (x0, y1, h01), (x0, y1, base)], rock);
+        p.face(
+            &[(x0, y0, base), (x0, y0, h00), (x0, y1, h01), (x0, y1, base)],
+            rock,
+        );
     }
     if open(Side::South) {
-        p.face(&[(x0, y1, base), (x0, y1, h01), (x1, y1, h11), (x1, y1, base)], rock);
+        p.face(
+            &[(x0, y1, base), (x0, y1, h01), (x1, y1, h11), (x1, y1, base)],
+            rock,
+        );
     }
     if open(Side::North) {
-        p.face(&[(x0, y0, base), (x1, y0, base), (x1, y0, h10), (x0, y0, h00)], rock);
+        p.face(
+            &[(x0, y0, base), (x1, y0, base), (x1, y0, h10), (x0, y0, h00)],
+            rock,
+        );
     }
 }
 
@@ -2567,7 +4270,10 @@ fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
         if !open(side) {
             continue;
         }
-        p.face(&side.rect(xf, yf, (0.0, 1.0), (footing - 0.25, top), 0.0), plaster);
+        p.face(
+            &side.rect(xf, yf, (0.0, 1.0), (footing - 0.25, top), 0.0),
+            plaster,
+        );
         for (a0, a1) in [(0.0, 0.07), (0.93, 1.0)] {
             p.face(&side.rect(xf, yf, (a0, a1), (footing, top), 0.006), beam);
         }
@@ -2575,14 +4281,35 @@ fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
             p.face(&side.rect(xf, yf, (0.0, 1.0), (h0, h1), 0.008), beam);
         }
         if side == Side::South && y == by1 && x == door_x {
-            p.face(&side.rect(xf, yf, (0.3, 0.7), (footing, z + 0.78), 0.012), frame_paint);
-            p.face(&side.rect(xf, yf, (0.34, 0.66), (footing, z + 0.74), 0.016), beam);
-            p.face(&side.rect(xf, yf, (0.58, 0.62), (z + 0.36, z + 0.4), 0.02), Paint::dim(Material::Flat(0xc9a24a), dim));
+            p.face(
+                &side.rect(xf, yf, (0.3, 0.7), (footing, z + 0.78), 0.012),
+                frame_paint,
+            );
+            p.face(
+                &side.rect(xf, yf, (0.34, 0.66), (footing, z + 0.74), 0.016),
+                beam,
+            );
+            p.face(
+                &side.rect(xf, yf, (0.58, 0.62), (z + 0.36, z + 0.4), 0.02),
+                Paint::dim(Material::Flat(0xc9a24a), dim),
+            );
         } else {
-            p.face(&side.rect(xf, yf, (0.3, 0.7), (z + 0.66, z + 1.0), 0.012), frame_paint);
-            p.face(&side.rect(xf, yf, (0.34, 0.66), (z + 0.7, z + 0.96), 0.016), glass);
-            p.face(&side.rect(xf, yf, (0.49, 0.51), (z + 0.7, z + 0.96), 0.02), frame_paint);
-            p.face(&side.rect(xf, yf, (0.34, 0.66), (z + 0.82, z + 0.84), 0.02), frame_paint);
+            p.face(
+                &side.rect(xf, yf, (0.3, 0.7), (z + 0.66, z + 1.0), 0.012),
+                frame_paint,
+            );
+            p.face(
+                &side.rect(xf, yf, (0.34, 0.66), (z + 0.7, z + 0.96), 0.016),
+                glass,
+            );
+            p.face(
+                &side.rect(xf, yf, (0.49, 0.51), (z + 0.7, z + 0.96), 0.02),
+                frame_paint,
+            );
+            p.face(
+                &side.rect(xf, yf, (0.34, 0.66), (z + 0.82, z + 0.84), 0.02),
+                frame_paint,
+            );
         }
         let (e0, e1) = match side {
             Side::East | Side::West => (yf, yf + 1.0),
@@ -2613,19 +4340,37 @@ fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
             }
             Side::South => {
                 let h = gable[0].1;
-                vec![(xf, e0, top), (xf, e0, h), (xf + 1.0, e0, h), (xf + 1.0, e0, top)]
+                vec![
+                    (xf, e0, top),
+                    (xf, e0, h),
+                    (xf + 1.0, e0, h),
+                    (xf + 1.0, e0, top),
+                ]
             }
             Side::North => {
                 let h = gable[0].1;
-                vec![(xf, e0, top), (xf + 1.0, e0, top), (xf + 1.0, e0, h), (xf, e0, h)]
+                vec![
+                    (xf, e0, top),
+                    (xf + 1.0, e0, top),
+                    (xf + 1.0, e0, h),
+                    (xf, e0, h),
+                ]
             }
         };
         p.face(&corners, plaster);
     }
     let xa = if open(Side::West) { xf - over } else { xf };
-    let xb = if open(Side::East) { xf + 1.0 + over } else { xf + 1.0 };
+    let xb = if open(Side::East) {
+        xf + 1.0 + over
+    } else {
+        xf + 1.0
+    };
     let ya = if open(Side::North) { yf - over } else { yf };
-    let yb = if open(Side::South) { yf + 1.0 + over } else { yf + 1.0 };
+    let yb = if open(Side::South) {
+        yf + 1.0 + over
+    } else {
+        yf + 1.0
+    };
     let mut cuts = vec![ya];
     if ridge > ya && ridge < yb {
         cuts.push(ridge);
@@ -2635,14 +4380,29 @@ fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
     for pair in cuts.windows(2) {
         let (ys, ye) = (pair[0], pair[1]);
         p.face(
-            &[(xa, ys, roof_at(ys)), (xb, ys, roof_at(ys)), (xb, ye, roof_at(ye)), (xa, ye, roof_at(ye))],
+            &[
+                (xa, ys, roof_at(ys)),
+                (xb, ys, roof_at(ys)),
+                (xb, ye, roof_at(ye)),
+                (xa, ye, roof_at(ye)),
+            ],
             roof,
         );
     }
     if (x, y) == (bx1, by0) {
         let chimney_top = roof_at(yf + 0.35) + 0.32;
-        draw_box(p, (xf + 0.6, yf + 0.25, top), (xf + 0.8, yf + 0.45, chimney_top), Paint::dim(Material::TownWall, dim));
-        draw_box(p, (xf + 0.57, yf + 0.22, chimney_top), (xf + 0.83, yf + 0.48, chimney_top + 0.05), Paint::dim(Material::Flat(0x4a4038), dim));
+        draw_box(
+            p,
+            (xf + 0.6, yf + 0.25, top),
+            (xf + 0.8, yf + 0.45, chimney_top),
+            Paint::dim(Material::TownWall, dim),
+        );
+        draw_box(
+            p,
+            (xf + 0.57, yf + 0.22, chimney_top),
+            (xf + 0.83, yf + 0.48, chimney_top + 0.05),
+            Paint::dim(Material::Flat(0x4a4038), dim),
+        );
     }
 }
 
@@ -2653,7 +4413,17 @@ fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, dim: bool) {
     let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
     soft_shadow(p, cx + 0.12, cy + 0.06, 0.5 * s, 0.42 * s);
     let world = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
-    draw_prism(p, (cx, cy, z - 0.05), (cx + lean * 0.3, cy, z + 0.82 * s), round(0.09 * s), round(0.055 * s), (1.0, 0.0, 0.0), 7, Paint::dim(Material::Bark, dim), false);
+    draw_prism(
+        p,
+        (cx, cy, z - 0.05),
+        (cx + lean * 0.3, cy, z + 0.82 * s),
+        round(0.09 * s),
+        round(0.055 * s),
+        (1.0, 0.0, 0.0),
+        7,
+        Paint::dim(Material::Bark, dim),
+        false,
+    );
     let leaves = Paint::dim(Material::Foliage, dim);
     let crown = cx + lean * 0.3;
     let lobes = [
@@ -2699,7 +4469,12 @@ fn draw_water(p: &mut Painter, view: &View, x: i32, y: i32, time_ms: u32) {
     let (xf, yf) = (x as f32, y as f32);
     let level = water_level(view, x, y);
     p.face(
-        &[(xf, yf, level), (xf + 1.0, yf, level), (xf + 1.0, yf + 1.0, level), (xf, yf + 1.0, level)],
+        &[
+            (xf, yf, level),
+            (xf + 1.0, yf, level),
+            (xf + 1.0, yf + 1.0, level),
+            (xf, yf + 1.0, level),
+        ],
         Paint::of(Material::Water(time_ms)),
     );
     let bank = Paint::of(Material::Earth);
@@ -2710,14 +4485,365 @@ fn draw_water(p: &mut Painter, view: &View, x: i32, y: i32, time_ms: u32) {
             continue;
         }
         let lip = match side {
-            Side::West => [(xf, yf, level), (xf, yf, corner_z(x, y)), (xf, y1, corner_z(x, y + 1)), (xf, y1, level)],
-            Side::East => [(x1, yf, level), (x1, y1, level), (x1, y1, corner_z(x + 1, y + 1)), (x1, yf, corner_z(x + 1, y))],
-            Side::North => [(xf, yf, level), (x1, yf, level), (x1, yf, corner_z(x + 1, y)), (xf, yf, corner_z(x, y))],
-            Side::South => [(xf, y1, level), (xf, y1, corner_z(x, y + 1)), (x1, y1, corner_z(x + 1, y + 1)), (x1, y1, level)],
+            Side::West => [
+                (xf, yf, level),
+                (xf, yf, corner_z(x, y)),
+                (xf, y1, corner_z(x, y + 1)),
+                (xf, y1, level),
+            ],
+            Side::East => [
+                (x1, yf, level),
+                (x1, y1, level),
+                (x1, y1, corner_z(x + 1, y + 1)),
+                (x1, yf, corner_z(x + 1, y)),
+            ],
+            Side::North => [
+                (xf, yf, level),
+                (x1, yf, level),
+                (x1, yf, corner_z(x + 1, y)),
+                (xf, yf, corner_z(x, y)),
+            ],
+            Side::South => [
+                (xf, y1, level),
+                (xf, y1, corner_z(x, y + 1)),
+                (x1, y1, corner_z(x + 1, y + 1)),
+                (x1, y1, level),
+            ],
         };
         let [a, b, c, d] = lip;
         p.face(&[d, c, b, a], bank);
     }
+}
+
+const LAMP_AT: (f32, f32) = (30.86, 6.82);
+const MILL_WHEEL_AT: (f32, f32) = (16.48, 42.55);
+const DRAUGHT_AT: (f32, f32) = (5.74, 9.72);
+const LOCKET_AT: (f32, f32) = (59.4, 22.62);
+const WAYSTONE_AT: (f32, f32) = (58.5, 24.22);
+const BANNER_AT: (f32, f32) = (5.62, 4.32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorldChange {
+    Lamp,
+    Mill,
+    Draught,
+    Locket,
+    Waymark,
+    Banner,
+}
+
+fn world_changes(you: &SelfView) -> Vec<WorldChange> {
+    let mut changes = Vec::new();
+    let done = |id| side_stage(&you.journal, id) == SideStage::Done;
+    if done(QuestId::Lantern) {
+        changes.push(WorldChange::Lamp);
+    }
+    if done(QuestId::Hides) {
+        changes.push(WorldChange::Mill);
+    }
+    if done(QuestId::Herbs) {
+        changes.push(WorldChange::Draught);
+    }
+    if done(QuestId::Locket) {
+        changes.push(WorldChange::Locket);
+    }
+    if done(QuestId::Waystone) {
+        changes.push(WorldChange::Waymark);
+    }
+    if you.quest == QuestStage::Done {
+        changes.push(WorldChange::Banner);
+    }
+    changes
+}
+
+fn within_reach(px: i32, py: i32, at: (f32, f32), reach: i32) -> bool {
+    chebyshev(px, py, at.0.floor() as i32, at.1.floor() as i32) <= reach
+}
+
+fn draw_quest_changes(
+    p: &mut Painter,
+    you: &SelfView,
+    time_secs: f32,
+    player: (i32, i32),
+    reach: i32,
+) {
+    for change in world_changes(you) {
+        let at = change_tile_f(change);
+        if !within_reach(player.0, player.1, at, reach) {
+            continue;
+        }
+        match change {
+            WorldChange::Lamp => draw_lamp_post(p, at.0, at.1),
+            WorldChange::Mill => draw_mill_wheel(p, at.0, at.1, time_secs),
+            WorldChange::Draught => draw_draught(p, at.0, at.1),
+            WorldChange::Locket => draw_locket_home(p, at.0, at.1),
+            WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
+            WorldChange::Banner => draw_town_banner(p, at.0, at.1),
+        }
+    }
+}
+
+fn change_tile_f(change: WorldChange) -> (f32, f32) {
+    match change {
+        WorldChange::Lamp => LAMP_AT,
+        WorldChange::Mill => MILL_WHEEL_AT,
+        WorldChange::Draught => DRAUGHT_AT,
+        WorldChange::Locket => LOCKET_AT,
+        WorldChange::Waymark => WAYSTONE_AT,
+        WorldChange::Banner => BANNER_AT,
+    }
+}
+
+fn draw_span(p: &mut Painter, a: P3, b: P3, paint: Paint) {
+    draw_box(
+        p,
+        (a.0.min(b.0), a.1.min(b.1), a.2.min(b.2)),
+        (a.0.max(b.0), a.1.max(b.1), a.2.max(b.2)),
+        paint,
+    );
+}
+
+fn draw_lamp_post(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    let wood = Paint::of(Material::Timber);
+    let iron = Paint::of(Material::Flat(0x2a2622));
+    draw_span(
+        p,
+        (x - 0.045, y - 0.045, z),
+        (x + 0.045, y + 0.045, z + 1.55),
+        wood,
+    );
+    draw_span(
+        p,
+        (x - 0.42, y - 0.025, z + 1.42),
+        (x + 0.045, y + 0.025, z + 1.52),
+        wood,
+    );
+    let hang = x - 0.34;
+    draw_prism(
+        p,
+        (hang, y, z + 1.42),
+        (hang, y, z + 1.24),
+        round(0.012),
+        round(0.012),
+        (1.0, 0.0, 0.0),
+        5,
+        iron,
+        false,
+    );
+    draw_hanging_lantern(p, (hang, y, z + 1.02));
+}
+
+fn draw_hanging_lantern(p: &mut Painter, at: P3) {
+    let (x, y, z) = at;
+    let frame = Paint::of(Material::Flat(0x2e2a26));
+    let glow = Paint::of(Material::Flat(0xffd36a));
+    draw_span(
+        p,
+        (x - 0.07, y - 0.07, z),
+        (x + 0.07, y + 0.07, z + 0.025),
+        frame,
+    );
+    draw_span(
+        p,
+        (x - 0.05, y - 0.05, z + 0.025),
+        (x + 0.05, y + 0.05, z + 0.16),
+        glow,
+    );
+    for (sx, sy) in [(-1.0_f32, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        draw_span(
+            p,
+            (x + sx * 0.045, y + sy * 0.045, z + 0.02),
+            (x + sx * 0.058, y + sy * 0.058, z + 0.17),
+            frame,
+        );
+    }
+    draw_span(
+        p,
+        (x - 0.075, y - 0.075, z + 0.16),
+        (x + 0.075, y + 0.075, z + 0.185),
+        frame,
+    );
+    draw_prism(
+        p,
+        (x, y - 0.035, z + 0.2),
+        (x, y + 0.035, z + 0.2),
+        round(0.008),
+        round(0.008),
+        UP,
+        4,
+        frame,
+        false,
+    );
+}
+
+fn draw_mill_wheel(p: &mut Painter, x: f32, y: f32, time_secs: f32) {
+    let z = surface_at(x, y) + 0.95;
+    let wood = Paint::of(Material::Timber);
+    let iron = Paint::of(Material::Flat(0x3a342c));
+    draw_prism(
+        p,
+        (x - 0.05, y, z),
+        (x + 0.07, y, z),
+        round(0.46),
+        round(0.46),
+        UP,
+        14,
+        wood,
+        true,
+    );
+    draw_prism(
+        p,
+        (x - 0.07, y, z),
+        (x + 0.09, y, z),
+        round(0.08),
+        round(0.08),
+        UP,
+        8,
+        iron,
+        true,
+    );
+    let spin = time_secs * 0.9;
+    for step in 0..4 {
+        let angle = spin + step as f32 * std::f32::consts::FRAC_PI_2;
+        let (dy, dz) = (angle.sin() * 0.4, angle.cos() * 0.4);
+        draw_prism(
+            p,
+            (x + 0.08, y - dy, z - dz),
+            (x + 0.08, y + dy, z + dz),
+            round(0.02),
+            round(0.02),
+            (1.0, 0.0, 0.0),
+            4,
+            iron,
+            false,
+        );
+    }
+}
+
+fn draw_draught(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    let wood = Paint::of(Material::Timber);
+    let glass = Paint::of(Material::Flat(0x3d8f4a));
+    draw_span(
+        p,
+        (x - 0.12, y - 0.1, z),
+        (x + 0.12, y + 0.1, z + 0.08),
+        wood,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.08),
+        (x, y, z + 0.28),
+        round(0.055),
+        round(0.05),
+        (1.0, 0.0, 0.0),
+        8,
+        glass,
+        true,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.28),
+        (x, y, z + 0.38),
+        round(0.02),
+        round(0.018),
+        (1.0, 0.0, 0.0),
+        6,
+        Paint::of(Material::Flat(0x2f6d38)),
+        true,
+    );
+}
+
+fn draw_locket_home(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    let stone = Paint::of(Material::Rock);
+    let gold = Paint::of(Material::Flat(0xd8a93a));
+    draw_span(
+        p,
+        (x - 0.16, y - 0.12, z),
+        (x + 0.16, y + 0.12, z + 0.2),
+        stone,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.2),
+        (x, y, z + 0.46),
+        round(0.01),
+        round(0.01),
+        (1.0, 0.0, 0.0),
+        4,
+        gold,
+        false,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.46),
+        (x, y, z + 0.6),
+        round(0.04),
+        round(0.032),
+        (1.0, 0.0, 0.0),
+        8,
+        gold,
+        true,
+    );
+    draw_prism(
+        p,
+        (x, y, z + 0.5),
+        (x, y, z + 0.56),
+        round(0.016),
+        round(0.016),
+        (1.0, 0.0, 0.0),
+        6,
+        Paint::of(Material::Flat(0xb3263a)),
+        true,
+    );
+}
+
+fn draw_waystone(p: &mut Painter, x: f32, y: f32, lit: bool) {
+    let z = surface_at(x, y);
+    let stone = Paint::of(Material::Rock);
+    draw_span(
+        p,
+        (x - 0.18, y - 0.12, z),
+        (x + 0.18, y + 0.12, z + 0.14),
+        stone,
+    );
+    draw_span(
+        p,
+        (x - 0.1, y - 0.07, z + 0.14),
+        (x + 0.1, y + 0.07, z + 1.15),
+        stone,
+    );
+    if lit {
+        draw_span(
+            p,
+            (x - 0.13, y - 0.028, z + 0.52),
+            (x - 0.108, y + 0.028, z + 0.86),
+            Paint::of(Material::Flat(0xe4d2a1)),
+        );
+    }
+}
+
+fn draw_town_banner(p: &mut Painter, x: f32, y: f32) {
+    let z = surface_at(x, y);
+    draw_prism(
+        p,
+        (x, y, z),
+        (x, y, z + 1.7),
+        round(0.03),
+        round(0.022),
+        (1.0, 0.0, 0.0),
+        6,
+        Paint::of(Material::Timber),
+        false,
+    );
+    draw_span(
+        p,
+        (x, y - 0.015, z + 1.18),
+        (x + 0.42, y + 0.015, z + 1.62),
+        Paint::of(Material::Cloth(0x8a2a2e)),
+    );
 }
 
 fn draw_marker(p: &mut Painter, x: i32, y: i32) {
@@ -2806,6 +4932,143 @@ fn loot_on_tile(spots: &[LootSpot], x: i32, y: i32) -> Option<LootSpot> {
     spots.iter().find(|spot| spot.tile == (x, y)).copied()
 }
 
+fn resource_point(node: &ResourceView) -> (f32, f32, f32) {
+    let x = node.x as f32 + 0.5;
+    let y = node.y as f32 + 0.5;
+    let lift = match node.kind {
+        ResourceKind::Tree => 0.7,
+        ResourceKind::Rock => 0.18,
+        ResourceKind::Fishing => 0.04,
+    };
+    (x, y, surface_at(x, y) + lift)
+}
+
+fn resource_at<'a>(
+    nodes: &'a [ResourceView],
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    mouse: (f32, f32),
+) -> Option<&'a ResourceView> {
+    let mut best: Option<(f32, usize)> = None;
+    for (index, node) in nodes.iter().enumerate() {
+        let point = resource_point(node);
+        let Some(screen) = camera.project(point, focus, viewport) else {
+            continue;
+        };
+        let (dx, dy) = (screen.x - mouse.0, screen.y - mouse.1);
+        let dist2 = dx * dx + dy * dy;
+        let radius = (280.0 / screen.z.max(1.0)).clamp(22.0, 56.0);
+        if dist2 <= radius * radius && best.is_none_or(|(near, _)| dist2 < near) {
+            best = Some((dist2, index));
+        }
+    }
+    best.map(|(_, index)| &nodes[index])
+}
+
+fn resource_on_tile(nodes: &[ResourceView], x: i32, y: i32) -> Option<&ResourceView> {
+    nodes.iter().find(|node| node.x == x && node.y == y)
+}
+
+fn draw_resource(p: &mut Painter, node: &ResourceView, time_secs: f32) {
+    let x = node.x as f32;
+    let y = node.y as f32;
+    match node.kind {
+        ResourceKind::Tree => draw_resource_tree(p, x, y),
+        ResourceKind::Rock => draw_rock(p, x, y),
+        ResourceKind::Fishing => draw_fishing(p, x, y, time_secs),
+    }
+}
+
+fn draw_resource_tree(p: &mut Painter, x: f32, y: f32) {
+    let cx = x + 0.5;
+    let cy = y + 0.52;
+    let z = surface_at(cx, cy);
+    soft_shadow(p, cx, cy, 0.28, 0.22);
+    let trunk = Paint::of(Material::Flat(0x6b4428));
+    draw_prism(
+        p,
+        (cx, cy, z),
+        (cx, cy, z + 0.55),
+        (0.07, 0.07),
+        (0.05, 0.05),
+        (1.0, 0.15, 0.0),
+        6,
+        trunk,
+        false,
+    );
+    let axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
+    draw_ellipsoid(
+        p,
+        (cx, cy, z + 0.82),
+        axes,
+        (0.32, 0.3, 0.26),
+        8,
+        4,
+        FULL_TURN,
+        Paint::of(Material::Flat(0x2f6b34)),
+    );
+    draw_ellipsoid(
+        p,
+        (cx + 0.06, cy - 0.04, z + 1.05),
+        axes,
+        (0.18, 0.16, 0.14),
+        7,
+        3,
+        FULL_TURN,
+        Paint::of(Material::Flat(0x3e8a46)),
+    );
+}
+
+fn draw_rock(p: &mut Painter, x: f32, y: f32) {
+    let cx = x + 0.46;
+    let cy = y + 0.55;
+    let z = surface_at(cx, cy);
+    soft_shadow(p, x + 0.5, y + 0.55, 0.26, 0.2);
+    let axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
+    draw_ellipsoid(
+        p,
+        (cx, cy, z + 0.14),
+        axes,
+        (0.28, 0.22, 0.16),
+        8,
+        3,
+        FULL_TURN,
+        Paint::of(Material::Flat(0x6e6a64)),
+    );
+    draw_ellipsoid(
+        p,
+        (cx + 0.16, cy - 0.08, z + 0.08),
+        axes,
+        (0.14, 0.12, 0.1),
+        7,
+        3,
+        FULL_TURN,
+        Paint::of(Material::Flat(0x8d877e)),
+    );
+}
+
+fn draw_fishing(p: &mut Painter, x: f32, y: f32, time_secs: f32) {
+    let cx = x + 0.5;
+    let cy = y + 0.5;
+    let z = surface_at(cx, cy);
+    let axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
+    for index in 0..3 {
+        let phase = (time_secs * 1.4 + index as f32 * 0.33).fract();
+        let radius = 0.05 + phase * 0.16;
+        draw_ellipsoid(
+            p,
+            (cx, cy, z + 0.015 + phase * 0.01),
+            axes,
+            (radius, radius * 0.62, 0.008),
+            8,
+            2,
+            FULL_TURN,
+            Paint::of(Material::Flat(0xc5e6ee)),
+        );
+    }
+}
+
 fn hovered_loot(
     view: &View,
     camera: &Camera,
@@ -2824,7 +5087,13 @@ fn hovered_loot(
 
 fn loot_name(kind: ItemKind, count: u32) -> String {
     let name = match kind {
-        ItemKind::Coin => return if count == 1 { "1 Coin".into() } else { format!("{count} Coins") },
+        ItemKind::Coin => {
+            return if count == 1 {
+                "1 Coin".into()
+            } else {
+                format!("{count} Coins")
+            }
+        }
         ItemKind::Seal => "Seal",
         ItemKind::Meat => "Meat",
         ItemKind::Hide => "Hide",
@@ -2832,6 +5101,18 @@ fn loot_name(kind: ItemKind, count: u32) -> String {
         ItemKind::Locket => "Locket",
         ItemKind::Lantern => "Lantern",
         ItemKind::Bone => "Bone",
+        ItemKind::Axe => "Axe",
+        ItemKind::Pickaxe => "Pickaxe",
+        ItemKind::Rod => "Rod",
+        ItemKind::Log => "Log",
+        ItemKind::Ore => "Ore",
+        ItemKind::Fish => "Fish",
+        ItemKind::CookedFish => "Cooked fish",
+        ItemKind::Bar => "Bar",
+        ItemKind::Blade => "Blade",
+        ItemKind::Mail => "Mail",
+        ItemKind::Bow => "Bow",
+        ItemKind::Arrow => "Arrow",
     };
     if count > 1 {
         format!("{name} ({count})")
@@ -2846,6 +5127,367 @@ fn loot_label(kind: ItemKind, count: u32) -> HoverLabel {
     }
 }
 
+#[derive(Clone)]
+enum MenuAct {
+    Attack(u64),
+    Talk(u64),
+    Take { item: u64, tile: (i32, i32) },
+    Gather { node: u64, tile: (i32, i32) },
+    Walk(i32, i32),
+    Examine(String),
+    UseSlot(u8),
+    Split(u8),
+    Make { recipe: Recipe, tier: u8 },
+    Unequip(bool),
+    Sell(ItemKind),
+    Refuse(ItemKind),
+    Cancel,
+}
+
+#[derive(Clone)]
+struct MenuRow {
+    parts: Vec<(String, u32)>,
+    act: MenuAct,
+}
+
+impl MenuRow {
+    fn width(&self) -> i32 {
+        self.parts.iter().map(|(text, _)| text_width(text)).sum()
+    }
+
+    #[cfg(test)]
+    fn plain(&self) -> String {
+        self.parts.iter().map(|(text, _)| text.as_str()).collect()
+    }
+}
+
+struct ActionMenu {
+    rows: Vec<MenuRow>,
+    frame: HitBox,
+    row_h: i32,
+}
+
+impl ActionMenu {
+    fn row_at(&self, position: PhysicalPosition<f64>) -> Option<usize> {
+        if !self.frame.contains(position) {
+            return None;
+        }
+        let index = (position.y as i32 - (self.frame.y + 2)) / self.row_h;
+        (index >= 0 && (index as usize) < self.rows.len()).then_some(index as usize)
+    }
+}
+
+impl Sprite {
+    fn menu_rows(&self) -> Vec<MenuRow> {
+        let name = self.name.clone();
+        let color = kind_color(&self.kind);
+        let mut rows = Vec::new();
+        if self.kind != "player" {
+            let (verb, act) = if peaceful(&self.kind) {
+                ("Talk-to ", MenuAct::Talk(self.id))
+            } else {
+                ("Attack ", MenuAct::Attack(self.id))
+            };
+            rows.push(MenuRow {
+                parts: vec![(verb.into(), INK), (name.clone(), color)],
+                act,
+            });
+        }
+        rows.push(MenuRow {
+            parts: vec![("Examine ".into(), DIM), (name, color)],
+            act: MenuAct::Examine(examine_actor(&self.kind, &self.name)),
+        });
+        rows
+    }
+}
+
+fn ground_menu(item: &GroundItemView) -> Vec<MenuRow> {
+    let name = loot_name(item.kind, item.count);
+    let color = 0xe8a95a;
+    vec![
+        MenuRow {
+            parts: vec![("Take ".into(), INK), (name.clone(), color)],
+            act: MenuAct::Take {
+                item: item.id,
+                tile: (item.x, item.y),
+            },
+        },
+        MenuRow {
+            parts: vec![("Examine ".into(), DIM), (name, color)],
+            act: MenuAct::Examine(examine_item(item.kind).into()),
+        },
+    ]
+}
+
+fn examine_actor(kind: &str, name: &str) -> String {
+    match kind {
+        "wolf" => "A lean wolf with its ears back.".into(),
+        "bandit" => "A bandit working the barrow road.".into(),
+        "captain" => "The captain who holds the camp.".into(),
+        "boar" => "A boar, thick through the shoulder.".into(),
+        "rat" => "A rat nosing through the straw.".into(),
+        "skeleton" => "Bones that have not lain down.".into(),
+        "marshal" => "The marshal of the town.".into(),
+        "townsfolk" => format!("{name} lives in town."),
+        "miller" => "Hob keeps the mill.".into(),
+        "shop" => "Ned sells from his stall.".into(),
+        "apothecary" => "Willa mixes draughts.".into(),
+        "hermit" => "Oss keeps apart from the town.".into(),
+        "scout" => "Bram watches the north road.".into(),
+        "priest" => "Pellin tends the waystone.".into(),
+        "woodcutter" => "Holt cuts timber at the grove.".into(),
+        "mason" => "Sela sets stone at the quarry.".into(),
+        "fisher" => "Nim fishes the pond south of the mill.".into(),
+        "grovehand" => "Wren keeps the cabins beside Holt.".into(),
+        "quarryhand" => "Tam works the quarry beside Sela.".into(),
+        "pondhand" => "Dorr keeps the cabins by Nim's pond.".into(),
+        "player" => format!("{name} is another traveler."),
+        _ => format!("{name} stands here."),
+    }
+}
+
+fn change_tile(change: WorldChange) -> (i32, i32) {
+    let (x, y) = change_tile_f(change);
+    (x.floor() as i32, y.floor() as i32)
+}
+
+fn examine_change(change: WorldChange) -> (&'static str, &'static str) {
+    match change {
+        WorldChange::Lamp => ("Lamp post", "A lantern hangs from the post by Bram's camp."),
+        WorldChange::Mill => ("Mill wheel", "The mill wheel is turning."),
+        WorldChange::Draught => ("Draught", "Willa's draught sits finished."),
+        WorldChange::Locket => ("Locket", "Oss's locket hangs where he can see it."),
+        WorldChange::Waymark => ("Waystone", "The waystone bears a fresh mark."),
+        WorldChange::Banner => ("Banner", "A banner for a quiet valley."),
+    }
+}
+
+fn examine_item(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Coin => "Coins, warm from a pocket.",
+        ItemKind::Meat => "Meat, still good to eat.",
+        ItemKind::Hide => "A hide, stiff and heavy.",
+        ItemKind::Herb => "A bitter green herb.",
+        ItemKind::Locket => "A locket on a thin chain.",
+        ItemKind::Lantern => "A lantern with oil in it.",
+        ItemKind::Bone => "A dry bone.",
+        ItemKind::Seal => "A seal stamped with a rough mark.",
+        ItemKind::Axe => "An axe with a haft worn smooth.",
+        ItemKind::Pickaxe => "A pickaxe, heavy in the head.",
+        ItemKind::Rod => "A rod with line on the reel.",
+        ItemKind::Log => "A log, freshly cut.",
+        ItemKind::Ore => "A lump of ore.",
+        ItemKind::Fish => "A fish, still wet.",
+        ItemKind::CookedFish => "A fish, cooked through.",
+        ItemKind::Bar => "A bar of metal.",
+        ItemKind::Blade => "A blade with an edge on it.",
+        ItemKind::Mail => "A shirt of linked mail.",
+        ItemKind::Bow => "A bow strung and ready.",
+        ItemKind::Arrow => "An arrow with a wooden shaft.",
+    }
+}
+
+fn resource_rows(node: &ResourceView) -> Vec<MenuRow> {
+    let (verb, name, text, color) = match node.kind {
+        ResourceKind::Tree => ("Chop ", "Tree", "A tree with wood worth cutting.", 0x3d8a42),
+        ResourceKind::Rock => ("Mine ", "Rock", "A rock with ore in it.", 0x9a948c),
+        ResourceKind::Fishing => (
+            "Fish",
+            "Fishing spot",
+            "Fish break the surface here.",
+            0x7eb8d4,
+        ),
+    };
+    let action = if node.kind == ResourceKind::Fishing {
+        vec![(verb.into(), INK)]
+    } else {
+        vec![(verb.into(), INK), (name.into(), color)]
+    };
+    vec![
+        MenuRow {
+            parts: action,
+            act: MenuAct::Gather {
+                node: node.id,
+                tile: (node.x, node.y),
+            },
+        },
+        MenuRow {
+            parts: vec![("Examine ".into(), DIM), (name.into(), color)],
+            act: MenuAct::Examine(text.into()),
+        },
+    ]
+}
+
+fn tile_menu(view: &View, x: i32, y: i32, now: Instant) -> Vec<MenuRow> {
+    let tick = view.tick();
+    let mut npcs: Vec<&Sprite> = view
+        .npcs
+        .values()
+        .filter(|sprite| sprite_covers_tile(sprite, x, y, now, tick))
+        .collect();
+    npcs.sort_by_key(|sprite| sprite.id);
+    let mut others: Vec<&Sprite> = view
+        .others
+        .values()
+        .filter(|sprite| sprite_covers_tile(sprite, x, y, now, tick))
+        .collect();
+    others.sort_by_key(|sprite| sprite.id);
+    let mut items: Vec<&GroundItemView> = view
+        .ground
+        .iter()
+        .filter(|item| item.x == x && item.y == y)
+        .collect();
+    items.sort_by_key(|item| item.id);
+    let mut nodes: Vec<&ResourceView> = view
+        .resources
+        .iter()
+        .filter(|node| node.x == x && node.y == y)
+        .collect();
+    nodes.sort_by_key(|node| node.id);
+    let mut rows = Vec::new();
+    for node in nodes {
+        rows.extend(resource_rows(node));
+    }
+    for sprite in npcs.into_iter().chain(others) {
+        rows.extend(sprite.menu_rows());
+    }
+    for item in items {
+        rows.extend(ground_menu(item));
+    }
+    if let Some(you) = view.you.as_ref() {
+        for change in world_changes(you) {
+            let (cx, cy) = change_tile(change);
+            if cx == x && cy == y {
+                let (label, text) = examine_change(change);
+                rows.push(MenuRow {
+                    parts: vec![("Examine ".into(), DIM), (label.into(), BRASS)],
+                    act: MenuAct::Examine(text.into()),
+                });
+            }
+        }
+    }
+    if !view.wall_at(x, y) {
+        rows.push(MenuRow {
+            parts: vec![("Move here".into(), INK)],
+            act: MenuAct::Walk(x, y),
+        });
+    }
+    if rows.is_empty() {
+        return rows;
+    }
+    rows.push(MenuRow {
+        parts: vec![("Cancel".into(), DIM)],
+        act: MenuAct::Cancel,
+    });
+    rows
+}
+
+fn open_menu(rows: Vec<MenuRow>, at: (i32, i32), win_w: u32, win_h: u32) -> ActionMenu {
+    let row_h = LINE + 4;
+    let text_w = rows.iter().map(MenuRow::width).max().unwrap_or(40);
+    let w = text_w + 14;
+    let h = row_h * rows.len() as i32 + 4;
+    let max_x = win_w as i32 - 2;
+    let max_y = win_h as i32 - SAY_BAND - 2;
+    let mut x = at.0;
+    let mut y = at.1;
+    if x + w > max_x {
+        x = max_x - w;
+    }
+    if y + h > max_y {
+        y = at.1 - h;
+    }
+    if y + h > max_y {
+        y = max_y - h;
+    }
+    ActionMenu {
+        rows,
+        frame: HitBox {
+            x: x.max(2),
+            y: y.max(2),
+            w,
+            h,
+        },
+        row_h,
+    }
+}
+
+fn paint_menu(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    menu: &ActionMenu,
+    cursor: Option<PhysicalPosition<f64>>,
+) {
+    let frame = menu.frame;
+    hide_text_under(frame);
+    fill_rect(
+        buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME,
+    );
+    stroke_rect(
+        buffer,
+        width,
+        height,
+        frame.x,
+        frame.y,
+        frame.w,
+        frame.h,
+        CHROME_EDGE,
+    );
+    let hot = cursor.and_then(|position| menu.row_at(position));
+    for (index, row) in menu.rows.iter().enumerate() {
+        let y = frame.y + 2 + index as i32 * menu.row_h;
+        if hot == Some(index) {
+            fill_rect(
+                buffer,
+                width,
+                height,
+                frame.x + 2,
+                y,
+                frame.w - 4,
+                menu.row_h,
+                0x3a3428,
+            );
+        }
+        let mut x = frame.x + 7;
+        for (text, color) in &row.parts {
+            draw_text(x, y + 3, text, *color);
+            x += text_width(text);
+        }
+    }
+}
+
+fn draw_fire(p: &mut Painter, x: i32, y: i32, time_secs: f32) {
+    let (cx, cy) = (x as f32, y as f32);
+    let z = surface_at(cx + 0.5, cy + 0.5);
+    draw_box(
+        p,
+        (cx + 0.28, cy + 0.38, z),
+        (cx + 0.72, cy + 0.5, z + 0.05),
+        Paint::of(Material::Cloth(0x6b3a22)),
+    );
+    draw_box(
+        p,
+        (cx + 0.34, cy + 0.52, z),
+        (cx + 0.66, cy + 0.66, z + 0.05),
+        Paint::of(Material::Cloth(0x8a5a32)),
+    );
+    let flick = (time_secs * 8.0).sin().abs();
+    let top = z + 0.22 + flick * 0.08;
+    draw_box(
+        p,
+        (cx + 0.42, cy + 0.44, z + 0.04),
+        (cx + 0.58, cy + 0.58, top),
+        Paint::of(Material::Flat(0xff8a24)),
+    );
+    draw_box(
+        p,
+        (cx + 0.46, cy + 0.47, z + 0.1),
+        (cx + 0.54, cy + 0.54, top + 0.06),
+        Paint::of(Material::Flat(0xfff0a0)),
+    );
+}
+
 fn draw_loot(p: &mut Painter, spot: &LootSpot) {
     let (cx, cy) = (spot.x, spot.y);
     let z = surface_at(cx, cy);
@@ -2854,7 +5496,13 @@ fn draw_loot(p: &mut Painter, spot: &LootSpot) {
     let r = (-sin, cos, 0.0);
     let axes = [f, r, UP];
     let at = |along: f32, across: f32, up: f32| {
-        add((cx, cy, z), scale(add(add(scale(f, along), scale(r, across)), (0.0, 0.0, up)), LOOT_SCALE))
+        add(
+            (cx, cy, z),
+            scale(
+                add(add(scale(f, along), scale(r, across)), (0.0, 0.0, up)),
+                LOOT_SCALE,
+            ),
+        )
     };
     let k = |v: f32| v * LOOT_SCALE;
     let k3 = |v: P3| scale(v, LOOT_SCALE);
@@ -2863,75 +5511,504 @@ fn draw_loot(p: &mut Painter, spot: &LootSpot) {
     soft_shadow(p, cx, cy, k(0.13), k(0.1));
     match spot.kind {
         ItemKind::Coin => {
-            let places = [(0.0, 0.0, 0.0), (0.06, 0.035, 0.0), (-0.05, 0.04, 0.0), (0.01, 0.0, 0.02), (0.02, -0.05, 0.0), (0.03, 0.02, 0.04)];
+            let places = [
+                (0.0, 0.0, 0.0),
+                (0.06, 0.035, 0.0),
+                (-0.05, 0.04, 0.0),
+                (0.01, 0.0, 0.02),
+                (0.02, -0.05, 0.0),
+                (0.03, 0.02, 0.04),
+            ];
             for &(a, b, h) in places.iter().take(spot.count.clamp(1, 6) as usize) {
                 let base = at(a, b, h + 0.004);
-                draw_prism(p, base, add(base, (0.0, 0.0, k(0.018))), round(k(0.05)), round(k(0.05)), f, 10, flat(0xe2b340), true);
+                draw_prism(
+                    p,
+                    base,
+                    add(base, (0.0, 0.0, k(0.018))),
+                    round(k(0.05)),
+                    round(k(0.05)),
+                    f,
+                    10,
+                    flat(0xe2b340),
+                    true,
+                );
             }
         }
         ItemKind::Meat => {
-            draw_ellipsoid(p, at(0.0, 0.0, 0.045), axes, k3((0.1, 0.07, 0.045)), 9, 4, FULL_TURN, cloth(0x9c3b2e));
-            draw_ellipsoid(p, at(-0.02, 0.0, 0.07), axes, k3((0.06, 0.045, 0.02)), 8, 3, FULL_TURN, cloth(0xc0705a));
-            draw_prism(p, at(0.08, 0.0, 0.045), at(0.16, 0.0, 0.05), round(k(0.016)), round(k(0.013)), r, 6, flat(0xeee6d0), true);
-            draw_ellipsoid(p, at(0.17, 0.0, 0.05), axes, k3((0.022, 0.026, 0.022)), 6, 3, FULL_TURN, flat(0xeee6d0));
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.045),
+                axes,
+                k3((0.1, 0.07, 0.045)),
+                9,
+                4,
+                FULL_TURN,
+                cloth(0x9c3b2e),
+            );
+            draw_ellipsoid(
+                p,
+                at(-0.02, 0.0, 0.07),
+                axes,
+                k3((0.06, 0.045, 0.02)),
+                8,
+                3,
+                FULL_TURN,
+                cloth(0xc0705a),
+            );
+            draw_prism(
+                p,
+                at(0.08, 0.0, 0.045),
+                at(0.16, 0.0, 0.05),
+                round(k(0.016)),
+                round(k(0.013)),
+                r,
+                6,
+                flat(0xeee6d0),
+                true,
+            );
+            draw_ellipsoid(
+                p,
+                at(0.17, 0.0, 0.05),
+                axes,
+                k3((0.022, 0.026, 0.022)),
+                6,
+                3,
+                FULL_TURN,
+                flat(0xeee6d0),
+            );
         }
         ItemKind::Hide => {
-            draw_block(p, at(0.0, 0.0, 0.012), axes, k3((0.15, 0.11, 0.012)), cloth(0x9a7148));
-            draw_block(p, at(0.04, 0.0, 0.032), axes, k3((0.08, 0.1, 0.01)), cloth(0x7c5636));
-            draw_block(p, at(-0.12, 0.08, 0.01), axes, k3((0.035, 0.03, 0.01)), cloth(0x8a6440));
+            draw_block(
+                p,
+                at(0.0, 0.0, 0.012),
+                axes,
+                k3((0.15, 0.11, 0.012)),
+                cloth(0x9a7148),
+            );
+            draw_block(
+                p,
+                at(0.04, 0.0, 0.032),
+                axes,
+                k3((0.08, 0.1, 0.01)),
+                cloth(0x7c5636),
+            );
+            draw_block(
+                p,
+                at(-0.12, 0.08, 0.01),
+                axes,
+                k3((0.035, 0.03, 0.01)),
+                cloth(0x8a6440),
+            );
         }
         ItemKind::Herb => {
             for (a, b) in [(0.0, 0.0), (0.05, 0.04), (-0.04, 0.05)] {
                 let root = at(a * 0.4, b * 0.4, 0.005);
                 let tip = at(a + 0.02, b, 0.15);
-                draw_prism(p, root, tip, round(k(0.008)), round(k(0.005)), f, 4, flat(0x3f7a2e), false);
-                draw_ellipsoid(p, tip, axes, k3((0.035, 0.02, 0.012)), 6, 2, FULL_TURN, cloth(0x5d9a3c));
+                draw_prism(
+                    p,
+                    root,
+                    tip,
+                    round(k(0.008)),
+                    round(k(0.005)),
+                    f,
+                    4,
+                    flat(0x3f7a2e),
+                    false,
+                );
+                draw_ellipsoid(
+                    p,
+                    tip,
+                    axes,
+                    k3((0.035, 0.02, 0.012)),
+                    6,
+                    2,
+                    FULL_TURN,
+                    cloth(0x5d9a3c),
+                );
             }
         }
         ItemKind::Bone => {
-            draw_prism(p, at(-0.12, 0.0, 0.03), at(0.12, 0.0, 0.03), round(k(0.02)), round(k(0.02)), UP, 6, cloth(0xe8e0c8), false);
+            draw_prism(
+                p,
+                at(-0.12, 0.0, 0.03),
+                at(0.12, 0.0, 0.03),
+                round(k(0.02)),
+                round(k(0.02)),
+                UP,
+                6,
+                cloth(0xe8e0c8),
+                false,
+            );
             for end in [-0.13, 0.13] {
                 for side in [-0.022, 0.022] {
-                    draw_ellipsoid(p, at(end, side, 0.03), axes, k3((0.03, 0.028, 0.026)), 6, 3, FULL_TURN, cloth(0xe8e0c8));
+                    draw_ellipsoid(
+                        p,
+                        at(end, side, 0.03),
+                        axes,
+                        k3((0.03, 0.028, 0.026)),
+                        6,
+                        3,
+                        FULL_TURN,
+                        cloth(0xe8e0c8),
+                    );
                 }
             }
         }
         ItemKind::Locket => {
-            draw_ellipsoid(p, at(0.0, 0.0, 0.018), axes, k3((0.055, 0.045, 0.016)), 10, 3, FULL_TURN, flat(0xd8b24a));
-            draw_block(p, at(0.0, 0.0, 0.036), axes, k3((0.016, 0.014, 0.006)), flat(0xa8262a));
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.018),
+                axes,
+                k3((0.055, 0.045, 0.016)),
+                10,
+                3,
+                FULL_TURN,
+                flat(0xd8b24a),
+            );
+            draw_block(
+                p,
+                at(0.0, 0.0, 0.036),
+                axes,
+                k3((0.016, 0.014, 0.006)),
+                flat(0xa8262a),
+            );
             for i in 0..7 {
                 let (s, c) = (i as f32 / 6.0 * std::f32::consts::PI).sin_cos();
-                draw_block(p, at(0.06 + s * 0.09, c * 0.07, 0.006), axes, k3((0.008, 0.008, 0.005)), flat(0xc9a24a));
+                draw_block(
+                    p,
+                    at(0.06 + s * 0.09, c * 0.07, 0.006),
+                    axes,
+                    k3((0.008, 0.008, 0.005)),
+                    flat(0xc9a24a),
+                );
             }
         }
         ItemKind::Seal => {
-            draw_block(p, at(0.0, 0.05, 0.004), axes, k3((0.025, 0.1, 0.004)), cloth(0x5a1418));
+            draw_block(
+                p,
+                at(0.0, 0.05, 0.004),
+                axes,
+                k3((0.025, 0.1, 0.004)),
+                cloth(0x5a1418),
+            );
             let base = at(0.0, 0.0, 0.004);
-            draw_prism(p, base, add(base, (0.0, 0.0, k(0.026))), round(k(0.07)), round(k(0.066)), f, 12, cloth(0xa8262a), true);
+            draw_prism(
+                p,
+                base,
+                add(base, (0.0, 0.0, k(0.026))),
+                round(k(0.07)),
+                round(k(0.066)),
+                f,
+                12,
+                cloth(0xa8262a),
+                true,
+            );
             let boss = at(0.0, 0.0, 0.03);
-            draw_prism(p, boss, add(boss, (0.0, 0.0, k(0.008))), round(k(0.032)), round(k(0.03)), f, 10, flat(0xc9a24a), true);
+            draw_prism(
+                p,
+                boss,
+                add(boss, (0.0, 0.0, k(0.008))),
+                round(k(0.032)),
+                round(k(0.03)),
+                f,
+                10,
+                flat(0xc9a24a),
+                true,
+            );
         }
         ItemKind::Lantern => {
             let frame = flat(0x2e2a26);
             draw_block(p, at(0.0, 0.0, 0.012), axes, k3((0.06, 0.06, 0.012)), frame);
-            draw_block(p, at(0.0, 0.0, 0.08), axes, k3((0.045, 0.045, 0.055)), flat(0xffd36a));
+            draw_block(
+                p,
+                at(0.0, 0.0, 0.08),
+                axes,
+                k3((0.045, 0.045, 0.055)),
+                flat(0xffd36a),
+            );
             for (a, b) in [(-0.05, -0.05), (0.05, -0.05), (-0.05, 0.05), (0.05, 0.05)] {
                 draw_block(p, at(a, b, 0.08), axes, k3((0.008, 0.008, 0.06)), frame);
             }
-            draw_block(p, at(0.0, 0.0, 0.15), axes, k3((0.065, 0.065, 0.012)), frame);
-            draw_prism(p, at(0.0, -0.04, 0.16), at(0.0, 0.04, 0.16), round(k(0.006)), round(k(0.006)), UP, 4, frame, false);
+            draw_block(
+                p,
+                at(0.0, 0.0, 0.15),
+                axes,
+                k3((0.065, 0.065, 0.012)),
+                frame,
+            );
+            draw_prism(
+                p,
+                at(0.0, -0.04, 0.16),
+                at(0.0, 0.04, 0.16),
+                round(k(0.006)),
+                round(k(0.006)),
+                UP,
+                4,
+                frame,
+                false,
+            );
+        }
+        ItemKind::Axe => {
+            draw_prism(
+                p,
+                at(-0.08, 0.06, 0.02),
+                at(0.08, -0.06, 0.1),
+                round(k(0.018)),
+                round(k(0.016)),
+                UP,
+                5,
+                cloth(0x6b4428),
+                false,
+            );
+            draw_block(
+                p,
+                at(0.09, -0.07, 0.11),
+                axes,
+                k3((0.07, 0.02, 0.035)),
+                flat(0xc5ccd2),
+            );
+        }
+        ItemKind::Pickaxe => {
+            draw_prism(
+                p,
+                at(0.0, 0.08, 0.02),
+                at(0.0, -0.02, 0.12),
+                round(k(0.016)),
+                round(k(0.014)),
+                UP,
+                5,
+                cloth(0x6b4428),
+                false,
+            );
+            draw_prism(
+                p,
+                at(-0.09, -0.02, 0.12),
+                at(0.09, -0.02, 0.12),
+                round(k(0.012)),
+                round(k(0.02)),
+                f,
+                4,
+                flat(0xb7c0c8),
+                false,
+            );
+        }
+        ItemKind::Rod => {
+            draw_prism(
+                p,
+                at(-0.1, 0.06, 0.02),
+                at(0.1, -0.08, 0.05),
+                round(k(0.01)),
+                round(k(0.008)),
+                UP,
+                5,
+                cloth(0x8a5a32),
+                false,
+            );
+            draw_ellipsoid(
+                p,
+                at(-0.08, 0.05, 0.03),
+                axes,
+                k3((0.02, 0.02, 0.012)),
+                6,
+                3,
+                FULL_TURN,
+                flat(0x4a4038),
+            );
+        }
+        ItemKind::Log => {
+            draw_prism(
+                p,
+                at(-0.12, 0.0, 0.04),
+                at(0.12, 0.0, 0.04),
+                round(k(0.045)),
+                round(k(0.045)),
+                f,
+                8,
+                cloth(0x8a5a32),
+                true,
+            );
+            draw_prism(
+                p,
+                at(0.12, 0.0, 0.04),
+                at(0.125, 0.0, 0.04),
+                round(k(0.04)),
+                round(k(0.04)),
+                f,
+                8,
+                cloth(0xd2b48a),
+                true,
+            );
+        }
+        ItemKind::Ore => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.04),
+                axes,
+                k3((0.08, 0.06, 0.04)),
+                7,
+                3,
+                FULL_TURN,
+                flat(0x5c564e),
+            );
+            draw_ellipsoid(
+                p,
+                at(0.05, 0.03, 0.05),
+                axes,
+                k3((0.04, 0.03, 0.025)),
+                6,
+                3,
+                FULL_TURN,
+                flat(0x8a6238),
+            );
+        }
+        ItemKind::Fish => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.03),
+                axes,
+                k3((0.12, 0.04, 0.025)),
+                8,
+                3,
+                FULL_TURN,
+                cloth(0x6a8e9a),
+            );
+            draw_ellipsoid(
+                p,
+                at(-0.11, 0.0, 0.03),
+                axes,
+                k3((0.035, 0.03, 0.012)),
+                6,
+                3,
+                FULL_TURN,
+                cloth(0x4e7480),
+            );
+        }
+        ItemKind::CookedFish => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.03),
+                axes,
+                k3((0.12, 0.045, 0.028)),
+                8,
+                3,
+                FULL_TURN,
+                cloth(0xc46a32),
+            );
+            draw_ellipsoid(
+                p,
+                at(-0.1, 0.0, 0.035),
+                axes,
+                k3((0.03, 0.028, 0.014)),
+                6,
+                3,
+                FULL_TURN,
+                cloth(0x8a3e22),
+            );
+        }
+        ItemKind::Bar => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.03),
+                axes,
+                k3((0.1, 0.035, 0.02)),
+                8,
+                3,
+                FULL_TURN,
+                flat(0xc8c0b0),
+            );
+        }
+        ItemKind::Blade => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.04),
+                axes,
+                k3((0.02, 0.11, 0.012)),
+                6,
+                3,
+                FULL_TURN,
+                flat(0xd5dbe2),
+            );
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.07, 0.04),
+                axes,
+                k3((0.045, 0.012, 0.012)),
+                6,
+                2,
+                FULL_TURN,
+                cloth(0x6b4428),
+            );
+        }
+        ItemKind::Mail => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.05),
+                axes,
+                k3((0.07, 0.05, 0.04)),
+                8,
+                3,
+                FULL_TURN,
+                flat(0x9aa4ae),
+            );
+        }
+        ItemKind::Bow => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.05),
+                axes,
+                k3((0.03, 0.1, 0.012)),
+                8,
+                3,
+                FULL_TURN,
+                cloth(0x8a5a32),
+            );
+        }
+        ItemKind::Arrow => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.025),
+                axes,
+                k3((0.12, 0.012, 0.008)),
+                6,
+                2,
+                FULL_TURN,
+                cloth(0xc4a574),
+            );
+            draw_ellipsoid(
+                p,
+                at(0.1, 0.0, 0.03),
+                axes,
+                k3((0.02, 0.016, 0.01)),
+                5,
+                2,
+                FULL_TURN,
+                flat(0xd5dbe2),
+            );
         }
     }
 }
 
 fn draw_tile_fill(p: &mut Painter, x: f32, y: f32, lift: f32, color: u32, blend: f32) {
     p.face(
-        &[lay(x + 0.08, y + 0.08, lift), lay(x + 0.92, y + 0.08, lift), lay(x + 0.92, y + 0.92, lift), lay(x + 0.08, y + 0.92, lift)],
+        &[
+            lay(x + 0.08, y + 0.08, lift),
+            lay(x + 0.92, y + 0.08, lift),
+            lay(x + 0.92, y + 0.92, lift),
+            lay(x + 0.08, y + 0.92, lift),
+        ],
         Paint::glaze(Material::Flat(color), blend),
     );
 }
 
-fn draw_tile_outline(p: &mut Painter, x: f32, y: f32, lift: f32, color: u32, inset: f32, thickness: f32) {
+fn draw_tile_outline(
+    p: &mut Painter,
+    x: f32,
+    y: f32,
+    lift: f32,
+    color: u32,
+    inset: f32,
+    thickness: f32,
+) {
     let x1 = x + 1.0;
     let y1 = y + 1.0;
     let edges = [
@@ -2941,15 +6018,39 @@ fn draw_tile_outline(p: &mut Painter, x: f32, y: f32, lift: f32, color: u32, ins
         (x1 - inset - thickness, y + inset, x1 - inset, y1 - inset),
     ];
     for (x0, y0, x2, y2) in edges {
-        p.face(&[lay(x0, y0, lift), lay(x2, y0, lift), lay(x2, y2, lift), lay(x0, y2, lift)], Paint::of(Material::Flat(color)));
+        p.face(
+            &[
+                lay(x0, y0, lift),
+                lay(x2, y0, lift),
+                lay(x2, y2, lift),
+                lay(x0, y2, lift),
+            ],
+            Paint::of(Material::Flat(color)),
+        );
     }
 }
 
 fn draw_path_mark(p: &mut Painter, x: f32, y: f32) {
     let (cx, cy, lift) = (x + 0.5, y + 0.5, 0.05);
     let mark = Paint::of(Material::Flat(0xfff6dc));
-    p.face(&[lay(cx - 0.22, cy - 0.04, lift), lay(cx + 0.22, cy - 0.04, lift), lay(cx + 0.22, cy + 0.04, lift), lay(cx - 0.22, cy + 0.04, lift)], mark);
-    p.face(&[lay(cx - 0.04, cy - 0.22, lift), lay(cx + 0.04, cy - 0.22, lift), lay(cx + 0.04, cy + 0.22, lift), lay(cx - 0.04, cy + 0.22, lift)], mark);
+    p.face(
+        &[
+            lay(cx - 0.22, cy - 0.04, lift),
+            lay(cx + 0.22, cy - 0.04, lift),
+            lay(cx + 0.22, cy + 0.04, lift),
+            lay(cx - 0.22, cy + 0.04, lift),
+        ],
+        mark,
+    );
+    p.face(
+        &[
+            lay(cx - 0.04, cy - 0.22, lift),
+            lay(cx + 0.04, cy - 0.22, lift),
+            lay(cx + 0.04, cy + 0.22, lift),
+            lay(cx - 0.04, cy + 0.22, lift),
+        ],
+        mark,
+    );
 }
 
 fn draw_ring(p: &mut Painter, x: f32, y: f32) {
@@ -2994,7 +6095,12 @@ fn upscale(frame: &[u32], size: FrameSize, screen: &mut [u32]) {
     composite(frame, size, None, screen);
 }
 
-fn composite(frame: &[u32], size: FrameSize, scene: Option<(&SceneBuffer, &Layout)>, screen: &mut [u32]) {
+fn composite(
+    frame: &[u32],
+    size: FrameSize,
+    scene: Option<(&SceneBuffer, &Layout)>,
+    screen: &mut [u32],
+) {
     let s = size.scale as usize;
     let (fw, fh) = (size.width as usize, size.height as usize);
     let (sw, sh) = (size.screen_w as usize, size.screen_h as usize);
@@ -3003,7 +6109,9 @@ fn composite(frame: &[u32], size: FrameSize, scene: Option<(&SceneBuffer, &Layou
     let columns: Vec<usize> = match scene {
         Some((scene, layout)) => {
             let vw = layout.view_w.max(1) as usize;
-            (0..vw).map(|x| (x * scene.width / vw).min(scene.width - 1)).collect()
+            (0..vw)
+                .map(|x| (x * scene.width / vw).min(scene.width - 1))
+                .collect()
         }
         None => Vec::new(),
     };
@@ -3014,7 +6122,15 @@ fn composite(frame: &[u32], size: FrameSize, scene: Option<(&SceneBuffer, &Layou
         .collect();
     run_parallel(chunks, |(fy0, chunk)| {
         for (offset, rows) in chunk.chunks_mut(band).enumerate() {
-            compose_rows(frame, fw, s, sw, fy0 + offset, scene.map(|scene| (scene, &columns[..])), rows);
+            compose_rows(
+                frame,
+                fw,
+                s,
+                sw,
+                fy0 + offset,
+                scene.map(|scene| (scene, &columns[..])),
+                rows,
+            );
         }
     });
     screen[covered..sw * sh].fill(BG);
@@ -3164,7 +6280,12 @@ fn earth(x: f32, y: f32) -> u32 {
     let n = value_noise(x * 2.6, y * 2.6);
     let soil = mix_color(0x5d4a30, 0x7d6a44, n);
     let tufts = (value_noise(x * 1.3 + 4.0, y * 1.3) - 0.45).max(0.0) * 1.4;
-    grain(mix_color(soil, 0x5f7a36, tufts), x * 12.0, y * 12.0 + 3.0, 16.0)
+    grain(
+        mix_color(soil, 0x5f7a36, tufts),
+        x * 12.0,
+        y * 12.0 + 3.0,
+        16.0,
+    )
 }
 
 fn cobble(x: f32, y: f32) -> u32 {
@@ -3195,7 +6316,11 @@ fn bricks(x: f32, y: f32, z: f32, stone: u32, mortar: u32) -> u32 {
     let u = (x + y) * 2.1 + if row & 1 == 0 { 0.0 } else { 0.5 };
     let cell = hash2(u.floor() as i32, row);
     let (fu, fv) = (u.fract(), course.fract());
-    let face = mix_color(shift_color(stone, -14), stone, value_noise((x + y) * 5.0, z * 5.0));
+    let face = mix_color(
+        shift_color(stone, -14),
+        stone,
+        value_noise((x + y) * 5.0, z * 5.0),
+    );
     let face = shift_color(face, (cell & 15) as i32 - 8);
     let joint_u = 1.0 - (fu.min(1.0 - fu) / 0.05).min(1.0);
     let joint_v = 1.0 - (fv.min(1.0 - fv) / 0.08).min(1.0);
@@ -3208,7 +6333,12 @@ fn rock(x: f32, y: f32, z: f32) -> u32 {
     let base = shift_color(mix_color(0x5e5f57, 0x86826f, strata), band);
     let vein = value_noise((x - y) * 3.0 + 9.0, z * 3.5);
     let crack = 1.0 - ((vein - 0.5).abs() / 0.025).min(1.0);
-    grain(mix_color(base, 0x3a3832, crack * 0.45), (x + y) * 15.0, z * 15.0, 14.0)
+    grain(
+        mix_color(base, 0x3a3832, crack * 0.45),
+        (x + y) * 15.0,
+        z * 15.0,
+        14.0,
+    )
 }
 
 fn moss(x: f32, y: f32) -> u32 {
@@ -3218,12 +6348,22 @@ fn moss(x: f32, y: f32) -> u32 {
 
 fn plaster(x: f32, y: f32, z: f32) -> u32 {
     let n = value_noise((x + y) * 3.0, z * 3.0);
-    grain(mix_color(0xcfc4aa, 0xe6dec8, n), (x + y) * 18.0, z * 18.0, 10.0)
+    grain(
+        mix_color(0xcfc4aa, 0xe6dec8, n),
+        (x + y) * 18.0,
+        z * 18.0,
+        10.0,
+    )
 }
 
 fn timber(x: f32, y: f32, z: f32) -> u32 {
     let n = value_noise((x + y) * 2.0, z * 14.0);
-    grain(mix_color(0x45301e, 0x664730, n), (x + y) * 20.0, z * 3.0, 14.0)
+    grain(
+        mix_color(0x45301e, 0x664730, n),
+        (x + y) * 20.0,
+        z * 3.0,
+        14.0,
+    )
 }
 
 fn bark(x: f32, y: f32, z: f32) -> u32 {
@@ -3237,10 +6377,20 @@ fn roof(x: f32, y: f32, z: f32) -> u32 {
     let u = x * 4.0 + if row & 1 == 0 { 0.0 } else { 0.5 };
     let cell = hash2(u.floor() as i32, row);
     let tile = mix_color(0x7a3e2a, 0xa35a3a, (cell & 255) as f32 / 255.0);
-    let weathered = mix_color(tile, 0x5c6a3a, (value_noise(x * 1.5, y * 1.5 + z) - 0.6).max(0.0) * 1.2);
+    let weathered = mix_color(
+        tile,
+        0x5c6a3a,
+        (value_noise(x * 1.5, y * 1.5 + z) - 0.6).max(0.0) * 1.2,
+    );
     let fv = course.fract();
     let fu = u.fract();
-    let shade = if fv < 0.16 { -34 } else if fu < 0.05 { -20 } else { 0 };
+    let shade = if fv < 0.16 {
+        -34
+    } else if fu < 0.05 {
+        -20
+    } else {
+        0
+    };
     shift_color(weathered, shade)
 }
 
@@ -3259,9 +6409,13 @@ fn foliage(x: f32, y: f32, z: f32) -> u32 {
 
 fn water(x: f32, y: f32, ms: u32) -> u32 {
     let t = ms as f32 / 1000.0;
-    let ripple = ((x * 2.3 + t * 0.9).sin() + (y * 2.9 - t * 0.7).sin() + ((x + y) * 1.7 + t * 1.3).sin()) / 3.0;
+    let ripple =
+        ((x * 2.3 + t * 0.9).sin() + (y * 2.9 - t * 0.7).sin() + ((x + y) * 1.7 + t * 1.3).sin())
+            / 3.0;
     let base = mix_color(0x1f4d6b, 0x34728f, 0.5 + 0.5 * ripple);
-    let glint = ((x * 4.1 - y * 1.3 + t * 1.6).sin() * (y * 3.7 + t).sin()).max(0.0).powi(6);
+    let glint = ((x * 4.1 - y * 1.3 + t * 1.6).sin() * (y * 3.7 + t).sin())
+        .max(0.0)
+        .powi(6);
     mix_color(base, 0xdff2ff, glint * 0.6)
 }
 
@@ -3315,7 +6469,13 @@ fn player_aim(view: &View, now: Instant, tick: Duration) -> Option<(f32, f32)> {
     Some((sx - px, sy - py))
 }
 
-fn monster_aim(sprite: &Sprite, px: f32, py: f32, now: Instant, tick: Duration) -> Option<(f32, f32)> {
+fn monster_aim(
+    sprite: &Sprite,
+    px: f32,
+    py: f32,
+    now: Instant,
+    tick: Duration,
+) -> Option<(f32, f32)> {
     let hostile = matches!(sprite.kind.as_str(), "wolf" | "bandit" | "captain");
     if !hostile {
         return None;
@@ -3404,7 +6564,14 @@ fn pose_sprite(
     let mut swing = sprite.swing_started;
     let mut flinch = sprite.flinch_started;
     let placed = pose_for(
-        &mut facing, &motion, &mut swing, &mut flinch, now, tick, time_secs, aim,
+        &mut facing,
+        &motion,
+        &mut swing,
+        &mut flinch,
+        now,
+        tick,
+        time_secs,
+        aim,
     );
     sprite.facing_x = facing.0;
     sprite.facing_y = facing.1;
@@ -3415,17 +6582,49 @@ fn pose_sprite(
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Look {
-    Human { tunic: u32, trim: u32, skin: u32 },
-    Beast { fur: u32, dark: u32, size: f32, tusks: bool },
+    Human {
+        tunic: u32,
+        trim: u32,
+        skin: u32,
+    },
+    Beast {
+        fur: u32,
+        dark: u32,
+        size: f32,
+        tusks: bool,
+    },
 }
 
 fn npc_look(kind: &str) -> Look {
-    let human = |tunic, trim| Look::Human { tunic, trim, skin: SKIN };
+    let human = |tunic, trim| Look::Human {
+        tunic,
+        trim,
+        skin: SKIN,
+    };
     match kind {
-        "wolf" => Look::Beast { fur: FUR, dark: 0x3e2c1c, size: 1.0, tusks: false },
-        "boar" => Look::Beast { fur: 0x4a3222, dark: 0x2a1c14, size: 1.1, tusks: true },
-        "rat" => Look::Beast { fur: 0x7a6e62, dark: 0x463e36, size: 0.55, tusks: false },
-        "skeleton" => Look::Human { tunic: 0xc9c0a6, trim: 0xbdb39a, skin: 0xe3dcc6 },
+        "wolf" => Look::Beast {
+            fur: FUR,
+            dark: 0x3e2c1c,
+            size: 1.0,
+            tusks: false,
+        },
+        "boar" => Look::Beast {
+            fur: 0x4a3222,
+            dark: 0x2a1c14,
+            size: 1.1,
+            tusks: true,
+        },
+        "rat" => Look::Beast {
+            fur: 0x7a6e62,
+            dark: 0x463e36,
+            size: 0.55,
+            tusks: false,
+        },
+        "skeleton" => Look::Human {
+            tunic: 0xc9c0a6,
+            trim: 0xbdb39a,
+            skin: 0xe3dcc6,
+        },
         "bandit" => human(0x3a2a32, 0x1a1218),
         "marshal" => human(0x8d3a38, 0xe2b340),
         "captain" => human(0x2c3344, 0xc4a15a),
@@ -3436,6 +6635,12 @@ fn npc_look(kind: &str) -> Look {
         "hermit" => human(0x6b5a44, 0xc8c8c0),
         "scout" => human(0x8a6236, 0x2e2418),
         "priest" => human(0xe8e2d0, 0xc9a24a),
+        "woodcutter" => human(0x2f6b3a, 0x6b4a2a),
+        "mason" => human(0x5c6a78, 0xa85a3a),
+        "fisher" => human(0x2a6a8a, 0xc4d4c8),
+        "grovehand" => human(0x4a7a3a, 0x6a5030),
+        "quarryhand" => human(0x7a6452, 0x3e342c),
+        "pondhand" => human(0x3a7a6a, 0xd4e4dc),
         _ => human(0x8a8a8a, 0x4a4a4a),
     }
 }
@@ -3460,8 +6665,14 @@ fn walk_path(view: &View, start: (i32, i32), goal: (i32, i32)) -> Vec<(i32, i32)
     parent[index(start.0, start.1) as usize] = index(start.0, start.1);
     let mut queue = VecDeque::from([start]);
     let dirs = [
-        (1, 0), (-1, 0), (0, 1), (0, -1),
-        (1, 1), (1, -1), (-1, 1), (-1, -1),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (1, -1),
+        (-1, 1),
+        (-1, -1),
     ];
     let mut found = false;
     while let Some((x, y)) = queue.pop_front() {
@@ -3589,7 +6800,78 @@ fn paint_bar(
         bar_w * hp.clamp(0, max_hp) / max_hp
     };
     fill_rect(buffer, width, height, wx - bar_w / 2, wy, bar_w, 3, HP_BACK);
-    fill_rect(buffer, width, height, wx - bar_w / 2, wy, filled, 3, HP_FILL);
+    fill_rect(
+        buffer,
+        width,
+        height,
+        wx - bar_w / 2,
+        wy,
+        filled,
+        3,
+        HP_FILL,
+    );
+}
+
+fn paint_quest_marks(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    layout: &Layout,
+    view: &View,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    now: Instant,
+    time_secs: f32,
+) {
+    let Some(you) = view.you.as_ref() else {
+        return;
+    };
+    let tick = view.tick();
+    for sprite in view.npcs.values() {
+        if !offers_quest(you, &sprite.kind) {
+            continue;
+        }
+        let (x, y) = sprite.motion.at(now, tick);
+        paint_quest_glyph(
+            buffer,
+            width,
+            height,
+            layout,
+            camera,
+            focus,
+            viewport,
+            (x + 0.5, y + 0.5, ground::foot_z(x, y) + 1.55),
+            time_secs,
+        );
+    }
+}
+
+fn paint_quest_glyph(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    layout: &Layout,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    point: (f32, f32, f32),
+    time_secs: f32,
+) {
+    let Some(screen) = camera.project(point, focus, viewport) else {
+        return;
+    };
+    if screen.x < viewport.x
+        || screen.y < viewport.y
+        || screen.x >= viewport.x + viewport.w
+        || screen.y >= viewport.y + viewport.h
+    {
+        return;
+    }
+    let (wx, wy) = scene_to_window(layout, screen.x, screen.y);
+    let top = wy - 5 + ((time_secs * 3.0).sin() * 2.0).round() as i32;
+    fill_rect(buffer, width, height, wx - 1, top, 2, 7, HOVER);
+    fill_rect(buffer, width, height, wx - 1, top + 9, 2, 2, HOVER);
 }
 
 fn paint_popups(
@@ -3613,17 +6895,32 @@ fn paint_popups(
             continue;
         }
         let height_z = ground::foot_z(popup.x, popup.y) + 1.35;
-        let Some(screen) = camera.project((popup.x + 0.5, popup.y + 0.5, height_z), focus, viewport) else {
+        let Some(screen) =
+            camera.project((popup.x + 0.5, popup.y + 0.5, height_z), focus, viewport)
+        else {
             continue;
         };
         let (wx, wy) = scene_to_window(layout, screen.x, screen.y);
         let wy = wy - (age * 22.0) as i32 + splat_lift(popup.slot);
         let fade = (1.0 - age / 2.2).clamp(0.15, 1.0);
-        let bg = if popup.text == "0" { 0x16324e } else { 0x8d2218 };
+        let bg = if popup.text == "0" {
+            0x16324e
+        } else {
+            0x8d2218
+        };
         let bg = scale_color(bg, (fade * 100.0) as u32);
         let color = scale_color(popup.color, (fade * 100.0) as u32);
         let text_w = text_width_bold(&popup.text);
-        fill_rect(buffer, width, height, wx - text_w / 2 - 3, wy - 3, text_w + 6, LINE, bg);
+        fill_rect(
+            buffer,
+            width,
+            height,
+            wx - text_w / 2 - 3,
+            wy - 3,
+            text_w + 6,
+            LINE,
+            bg,
+        );
         draw_text_bold(wx - text_w / 2, wy, &popup.text, color);
     }
 }
@@ -3669,7 +6966,12 @@ fn paint_xp_gain(
     fill_rect(buffer, width, height, bar_x, bar_y, bar_w, LINE + 2, bg);
     stroke_rect(buffer, width, height, bar_x, bar_y, bar_w, LINE + 2, edge);
     let text_w = text_width_bold(&popup.text);
-    draw_text_bold(bar_x + (bar_w - text_w) / 2, bar_y + 4, &popup.text, scale_color(popup.color, (fade * 100.0) as u32));
+    draw_text_bold(
+        bar_x + (bar_w - text_w) / 2,
+        bar_y + 4,
+        &popup.text,
+        scale_color(popup.color, (fade * 100.0) as u32),
+    );
 }
 
 fn scene_to_window(layout: &Layout, sx: f32, sy: f32) -> (i32, i32) {
@@ -3699,6 +7001,12 @@ fn peaceful(kind: &str) -> bool {
             | "hermit"
             | "scout"
             | "priest"
+            | "woodcutter"
+            | "mason"
+            | "fisher"
+            | "grovehand"
+            | "quarryhand"
+            | "pondhand"
     )
 }
 
@@ -3820,7 +7128,15 @@ impl Camera {
         )
     }
 
-    fn axes(self, focus: (f32, f32, f32)) -> ((f32, f32, f32), (f32, f32, f32), (f32, f32, f32), (f32, f32, f32)) {
+    fn axes(
+        self,
+        focus: (f32, f32, f32),
+    ) -> (
+        (f32, f32, f32),
+        (f32, f32, f32),
+        (f32, f32, f32),
+        (f32, f32, f32),
+    ) {
         let eye = self.eye(focus);
         let forward = normalize(sub(focus, eye));
         let right = normalize(cross(forward, (0.0, 0.0, 1.0)));
@@ -3828,7 +7144,12 @@ impl Camera {
         (eye, right, up, forward)
     }
 
-    fn project(self, point: (f32, f32, f32), focus: (f32, f32, f32), viewport: Viewport) -> Option<Vert> {
+    fn project(
+        self,
+        point: (f32, f32, f32),
+        focus: (f32, f32, f32),
+        viewport: Viewport,
+    ) -> Option<Vert> {
         let (x, y, z) = self.lens(focus, viewport).project(point)?;
         Some(Vert { x, y, z })
     }
@@ -3846,7 +7167,13 @@ impl Camera {
         }
     }
 
-    fn ray(self, focus: (f32, f32, f32), viewport: Viewport, sx: f32, sy: f32) -> ((f32, f32, f32), (f32, f32, f32)) {
+    fn ray(
+        self,
+        focus: (f32, f32, f32),
+        viewport: Viewport,
+        sx: f32,
+        sy: f32,
+    ) -> ((f32, f32, f32), (f32, f32, f32)) {
         let (eye, right, up, forward) = self.axes(focus);
         let focal = viewport.h * 0.95;
         let cx = viewport.x + viewport.w * 0.5;
@@ -3899,7 +7226,9 @@ fn mix_color(a: u32, b: u32, t: f32) -> u32 {
 }
 
 const fn hash2(x: i32, y: i32) -> u32 {
-    let mut n = x.wrapping_mul(374761393).wrapping_add(y.wrapping_mul(668265263));
+    let mut n = x
+        .wrapping_mul(374761393)
+        .wrapping_add(y.wrapping_mul(668265263));
     n = (n ^ (n >> 13)).wrapping_mul(1274126177);
     (n ^ (n >> 16)) as u32
 }
@@ -3928,6 +7257,12 @@ fn kind_color(kind: &str) -> u32 {
         "hermit" => 0xb8a888,
         "scout" => 0xc8a26a,
         "priest" => 0xa8c8e8,
+        "woodcutter" => 0x3d8a42,
+        "mason" => 0x9aa4b0,
+        "fisher" => 0x5aa8c8,
+        "grovehand" => 0x6aaa55,
+        "quarryhand" => 0xb09070,
+        "pondhand" => 0x6ec4b0,
         "player" => OTHER,
         _ => INK,
     }
@@ -3954,6 +7289,84 @@ fn quest_marks(stage: QuestStage) -> &'static [&'static str] {
     }
 }
 
+fn offers_quest(you: &SelfView, kind: &str) -> bool {
+    match kind {
+        "marshal" => matches!(
+            you.quest,
+            QuestStage::NotStarted
+                | QuestStage::SealFound
+                | QuestStage::TurnedIn
+                | QuestStage::CaptainDown
+        ),
+        "miller" => side_offer(you, QuestId::Hides, ItemKind::Hide, 3),
+        "scout" => side_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
+        "apothecary" => side_offer(you, QuestId::Herbs, ItemKind::Herb, 2),
+        "hermit" => side_offer(you, QuestId::Locket, ItemKind::Locket, 1),
+        "priest" => journal_stage(you, QuestId::Waystone) == SideStage::NotStarted,
+        "woodcutter" => {
+            side_offer(you, QuestId::Timber, ItemKind::Log, 6)
+                || (journal_stage(you, QuestId::Timber) == SideStage::Done
+                    && gear_offer(you, QuestId::Watch, ItemKind::Bow, 0))
+        }
+        "mason" => {
+            side_offer(you, QuestId::Quarry, ItemKind::Ore, 4)
+                || (journal_stage(you, QuestId::Quarry) == SideStage::Done
+                    && gear_offer(you, QuestId::Edge, ItemKind::Blade, 0))
+                || (journal_stage(you, QuestId::Edge) == SideStage::Done
+                    && gear_offer(you, QuestId::Redblade, ItemKind::Blade, 1))
+        }
+        "fisher" => {
+            side_offer(you, QuestId::Catch, ItemKind::Fish, 3)
+                || (journal_stage(you, QuestId::Catch) == SideStage::Done
+                    && count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
+        }
+        _ => false,
+    }
+}
+
+fn gear_offer(you: &SelfView, id: QuestId, kind: ItemKind, min_tier: u8) -> bool {
+    match journal_stage(you, id) {
+        SideStage::NotStarted => true,
+        SideStage::Accepted => you
+            .slots
+            .iter()
+            .any(|slot| slot.kind == kind && slot.count > 0 && slot.tier >= min_tier),
+        SideStage::Done => false,
+    }
+}
+
+fn count_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> bool {
+    match journal_stage(you, id) {
+        SideStage::NotStarted => true,
+        SideStage::Accepted => carried(you, kind) >= need,
+        SideStage::Done => false,
+    }
+}
+
+fn side_offer(you: &SelfView, id: QuestId, kind: ItemKind, need: u32) -> bool {
+    match journal_stage(you, id) {
+        SideStage::NotStarted => true,
+        SideStage::Accepted => carried(you, kind) >= need,
+        SideStage::Done => false,
+    }
+}
+
+fn journal_stage(you: &SelfView, id: QuestId) -> SideStage {
+    you.journal
+        .iter()
+        .find(|progress| progress.id == id)
+        .map(|progress| progress.stage)
+        .unwrap_or(SideStage::NotStarted)
+}
+
+fn carried(you: &SelfView, kind: ItemKind) -> u32 {
+    you.slots
+        .iter()
+        .filter(|slot| slot.kind == kind)
+        .map(|slot| slot.count)
+        .sum()
+}
+
 fn quest_label(stage: QuestStage) -> &'static str {
     match stage {
         QuestStage::NotStarted => "not started",
@@ -3972,6 +7385,12 @@ fn xp_color(skill: Skill) -> u32 {
         Skill::Strength => 0x49b86a,
         Skill::Defence => 0x5aa0e0,
         Skill::Hitpoints => 0xd4c15a,
+        Skill::Woodcutting => 0x6d9a45,
+        Skill::Mining => 0xb08a62,
+        Skill::Fishing => 0x5aa8c8,
+        Skill::Woodworking => 0xc4a15a,
+        Skill::Blacksmithing => 0xc47a3a,
+        Skill::Cooking => 0xe07a4a,
     }
 }
 
@@ -3981,88 +7400,123 @@ fn skill_name(skill: Skill) -> &'static str {
         Skill::Strength => "Strength",
         Skill::Defence => "Defence",
         Skill::Hitpoints => "Hitpoints",
+        Skill::Woodcutting => "Woodcutting",
+        Skill::Mining => "Mining",
+        Skill::Fishing => "Fishing",
+        Skill::Woodworking => "Woodworking",
+        Skill::Blacksmithing => "Blacksmithing",
+        Skill::Cooking => "Cooking",
     }
 }
 
-struct PanelColumn {
-    name_y: i32,
-    hp_y: i32,
-    quest_y: i32,
-    quest_lines: Vec<String>,
-    journal_y: i32,
-    journal_lines: Vec<String>,
-    skill_y: i32,
-    coins_y: i32,
-    coins: u32,
-    bag_label_y: i32,
-    bag_y: i32,
-    after_bag: i32,
+struct TrackerLine {
+    text: String,
+    color: u32,
+    bold: bool,
 }
 
-fn panel_head() -> (i32, i32, i32) {
-    let title_y = MARGIN;
-    let status_y = title_y + LINE + 2;
-    (title_y, status_y, status_y + LINE + 6)
-}
+const SIDE_QUESTS: [(QuestId, &str, &str); 12] = [
+    (QuestId::Hides, "hides", "three boar hides for the miller"),
+    (
+        QuestId::Lantern,
+        "lantern",
+        "a lantern from Ned for the scout",
+    ),
+    (QuestId::Herbs, "herbs", "two herbs for the apothecary"),
+    (
+        QuestId::Locket,
+        "locket",
+        "the hermit's locket from the shrine",
+    ),
+    (
+        QuestId::Waystone,
+        "waystone",
+        "stand on the waystone east of the barrow",
+    ),
+    (QuestId::Timber, "timber", "six logs for Holt"),
+    (QuestId::Quarry, "quarry", "four ore for Sela"),
+    (QuestId::Catch, "catch", "three fish for Nim"),
+    (QuestId::Watch, "watch", "a bow for Holt's watch"),
+    (QuestId::Edge, "edge", "a blade for Sela's gate"),
+    (QuestId::Supper, "supper", "three cooked fish for Nim"),
+    (QuestId::Redblade, "redblade", "a redmetal blade for Sela"),
+];
 
-fn panel_column(you: &SelfView, panel_x: i32, win_w: u32) -> PanelColumn {
-    let mut y = panel_head().2;
-    let name_y = y;
-    y += LINE;
-    let hp_y = y;
-    y += LINE + 2;
-    let quest_lines = wrap(quest_objective(you.quest), panel_text_w(panel_x, win_w));
-    let quest_y = y;
-    y += quest_lines.len() as i32 * LINE + 4;
-    let journal_lines = side_lines(&you.journal);
-    let journal_y = y;
-    y += journal_lines.len() as i32 * LINE;
-    if !journal_lines.is_empty() {
-        y += 4;
-    }
-    let skill_y = y;
-    y += you.skills.len() as i32 * LINE + 6;
-    let coins = coin_total(&you.slots);
-    let coins_y = y;
-    y += LINE + 2;
-    let bag_label_y = y;
-    y += LINE + 2;
-    let bag_y = y;
-    y += INV_ROWS * SLOT_PX + 8;
-    PanelColumn {
-        name_y,
-        hp_y,
-        quest_y,
-        quest_lines,
-        journal_y,
-        journal_lines,
-        skill_y,
-        coins_y,
-        coins,
-        bag_label_y,
-        bag_y,
-        after_bag: y,
-    }
-}
-
-fn side_lines(journal: &[QuestProgress]) -> Vec<String> {
+fn side_stage(journal: &[QuestProgress], id: QuestId) -> SideStage {
     journal
         .iter()
-        .filter_map(|progress| {
-            let name = match progress.id {
-                QuestId::Hides => "hides",
-                QuestId::Lantern => "lantern",
-                QuestId::Herbs => "herbs",
-                QuestId::Locket => "locket",
-                QuestId::Waystone => "waystone",
-            };
-            match progress.stage {
-                SideStage::NotStarted => None,
-                SideStage::Accepted => Some(format!("{name} underway")),
-                SideStage::Done => Some(format!("{name} done")),
-            }
-        })
-        .collect()
+        .find(|progress| progress.id == id)
+        .map(|progress| progress.stage)
+        .unwrap_or(SideStage::NotStarted)
+}
+
+fn push_wrapped(lines: &mut Vec<TrackerLine>, text: &str, max_w: i32, color: u32) {
+    for line in wrap(text, max_w) {
+        lines.push(TrackerLine {
+            text: line,
+            color,
+            bold: false,
+        });
+    }
+}
+
+fn quest_tracker(you: &SelfView, max_w: i32) -> Vec<TrackerLine> {
+    let mut lines = Vec::new();
+    if you.quest == QuestStage::Done {
+        lines.push(TrackerLine {
+            text: "Barrow Road".into(),
+            color: DIM,
+            bold: false,
+        });
+    } else if you.quest != QuestStage::NotStarted {
+        lines.push(TrackerLine {
+            text: "Barrow Road".into(),
+            color: 0xe4d2a1,
+            bold: true,
+        });
+        push_wrapped(&mut lines, quest_objective(you.quest), max_w, 0xe4d2a1);
+    }
+    for (id, _, objective) in SIDE_QUESTS {
+        if side_stage(&you.journal, id) == SideStage::Accepted {
+            push_wrapped(&mut lines, objective, max_w, 0xe4d2a1);
+        }
+    }
+    for (id, name, _) in SIDE_QUESTS {
+        if side_stage(&you.journal, id) == SideStage::Done {
+            lines.push(TrackerLine {
+                text: format!("{name} done"),
+                color: DIM,
+                bold: false,
+            });
+        }
+    }
+    lines
+}
+
+fn tracker_lines_that_fit(you: &SelfView, max_w: i32) -> Vec<TrackerLine> {
+    let mut shown = Vec::new();
+    let mut y = 0;
+    let bottom = INV_ROWS * SLOT_PX;
+    for line in quest_tracker(you, max_w) {
+        if y + LINE > bottom {
+            break;
+        }
+        shown.push(line);
+        y += LINE;
+    }
+    shown
+}
+
+fn draw_quest_tracker(panel_x: i32, top: i32, you: &SelfView, max_w: i32) {
+    let mut y = top;
+    for line in tracker_lines_that_fit(you, max_w) {
+        if line.bold {
+            draw_text_bold(panel_x, y, &line.text, line.color);
+        } else {
+            draw_text(panel_x, y, &line.text, line.color);
+        }
+        y += LINE;
+    }
 }
 
 fn coin_total(slots: &[barrow_road::proto::SlotState]) -> u32 {
@@ -4073,23 +7527,7 @@ fn coin_total(slots: &[barrow_road::proto::SlotState]) -> u32 {
         .sum()
 }
 
-fn bag_top(view: &View, panel_x: i32, win_w: u32) -> i32 {
-    let Some(you) = &view.you else {
-        return panel_head().2;
-    };
-    panel_column(you, panel_x, win_w).bag_y
-}
-
-fn paint_panel_frame(buffer: &mut [u32], width: u32, height: u32, layout: &Layout) {
-    let x = layout.view_w;
-    let w = width as i32 - x;
-    let h = height as i32 - SAY_BAND;
-    hide_text_under(HitBox { x, y: 0, w, h });
-    fill_rect(buffer, width, height, x, 0, w, h, CHROME);
-    stroke_rect(buffer, width, height, x, 0, w, h, CHROME_EDGE);
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HitBox {
     x: i32,
     y: i32,
@@ -4107,16 +7545,19 @@ impl HitBox {
 
 struct DialogueChrome {
     frame: HitBox,
-    close: HitBox,
     name_at: (i32, i32),
     text_x: i32,
     text_y: i32,
     lines: Vec<String>,
+    labels: Vec<String>,
+    options: Vec<HitBox>,
+    continue_row: bool,
 }
 
 enum DialogueHit {
     Outside,
     Frame,
+    Choose(u8),
     Close,
 }
 
@@ -4125,42 +7566,60 @@ impl DialogueChrome {
         if !self.frame.contains(position) {
             return DialogueHit::Outside;
         }
-        if self.close.contains(position) {
-            return DialogueHit::Close;
+        if let Some(index) = self.options.iter().position(|row| row.contains(position)) {
+            if self.continue_row {
+                return DialogueHit::Close;
+            }
+            return DialogueHit::Choose(index as u8);
         }
         DialogueHit::Frame
     }
 }
 
-fn dialogue_chrome(layout: &Layout, win_h: u32, dialogue: &Dialogue) -> DialogueChrome {
-    let inset = 8;
+fn dialogue_chrome(layout: &Layout, dialogue: &Dialogue) -> DialogueChrome {
+    let frame = message_panel(layout);
     let pad = 8;
-    let x = inset;
-    let w = (layout.view_w - inset * 2).max(64);
-    let mut lines = wrap(&dialogue.text, (w - pad * 2).max(40));
-    let close_h = LINE + 4;
-    let name_h = LINE + 3;
-    let max_h = (layout.view_h * 42 / 100).clamp(88, 260);
-    while lines.len() > 1 && pad + name_h + lines.len() as i32 * LINE + 6 + close_h + pad > max_h {
-        lines.truncate(lines.len() - 1);
+    let text_w = (frame.w - pad * 2).max(40);
+    let continue_row = dialogue.options.is_empty();
+    let labels: Vec<String> = if continue_row {
+        vec!["Click to continue".into()]
+    } else {
+        dialogue.options.clone()
+    };
+    let option_h = LINE + 4;
+    let name_h = LINE + 2;
+    let text_top = frame.y + pad + name_h;
+    let reserved = labels.len() as i32 * option_h + 4 + pad;
+    let text_budget = (frame.y + frame.h - reserved - text_top).max(0);
+    let max_lines = (text_budget / LINE).max(0) as usize;
+    let mut lines = wrap(&dialogue.text, text_w);
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
     }
-    let h = pad + name_h + lines.len() as i32 * LINE + 6 + close_h + pad;
-    let bottom = win_h as i32 - SAY_BAND - 4;
-    let y = bottom - h;
-    let name_at = (x + pad, y + pad);
-    let close_w = text_width("Close") + 16;
+    let mut y = text_top + lines.len() as i32 * LINE + 4;
+    let mut options = Vec::new();
+    for _ in &labels {
+        if y + option_h > frame.y + frame.h - 2 {
+            break;
+        }
+        options.push(HitBox {
+            x: frame.x + 4,
+            y,
+            w: frame.w - 8,
+            h: option_h,
+        });
+        y += option_h;
+    }
+    let shown = options.len();
     DialogueChrome {
-        frame: HitBox { x, y, w, h },
-        close: HitBox {
-            x: x + w - pad - close_w,
-            y: y + h - pad - close_h,
-            w: close_w,
-            h: close_h,
-        },
-        name_at,
-        text_x: x + pad,
-        text_y: name_at.1 + name_h,
+        frame,
+        name_at: (frame.x + pad, frame.y + pad),
+        text_x: frame.x + pad,
+        text_y: text_top,
         lines,
+        labels: labels.into_iter().take(shown).collect(),
+        options,
+        continue_row,
     }
 }
 
@@ -4174,6 +7633,18 @@ fn item_title(kind: ItemKind) -> &'static str {
         ItemKind::Herb => "Herb",
         ItemKind::Locket => "Locket",
         ItemKind::Bone => "Bone",
+        ItemKind::Axe => "Axe",
+        ItemKind::Pickaxe => "Pickaxe",
+        ItemKind::Rod => "Rod",
+        ItemKind::Log => "Log",
+        ItemKind::Ore => "Ore",
+        ItemKind::Fish => "Fish",
+        ItemKind::CookedFish => "Cooked fish",
+        ItemKind::Bar => "Bar",
+        ItemKind::Blade => "Blade",
+        ItemKind::Mail => "Mail",
+        ItemKind::Bow => "Bow",
+        ItemKind::Arrow => "Arrow",
     }
 }
 
@@ -4194,7 +7665,10 @@ struct ShopWindow {
 
 impl ShopWindow {
     fn stock_at(&self, position: PhysicalPosition<f64>) -> Option<(HitBox, ItemKind, u32)> {
-        self.slots.iter().copied().find(|(cell, _, _)| cell.contains(position))
+        self.slots
+            .iter()
+            .copied()
+            .find(|(cell, _, _)| cell.contains(position))
     }
 }
 
@@ -4203,21 +7677,31 @@ fn shop_window(layout: &Layout, dialogue: &Dialogue) -> Option<ShopWindow> {
         return None;
     }
     let count = dialogue.shop.len() as i32;
-    let room = layout.view_w - 8 - SHOP_PAD * 2 + SHOP_GAP;
-    let cols = count.min(SHOP_COLS).min((room / (SHOP_CELL + SHOP_GAP)).max(1));
-    let rows = (count + cols - 1) / cols;
     let title = format!("{}'s Goods", dialogue.name);
     let close_w = text_width("Close") + 16;
-    let grid_w = cols * SHOP_CELL + (cols - 1) * SHOP_GAP;
-    let w = (grid_w + SHOP_PAD * 2)
-        .max(text_width_bold(&title) + close_w + SHOP_PAD * 3)
-        .max(text_width(SHOP_HINT) + SHOP_PAD * 2)
-        .min(layout.view_w - 8);
     let head_h = LINE + 8;
-    let grid_h = rows * SHOP_CELL + (rows - 1) * SHOP_GAP;
-    let h = SHOP_PAD + head_h + grid_h + 8 + LINE + SHOP_PAD;
+    let ceiling = message_panel(layout).y - 4;
+    let y_top = layout.view_y + (layout.view_h / 8).clamp(8, 72);
+    let mut fit = None;
+    for cell in (22..=SHOP_CELL).rev().step_by(2) {
+        let room = layout.view_w - 8 - SHOP_PAD * 2 + SHOP_GAP;
+        let cols = count.min(SHOP_COLS).min((room / (cell + SHOP_GAP)).max(1));
+        let rows = (count + cols - 1) / cols;
+        let grid_w = cols * cell + (cols - 1) * SHOP_GAP;
+        let grid_h = rows * cell + (rows - 1) * SHOP_GAP;
+        let w = (grid_w + SHOP_PAD * 2)
+            .max(text_width_bold(&title) + close_w + SHOP_PAD * 3)
+            .max(text_width(SHOP_HINT) + SHOP_PAD * 2)
+            .min(layout.view_w - 8);
+        let h = SHOP_PAD + head_h + grid_h + 8 + LINE + SHOP_PAD;
+        let y = y_top.min((ceiling - h).max(layout.view_y + 4));
+        if y + h <= ceiling {
+            fit = Some((cell, cols, w, h, y, grid_w, grid_h));
+            break;
+        }
+    }
+    let (cell, cols, w, h, y, grid_w, grid_h) = fit?;
     let x = layout.view_x + (layout.view_w - w) / 2;
-    let y = layout.view_y + (layout.view_h / 8).clamp(8, 72);
     let grid_x = x + (w - grid_w) / 2;
     let grid_y = y + SHOP_PAD + head_h;
     let slots = dialogue
@@ -4227,10 +7711,10 @@ fn shop_window(layout: &Layout, dialogue: &Dialogue) -> Option<ShopWindow> {
         .map(|(index, offer)| {
             let (col, row) = (index as i32 % cols, index as i32 / cols);
             let cell = HitBox {
-                x: grid_x + col * (SHOP_CELL + SHOP_GAP),
-                y: grid_y + row * (SHOP_CELL + SHOP_GAP),
-                w: SHOP_CELL,
-                h: SHOP_CELL,
+                x: grid_x + col * (cell + SHOP_GAP),
+                y: grid_y + row * (cell + SHOP_GAP),
+                w: cell,
+                h: cell,
             };
             (cell, offer.kind, offer.price)
         })
@@ -4256,12 +7740,15 @@ enum UiAction {
     Sell(ItemKind),
     Refuse(ItemKind),
     Use(u8),
+    Unequip(bool),
     Close,
     Block,
 }
 
 fn shopping(you: &SelfView) -> Option<&Dialogue> {
-    you.dialogue.as_ref().filter(|dialogue| !dialogue.shop.is_empty())
+    you.dialogue
+        .as_ref()
+        .filter(|dialogue| !dialogue.shop.is_empty())
 }
 
 fn sell_price(dialogue: &Dialogue, kind: ItemKind) -> Option<u32> {
@@ -4272,12 +7759,256 @@ fn sell_price(dialogue: &Dialogue, kind: ItemKind) -> Option<u32> {
         .map(|offer| offer.price)
 }
 
+struct BagDrag {
+    slot: u8,
+    origin: PhysicalPosition<f64>,
+}
+
+fn filled_bag_slot(
+    layout: &Layout,
+    view: &View,
+    sheet: Option<Sheet>,
+    position: PhysicalPosition<f64>,
+) -> Option<u8> {
+    if sheet != Some(Sheet::Inventory) {
+        return None;
+    }
+    let you = view.you.as_ref()?;
+    if shopping(you)
+        .and_then(|shop| shop_window(layout, shop))
+        .is_some_and(|window| window.frame.contains(position))
+    {
+        return None;
+    }
+    let bag = bag_chrome(layout);
+    let slot = slot_under(bag.grid_x, bag.grid_y, position)?;
+    you.slots
+        .iter()
+        .any(|item| item.index == slot && item.count > 0)
+        .then_some(slot)
+}
+
+fn worn_line_box(layout: &Layout) -> HitBox {
+    let bag = bag_chrome(layout);
+    HitBox {
+        x: bag.frame.x + 8,
+        y: bag.frame.y + 8 + LINE + 4,
+        w: bag.frame.w - 16,
+        h: LINE,
+    }
+}
+
+fn worn_text(you: &SelfView) -> String {
+    match (you.weapon, you.armor) {
+        (Some(weapon), Some(armor)) => {
+            format!("{}, {}", gear_label(&weapon), gear_label(&armor))
+        }
+        (Some(weapon), None) => gear_label(&weapon),
+        (None, Some(armor)) => gear_label(&armor),
+        (None, None) => "Nothing worn".into(),
+    }
+}
+
+fn gear_label(gear: &Gear) -> String {
+    match gear.kind {
+        ItemKind::Blade => format!("{} {} blade", grade_word(gear.grade), metal_word(gear.tier)),
+        ItemKind::Mail => format!("{} {} mail", grade_word(gear.grade), metal_word(gear.tier)),
+        ItemKind::Bow => format!("{} {} bow", grade_word(gear.grade), wood_word(gear.tier)),
+        _ => item_title(gear.kind).into(),
+    }
+}
+
+fn piece_label(item: &SlotState) -> String {
+    match item.kind {
+        ItemKind::Blade => format!("{} {} blade", grade_word(item.grade), metal_word(item.tier)),
+        ItemKind::Mail => format!("{} {} mail", grade_word(item.grade), metal_word(item.tier)),
+        ItemKind::Bow => format!("{} {} bow", grade_word(item.grade), wood_word(item.tier)),
+        ItemKind::Arrow => format!("{} arrows", wood_word(item.tier)),
+        ItemKind::CookedFish => "cooked fish".into(),
+        ItemKind::Bar => "bar".into(),
+        _ => item_title(item.kind).into(),
+    }
+}
+
+fn grade_word(grade: u8) -> &'static str {
+    match grade {
+        0 => "crude",
+        1 => "plain",
+        2 => "sound",
+        3 => "keen",
+        _ => "fine",
+    }
+}
+
+fn metal_word(tier: u8) -> &'static str {
+    match tier {
+        0 => "culm",
+        1 => "redmetal",
+        _ => "nightmetal",
+    }
+}
+
+fn wood_word(tier: u8) -> &'static str {
+    match tier {
+        0 => "pale",
+        1 => "thorn",
+        _ => "ironwood",
+    }
+}
+
+fn tier_need(tier: u8) -> u32 {
+    match tier {
+        0 => 1,
+        1 => 15,
+        2 => 30,
+        _ => u32::MAX,
+    }
+}
+
+fn skill_level_of(you: &SelfView, skill: Skill) -> u32 {
+    you.skills
+        .iter()
+        .find(|state| state.skill == skill)
+        .map(|state| state.level)
+        .unwrap_or(1)
+}
+
+fn craft_row(label: &str, recipe: Recipe, tier: u8) -> MenuRow {
+    MenuRow {
+        parts: vec![(label.into(), INK)],
+        act: MenuAct::Make { recipe, tier },
+    }
+}
+
+fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
+    if shopping(you).is_some() {
+        return Vec::new();
+    }
+    let mut rows = Vec::new();
+    match item.kind {
+        ItemKind::Log => {
+            rows.push(craft_row("Light a fire", Recipe::Fire, 0));
+            let level = skill_level_of(you, Skill::Woodworking);
+            for tier in 0..3u8 {
+                if level < tier_need(tier) {
+                    break;
+                }
+                let wood = wood_word(tier);
+                rows.push(craft_row(&format!("Craft a {wood} bow"), Recipe::Bow, tier));
+                rows.push(craft_row(
+                    &format!("Make {wood} arrows"),
+                    Recipe::Arrows,
+                    tier,
+                ));
+            }
+        }
+        ItemKind::Ore => rows.push(craft_row("Smelt a bar", Recipe::Smelt, 0)),
+        ItemKind::Fish => rows.push(craft_row("Cook the fish", Recipe::Cook, 0)),
+        ItemKind::Bar => {
+            let level = skill_level_of(you, Skill::Blacksmithing);
+            for tier in 0..3u8 {
+                if level < tier_need(tier) {
+                    break;
+                }
+                let metal = metal_word(tier);
+                rows.push(craft_row(
+                    &format!("Smith a {metal} blade"),
+                    Recipe::Blade,
+                    tier,
+                ));
+                rows.push(craft_row(
+                    &format!("Smith {metal} mail"),
+                    Recipe::Mail,
+                    tier,
+                ));
+            }
+        }
+        _ => {}
+    }
+    rows
+}
+
+fn bag_menu(you: &SelfView, slot: u8) -> Vec<MenuRow> {
+    let Some(item) = you
+        .slots
+        .iter()
+        .find(|item| item.index == slot && item.count > 0)
+    else {
+        return Vec::new();
+    };
+    let name = item_title(item.kind);
+    let mut rows = vec![primary_row(you, slot, item)];
+    rows.extend(craft_rows(you, item));
+    rows.push(MenuRow {
+        parts: vec![("Examine ".into(), DIM), (name.into(), 0xe8a95a)],
+        act: MenuAct::Examine(examine_item(item.kind).into()),
+    });
+    if item.count > 1 {
+        rows.push(MenuRow {
+            parts: vec![("Split".into(), INK)],
+            act: MenuAct::Split(slot),
+        });
+    }
+    rows.push(MenuRow {
+        parts: vec![("Cancel".into(), DIM)],
+        act: MenuAct::Cancel,
+    });
+    rows
+}
+
+fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
+    let name = item_title(item.kind);
+    match bag_action(you, slot) {
+        UiAction::Sell(kind) => {
+            let price = shopping(you)
+                .and_then(|shop| sell_price(shop, kind))
+                .unwrap_or(0);
+            MenuRow {
+                parts: vec![
+                    (format!("Sell {name}"), INK),
+                    (format!(" \u{2014} {price} coins"), 0xe2b340),
+                ],
+                act: MenuAct::Sell(kind),
+            }
+        }
+        UiAction::Refuse(kind) => MenuRow {
+            parts: vec![(format!("Use {name}"), INK)],
+            act: MenuAct::Refuse(kind),
+        },
+        _ if item.kind == ItemKind::Meat => MenuRow {
+            parts: vec![(format!("Eat {name}"), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+        _ if item.kind == ItemKind::CookedFish => MenuRow {
+            parts: vec![(format!("Eat {}", piece_label(item)), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+        _ if matches!(item.kind, ItemKind::Blade | ItemKind::Bow) => MenuRow {
+            parts: vec![(format!("Wield {}", piece_label(item)), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+        _ if item.kind == ItemKind::Mail => MenuRow {
+            parts: vec![(format!("Wear {}", piece_label(item)), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+        _ => MenuRow {
+            parts: vec![(format!("Use {name}"), INK)],
+            act: MenuAct::UseSlot(slot),
+        },
+    }
+}
+
 fn bag_action(you: &SelfView, slot: u8) -> UiAction {
-    let item = you.slots.iter().find(|item| item.index == slot && item.count > 0);
+    let item = you
+        .slots
+        .iter()
+        .find(|item| item.index == slot && item.count > 0);
     match (shopping(you), item) {
         (None, _) => UiAction::Use(slot),
         (Some(_), None) => UiAction::Block,
-        (Some(shop), Some(item)) if sell_price(shop, item.kind).is_some() => UiAction::Sell(item.kind),
+        (Some(shop), Some(item)) if sell_price(shop, item.kind).is_some() => {
+            UiAction::Sell(item.kind)
+        }
         (Some(_), Some(item)) => UiAction::Refuse(item.kind),
     }
 }
@@ -4285,7 +8016,7 @@ fn bag_action(you: &SelfView, slot: u8) -> UiAction {
 fn ui_action(
     layout: &Layout,
     you: &SelfView,
-    bag_top: i32,
+    sheet: Option<Sheet>,
     position: PhysicalPosition<f64>,
 ) -> Option<UiAction> {
     if let Some(window) = shopping(you).and_then(|shop| shop_window(layout, shop)) {
@@ -4299,13 +8030,29 @@ fn ui_action(
             return Some(UiAction::Block);
         }
     }
-    slot_under(layout.panel_x, bag_top, position).map(|slot| bag_action(you, slot))
+    if sheet != Some(Sheet::Inventory) {
+        return None;
+    }
+    if worn_line_box(layout).contains(position) {
+        if you.weapon.is_some() {
+            return Some(UiAction::Unequip(true));
+        }
+        if you.armor.is_some() {
+            return Some(UiAction::Unequip(false));
+        }
+        return Some(UiAction::Block);
+    }
+    let bag = bag_chrome(layout);
+    slot_under(bag.grid_x, bag.grid_y, position).map(|slot| bag_action(you, slot))
 }
 
 enum ItemHover {
     Nothing,
     Blocked,
-    Label { parts: Vec<(String, u32)>, cell: HitBox },
+    Label {
+        parts: Vec<(String, u32)>,
+        cell: HitBox,
+    },
 }
 
 fn bag_cell(panel_x: i32, top: i32, slot: u8) -> HitBox {
@@ -4318,7 +8065,12 @@ fn bag_cell(panel_x: i32, top: i32, slot: u8) -> HitBox {
     }
 }
 
-fn item_hover(layout: &Layout, you: &SelfView, bag_top: i32, position: PhysicalPosition<f64>) -> ItemHover {
+fn item_hover(
+    layout: &Layout,
+    you: &SelfView,
+    sheet: Option<Sheet>,
+    position: PhysicalPosition<f64>,
+) -> ItemHover {
     let price = |amount: u32| (format!(" \u{2014} {amount} coins"), 0xe2b340);
     let shop = shopping(you);
     if let Some(window) = shop.and_then(|shop| shop_window(layout, shop)) {
@@ -4330,13 +8082,21 @@ fn item_hover(layout: &Layout, you: &SelfView, bag_top: i32, position: PhysicalP
             return ItemHover::Blocked;
         }
     }
-    let Some(slot) = slot_under(layout.panel_x, bag_top, position) else {
+    if sheet != Some(Sheet::Inventory) {
+        return ItemHover::Nothing;
+    }
+    let bag = bag_chrome(layout);
+    let Some(slot) = slot_under(bag.grid_x, bag.grid_y, position) else {
         return ItemHover::Nothing;
     };
-    let Some(item) = you.slots.iter().find(|item| item.index == slot && item.count > 0) else {
+    let Some(item) = you
+        .slots
+        .iter()
+        .find(|item| item.index == slot && item.count > 0)
+    else {
         return ItemHover::Blocked;
     };
-    let cell = bag_cell(layout.panel_x, bag_top, slot);
+    let cell = bag_cell(bag.grid_x, bag.grid_y, slot);
     let name = item_title(item.kind);
     let parts = match shop.map(|shop| (shop, sell_price(shop, item.kind))) {
         Some((_, Some(value))) => vec![(format!("Sell {name}"), INK), price(value)],
@@ -4345,6 +8105,13 @@ fn item_hover(layout: &Layout, you: &SelfView, bag_top: i32, position: PhysicalP
             (format!(" \u{2014} {} won't buy this", shop.name), DIM),
         ],
         None if item.kind == ItemKind::Meat => vec![(format!("Eat {name}"), INK)],
+        None if item.kind == ItemKind::CookedFish => {
+            vec![(format!("Eat {}", piece_label(item)), INK)]
+        }
+        None if matches!(item.kind, ItemKind::Blade | ItemKind::Bow) => {
+            vec![(format!("Wield {}", piece_label(item)), INK)]
+        }
+        None if item.kind == ItemKind::Mail => vec![(format!("Wear {}", piece_label(item)), INK)],
         None => vec![(name.to_string(), INK)],
     };
     ItemHover::Label { parts, cell }
@@ -4362,18 +8129,23 @@ fn paint_item_hover(
     layout: &Layout,
     width: u32,
     height: u32,
-    view: &View,
+    _view: &View,
     you: &SelfView,
     position: PhysicalPosition<f64>,
+    sheet: Option<Sheet>,
 ) -> bool {
-    let top = bag_top(view, layout.panel_x, width);
-    let (parts, cell) = match item_hover(layout, you, top, position) {
+    let (parts, cell) = match item_hover(layout, you, sheet, position) {
         ItemHover::Nothing => return false,
         ItemHover::Blocked => return true,
         ItemHover::Label { parts, cell } => (parts, cell),
     };
     let label_w: i32 = parts.iter().map(|(text, _)| text_width(text)).sum();
-    let frame = ui_hover_box((position.x as i32, position.y as i32), label_w, width, height);
+    let frame = ui_hover_box(
+        (position.x as i32, position.y as i32),
+        label_w,
+        width,
+        height,
+    );
     overlay(Overlay::Edge(cell, HOVER));
     overlay(Overlay::Shade(frame, 0x0d0c0a, 0.86));
     overlay(Overlay::Edge(frame, CHROME_EDGE));
@@ -4395,15 +8167,39 @@ fn paint_item_hover(
 fn paint_shop_window(buffer: &mut [u32], width: u32, height: u32, window: &ShopWindow) {
     let frame = window.frame;
     hide_text_under(frame);
-    fill_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME);
-    stroke_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME_EDGE);
+    fill_rect(
+        buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME,
+    );
+    stroke_rect(
+        buffer,
+        width,
+        height,
+        frame.x,
+        frame.y,
+        frame.w,
+        frame.h,
+        CHROME_EDGE,
+    );
     draw_text_bold(window.title_at.0, window.title_at.1, &window.title, MARSHAL);
     let close = window.close;
-    fill_rect(buffer, width, height, close.x, close.y, close.w, close.h, 0x2a261f);
+    fill_rect(
+        buffer, width, height, close.x, close.y, close.w, close.h, 0x2a261f,
+    );
     draw_text(close.x + 8, close.y + (close.h - 8) / 2, "Close", INK);
     for &(cell, kind, _) in &window.slots {
-        fill_rect(buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f);
-        stroke_rect(buffer, width, height, cell.x, cell.y, cell.w, cell.h, CHROME_EDGE);
+        fill_rect(
+            buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f,
+        );
+        stroke_rect(
+            buffer,
+            width,
+            height,
+            cell.x,
+            cell.y,
+            cell.w,
+            cell.h,
+            CHROME_EDGE,
+        );
         paint_item_icon(kind, inset(cell, 3));
     }
     draw_text(window.hint_at.0, window.hint_at.1, SHOP_HINT, DIM);
@@ -4424,37 +8220,27 @@ fn paint_dialogue(
     height: u32,
     layout: &Layout,
     dialogue: &Dialogue,
+    cursor: Option<PhysicalPosition<f64>>,
 ) {
-    let chrome = dialogue_chrome(layout, height, dialogue);
-    let frame = chrome.frame;
-    hide_text_under(frame);
-    fill_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME);
-    stroke_rect(
-        buffer,
-        width,
-        height,
-        frame.x,
-        frame.y,
-        frame.w,
-        frame.h,
-        CHROME_EDGE,
-    );
+    let chrome = dialogue_chrome(layout, dialogue);
+    paint_chrome(buffer, width, height, chrome.frame);
     draw_text_bold(chrome.name_at.0, chrome.name_at.1, &dialogue.name, MARSHAL);
     for (index, line) in chrome.lines.iter().enumerate() {
-        draw_text(chrome.text_x, chrome.text_y + index as i32 * LINE, line, INK);
+        draw_text(
+            chrome.text_x,
+            chrome.text_y + index as i32 * LINE,
+            line,
+            INK,
+        );
     }
-    let close = chrome.close;
-    fill_rect(
-        buffer,
-        width,
-        height,
-        close.x,
-        close.y,
-        close.w,
-        close.h,
-        0x2a261f,
-    );
-    draw_text(close.x + 8, close.y + (close.h - 8) / 2, "Close", INK);
+    let hot =
+        cursor.and_then(|position| chrome.options.iter().position(|row| row.contains(position)));
+    for (index, (label, row)) in chrome.labels.iter().zip(&chrome.options).enumerate() {
+        if hot == Some(index) {
+            fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, 0x3a3428);
+        }
+        draw_text(row.x + 6, row.y + 3, label, INK);
+    }
     if let Some(window) = shop_window(layout, dialogue) {
         paint_shop_window(buffer, width, height, &window);
     }
@@ -4490,10 +8276,7 @@ fn hover_label(kind: &str, name: &str, level: u32, own: u32) -> HoverLabel {
 
 impl HoverLabel {
     fn text_w(&self) -> i32 {
-        self.parts
-            .iter()
-            .map(|(text, _)| text_width(text))
-            .sum()
+        self.parts.iter().map(|(text, _)| text_width(text)).sum()
     }
 }
 
@@ -4541,23 +8324,21 @@ fn paint_hover(
     viewport: Viewport,
     cursor: Option<PhysicalPosition<f64>>,
     now: Instant,
+    sheet: Option<Sheet>,
 ) {
     let (Some(position), Some(you)) = (cursor, view.you.as_ref()) else {
         return;
     };
-    if paint_item_hover(layout, width, height, view, you, position) {
+    if paint_item_hover(layout, width, height, view, you, position, sheet) {
+        return;
+    }
+    if blocks_ground(layout, sheet, Some(you), position) {
         return;
     }
     let px = position.x as i32 - layout.view_x;
     let py = position.y as i32 - layout.view_y;
     if px < 0 || py < 0 || px >= layout.view_w || py >= layout.view_h {
         return;
-    }
-    if let Some(dialogue) = &you.dialogue {
-        let chrome = dialogue_chrome(layout, height, dialogue);
-        if chrome.frame.contains(position) {
-            return;
-        }
     }
     let label = match hovered_actor(view, camera, focus, viewport, layout, position, now) {
         Some(sprite) => hover_label(&sprite.kind, &sprite.name, sprite.level, you.level),
@@ -4568,9 +8349,22 @@ fn paint_hover(
             loot_label(spot.kind, spot.count)
         }
     };
-    let frame = hover_box((position.x as i32, position.y as i32), label.text_w(), layout);
+    let frame = hover_box(
+        (position.x as i32, position.y as i32),
+        label.text_w(),
+        layout,
+    );
     blend_rect(buffer, width, height, frame, 0x0d0c0a, 0.78);
-    stroke_rect(buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME_EDGE);
+    stroke_rect(
+        buffer,
+        width,
+        height,
+        frame.x,
+        frame.y,
+        frame.w,
+        frame.h,
+        CHROME_EDGE,
+    );
     let mut x = frame.x + 5;
     for (text, color) in &label.parts {
         draw_text(x, frame.y + (frame.h - 8) / 2, text, *color);
@@ -4634,15 +8428,32 @@ fn draw_inventory(
 ) {
     for slot in 0..(INV_ROWS * INV_COLS) as u8 {
         let cell = bag_cell(panel_x, top, slot);
-        fill_rect(buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f);
-        let Some(item) = slots.iter().find(|item| item.index == slot && item.count > 0) else {
+        fill_rect(
+            buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f,
+        );
+        let Some(item) = slots
+            .iter()
+            .find(|item| item.index == slot && item.count > 0)
+        else {
             continue;
         };
         let counted = item.count > 1 || item.kind == ItemKind::Coin;
         let icon = inset(cell, 2);
         if counted {
-            paint_item_icon(item.kind, HitBox { y: icon.y + 4, h: icon.h - 3, ..icon });
-            draw_text(cell.x + 2, cell.y + 1, &stack_label(item.count), stack_color(item.count));
+            paint_item_icon(
+                item.kind,
+                HitBox {
+                    y: icon.y + 4,
+                    h: icon.h - 3,
+                    ..icon
+                },
+            );
+            draw_text(
+                cell.x + 2,
+                cell.y + 1,
+                &stack_label(item.count),
+                stack_color(item.count),
+            );
         } else {
             paint_item_icon(item.kind, icon);
         }
@@ -4682,7 +8493,9 @@ impl Shape {
                 let (sin, cos) = turn.sin_cos();
                 let (dx, dy) = (px - cx, py - cy);
                 let (lx, ly) = (dx * cos + dy * sin, -dx * sin + dy * cos);
-                ((lx / rx).powi(2) + (ly / ry).powi(2)).sqrt().mul_add(rx.min(ry), -rx.min(ry))
+                ((lx / rx).powi(2) + (ly / ry).powi(2))
+                    .sqrt()
+                    .mul_add(rx.min(ry), -rx.min(ry))
             }
             Shape::Ring((cx, cy), r, w) => {
                 (((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - r).abs() - w * 0.5
@@ -4703,7 +8516,7 @@ impl Shape {
 }
 
 const ICON_OUTLINE: u32 = 0x15110d;
-const ALL_ITEMS: [ItemKind; 8] = [
+const ALL_ITEMS: [ItemKind; 20] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -4712,6 +8525,18 @@ const ALL_ITEMS: [ItemKind; 8] = [
     ItemKind::Locket,
     ItemKind::Lantern,
     ItemKind::Seal,
+    ItemKind::Axe,
+    ItemKind::Pickaxe,
+    ItemKind::Rod,
+    ItemKind::Log,
+    ItemKind::Ore,
+    ItemKind::Fish,
+    ItemKind::CookedFish,
+    ItemKind::Bar,
+    ItemKind::Blade,
+    ItemKind::Mail,
+    ItemKind::Bow,
+    ItemKind::Arrow,
 ];
 
 fn item_index(kind: ItemKind) -> u8 {
@@ -4792,6 +8617,85 @@ fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             layers.push((Ellipse((0.39, 0.37), (0.08, 0.035), -0.5), 0xd8604f));
             layers
         }
+        ItemKind::Axe => vec![
+            (Capsule((0.62, 0.86), (0.36, 0.22), 0.045), 0x6b4428),
+            (Capsule((0.28, 0.16), (0.52, 0.34), 0.07), 0xc5ccd2),
+            (Ellipse((0.3, 0.18), (0.08, 0.05), 0.6), 0xeef2f4),
+            (Rect((0.42, 0.28), (0.05, 0.04), 0.01), 0x8d939a),
+        ],
+        ItemKind::Pickaxe => vec![
+            (Capsule((0.5, 0.9), (0.5, 0.28), 0.04), 0x6b4428),
+            (Capsule((0.18, 0.24), (0.82, 0.24), 0.035), 0xb7c0c8),
+            (Circle((0.16, 0.24), 0.055), 0xd5dbe0),
+            (Circle((0.84, 0.24), 0.055), 0x8d939a),
+        ],
+        ItemKind::Rod => vec![
+            (Capsule((0.22, 0.82), (0.78, 0.18), 0.028), 0x8a5a32),
+            (Circle((0.24, 0.74), 0.07), 0x3a342c),
+            (Ring((0.24, 0.74), 0.045, 0.02), 0xc9a24a),
+            (Capsule((0.78, 0.18), (0.7, 0.55), 0.012), 0xd8d2c4),
+        ],
+        ItemKind::Log => vec![
+            (Capsule((0.18, 0.5), (0.82, 0.5), 0.2), 0x8a5a32),
+            (Ellipse((0.18, 0.5), (0.1, 0.2), 0.0), 0xd2b48a),
+            (Ellipse((0.82, 0.5), (0.1, 0.2), 0.0), 0xd2b48a),
+            (Ring((0.18, 0.5), 0.08, 0.02), 0x6b4428),
+            (Ring((0.82, 0.5), 0.08, 0.02), 0x6b4428),
+        ],
+        ItemKind::Ore => vec![
+            (Circle((0.42, 0.58), 0.22), 0x5c564e),
+            (Circle((0.64, 0.46), 0.16), 0x6e675e),
+            (Circle((0.55, 0.7), 0.12), 0x3e3a36),
+            (Ellipse((0.36, 0.48), (0.06, 0.03), -0.4), 0xc47a3a),
+            (Circle((0.62, 0.4), 0.03), 0xe0a060),
+        ],
+        ItemKind::Fish => vec![
+            (Ellipse((0.48, 0.52), (0.28, 0.14), -0.3), 0x6a8e9a),
+            (Ellipse((0.78, 0.62), (0.1, 0.08), 0.8), 0x4e7480),
+            (Circle((0.32, 0.46), 0.035), 0x1c2428),
+            (Circle((0.31, 0.45), 0.012), 0xf4f7f8),
+            (Ellipse((0.46, 0.48), (0.08, 0.03), -0.3), 0x9ec4cc),
+        ],
+        ItemKind::CookedFish => vec![
+            (Ellipse((0.46, 0.54), (0.3, 0.16), 0.4), 0xc45a28),
+            (Ellipse((0.22, 0.38), (0.1, 0.08), -0.6), 0x8a3418),
+            (Ellipse((0.5, 0.5), (0.12, 0.05), 0.4), 0xe8a060),
+            (Circle((0.62, 0.58), 0.03), 0x4a2418),
+        ],
+        ItemKind::Bar => vec![
+            (Rect((0.5, 0.58), (0.34, 0.12), 0.04), 0x6a645c),
+            (Rect((0.5, 0.5), (0.34, 0.12), 0.03), 0xd8d0c4),
+            (Rect((0.5, 0.44), (0.28, 0.04), 0.02), 0xf4f0e6),
+            (Rect((0.28, 0.5), (0.04, 0.1), 0.01), 0xa0988c),
+        ],
+        ItemKind::Blade => vec![
+            (Capsule((0.5, 0.86), (0.5, 0.18), 0.045), 0xd5dde4),
+            (Capsule((0.32, 0.72), (0.68, 0.72), 0.04), 0x6b4428),
+            (Circle((0.5, 0.84), 0.05), 0xc9a24a),
+            (Ellipse((0.46, 0.4), (0.03, 0.16), 0.0), 0xf4f7fa),
+        ],
+        ItemKind::Mail => vec![
+            (Ellipse((0.5, 0.58), (0.28, 0.32), 0.0), 0x8d98a4),
+            (Circle((0.38, 0.48), 0.07), 0xb7c2cc),
+            (Circle((0.58, 0.48), 0.07), 0xb7c2cc),
+            (Circle((0.48, 0.64), 0.07), 0x6e7882),
+            (Circle((0.62, 0.66), 0.06), 0xd5dee6),
+            (Rect((0.5, 0.28), (0.16, 0.05), 0.02), 0x5c656e),
+        ],
+        ItemKind::Bow => vec![
+            (Capsule((0.32, 0.16), (0.28, 0.84), 0.045), 0x8a5a32),
+            (Capsule((0.68, 0.16), (0.72, 0.84), 0.045), 0x6b4428),
+            (Capsule((0.32, 0.16), (0.68, 0.16), 0.018), 0xe7dfc8),
+            (Capsule((0.28, 0.84), (0.72, 0.84), 0.018), 0xe7dfc8),
+            (Capsule((0.34, 0.2), (0.66, 0.8), 0.012), 0xf4f0e4),
+        ],
+        ItemKind::Arrow => vec![
+            (Capsule((0.18, 0.78), (0.78, 0.22), 0.03), 0xc4a574),
+            (Circle((0.82, 0.18), 0.07), 0xd5dde4),
+            (Ellipse((0.16, 0.7), (0.08, 0.04), 0.8), 0xe8e0c8),
+            (Ellipse((0.22, 0.84), (0.08, 0.04), -0.5), 0xe8e0c8),
+            (Circle((0.78, 0.16), 0.025), 0x8d939a),
+        ],
     }
 }
 
@@ -4917,7 +8821,14 @@ fn flush_overlays(screen: &mut [u32], size: FrameSize) {
     for item in items {
         match item {
             Overlay::Shade(rect, color, alpha) => {
-                blend_rect(screen, size.screen_w, size.screen_h, physical(rect), color, alpha);
+                blend_rect(
+                    screen,
+                    size.screen_w,
+                    size.screen_h,
+                    physical(rect),
+                    color,
+                    alpha,
+                );
             }
             Overlay::Edge(rect, color) => {
                 let rect = physical(rect);
@@ -5018,7 +8929,8 @@ fn font(weight: Weight) -> &'static fontdue::Font {
     static FONTS: std::sync::OnceLock<[fontdue::Font; 2]> = std::sync::OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
         let load = |bytes| {
-            fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).expect("bundled font")
+            fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
+                .expect("bundled font")
         };
         [load(INTER_REGULAR), load(INTER_SEMIBOLD)]
     });
@@ -5080,7 +8992,10 @@ fn advance(ch: char, weight: Weight) -> f32 {
 }
 
 fn measure(text: &str, weight: Weight) -> i32 {
-    text.chars().map(|ch| advance(ch, weight)).sum::<f32>().ceil() as i32
+    text.chars()
+        .map(|ch| advance(ch, weight))
+        .sum::<f32>()
+        .ceil() as i32
 }
 
 fn text_width(text: &str) -> i32 {
@@ -5250,10 +9165,11 @@ async fn net_loop(
     };
     let _ = stream.set_nodelay(true);
     let (read, mut write) = stream.into_split();
-    if write_msg(&mut write, &ClientMsg::Join { name }).await.is_err() {
-        let _ = incoming.send(Incoming::Lost(
-            "The connection closed before join.".into(),
-        ));
+    if write_msg(&mut write, &ClientMsg::Join { name })
+        .await
+        .is_err()
+    {
+        let _ = incoming.send(Incoming::Lost("The connection closed before join.".into()));
         return;
     }
 
@@ -5302,6 +9218,12 @@ async fn net_loop(
                     Cmd::Buy { kind } => ClientMsg::Buy { kind },
                     Cmd::Sell { kind } => ClientMsg::Sell { kind },
                     Cmd::Take { item } => ClientMsg::Take { item },
+                    Cmd::Shift { from, to } => ClientMsg::Shift { from, to },
+                    Cmd::Split { slot } => ClientMsg::Split { slot },
+                    Cmd::Choose { option } => ClientMsg::Choose { option },
+                    Cmd::Gather { node } => ClientMsg::Gather { node },
+                    Cmd::Make { recipe, tier } => ClientMsg::Make { recipe, tier },
+                    Cmd::Unequip { weapon } => ClientMsg::Unequip { weapon },
                     Cmd::Close => ClientMsg::Close,
                 };
                 if write_msg(&mut write, &message).await.is_err() {
@@ -5341,6 +9263,10 @@ fn main() {
         zoom: 0,
         command_held: false,
         say: String::new(),
+        sheet: None,
+        saw_shop: false,
+        menu: None,
+        drag: None,
         camera: Camera::new(),
         epoch: Instant::now(),
         frame: Vec::new(),
@@ -5395,7 +9321,13 @@ mod tests {
 
     #[test]
     fn upscale_repeats_pixels_and_clears_the_leftover_edge() {
-        let size = FrameSize { width: 2, height: 1, scale: 2, screen_w: 5, screen_h: 3 };
+        let size = FrameSize {
+            width: 2,
+            height: 1,
+            scale: 2,
+            screen_w: 5,
+            screen_h: 3,
+        };
         let mut screen = vec![7u32; 15];
         upscale(&[1, 2], size, &mut screen);
         assert_eq!(&screen[0..5], &[1, 1, 2, 2, BG]);
@@ -5482,22 +9414,45 @@ mod tests {
     }
 
     #[test]
-    fn a_roomy_panel_shows_everything_and_a_tight_one_keeps_messages() {
-        let roomy = panel_tail(400, 1000, 6, HELP_LINES.len());
-        assert!(roomy.help);
-        assert_eq!(roomy.nearby, 6);
-        assert!(roomy.rows as i32 >= MIN_MESSAGE_ROWS);
-        let no_help = panel_tail(400, 640, 9, HELP_LINES.len());
-        assert!(!no_help.help);
-        assert_eq!(no_help.nearby, 9);
-        assert!(no_help.rows as i32 >= MIN_MESSAGE_ROWS);
-        let tight = panel_tail(400, 560, 9, HELP_LINES.len());
-        assert!(!tight.help);
-        assert!(tight.nearby > 0 && tight.nearby < 9);
-        assert!(tight.rows as i32 >= MIN_MESSAGE_ROWS);
-        let cramped = panel_tail(400, 480, 9, HELP_LINES.len());
-        assert_eq!(cramped.nearby, 0);
-        assert!(cramped.messages_y + LINE + 2 <= 480);
+    fn the_message_panel_sits_on_the_bottom_left() {
+        let layout = layout(1100, 760);
+        let panel = message_panel(&layout);
+        assert_eq!(panel.x, HUD_INSET);
+        assert_eq!(panel.h, LOG_H);
+        assert_eq!(panel.w, layout.view_w * 46 / 100);
+        assert_eq!(panel.y + panel.h, layout.view_h - HUD_INSET);
+        assert!(panel.x + panel.w < layout.view_w / 2 + 80);
+        let rows = ((panel.h - 16) / LINE).max(0) as usize;
+        let log = vec![
+            Message {
+                channel: Channel::Chat,
+                text: "one".into(),
+            },
+            Message {
+                channel: Channel::Loot,
+                text: "two".into(),
+            },
+        ];
+        let lines = log_lines(&log, panel.w - 16);
+        assert!(lines.len() <= rows || rows > 0);
+        assert_eq!(lines.last().unwrap().0, "two");
+        assert_eq!(lines.last().unwrap().1, channel_color(Channel::Loot));
+    }
+
+    #[test]
+    fn a_click_on_the_message_panel_is_not_a_ground_click() {
+        let layout = layout(1100, 760);
+        let panel = message_panel(&layout);
+        assert!(blocks_ground(&layout, None, None, center(panel)));
+        assert!(!blocks_ground(
+            &layout,
+            None,
+            None,
+            PhysicalPosition {
+                x: (layout.view_w / 2) as f64,
+                y: 40.0,
+            },
+        ));
     }
 
     #[test]
@@ -5505,8 +9460,14 @@ mod tests {
         clear_text();
         draw_text(10, 10, "under", INK);
         draw_text(10, 200, "clear", INK);
-        hide_text_under(HitBox { x: 0, y: 0, w: 100, h: 40 });
-        let kept: Vec<String> = TEXT_RUNS.with(|runs| runs.borrow().iter().map(|run| run.text.clone()).collect());
+        hide_text_under(HitBox {
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 40,
+        });
+        let kept: Vec<String> =
+            TEXT_RUNS.with(|runs| runs.borrow().iter().map(|run| run.text.clone()).collect());
         assert_eq!(kept, vec!["clear".to_string()]);
         clear_text();
     }
@@ -5514,7 +9475,13 @@ mod tests {
     #[test]
     fn text_lands_at_screen_resolution_inside_its_scaled_box() {
         clear_text();
-        let size = FrameSize { width: 60, height: 30, scale: 2, screen_w: 120, screen_h: 60 };
+        let size = FrameSize {
+            width: 60,
+            height: 30,
+            scale: 2,
+            screen_w: 120,
+            screen_h: 60,
+        };
         let mut screen = vec![0u32; 120 * 60];
         draw_text(10, 5, "Hi", 0xffffff);
         flush_text(&mut screen, size);
@@ -5525,8 +9492,13 @@ mod tests {
         assert!(!lit.is_empty());
         assert!(lit.iter().all(|&(x, y)| x >= 19 && y >= 9));
         let right = 20 + text_width("Hi") as usize * 2 + 2;
-        assert!(lit.iter().all(|&(x, y)| x <= right && y <= 10 + LINE as usize * 2));
-        assert!(lit.iter().any(|&(x, y)| screen[y * 120 + x] != 0xffffff), "edges are anti-aliased");
+        assert!(lit
+            .iter()
+            .all(|&(x, y)| x <= right && y <= 10 + LINE as usize * 2));
+        assert!(
+            lit.iter().any(|&(x, y)| screen[y * 120 + x] != 0xffffff),
+            "edges are anti-aliased"
+        );
         assert!(TEXT_RUNS.with(|runs| runs.borrow().is_empty()));
     }
 
@@ -5540,10 +9512,31 @@ mod tests {
     fn a_triangle_covers_its_center_only() {
         let mut scene = vec![0; 20 * 20];
         let mut depth = vec![f32::MAX; 20 * 20];
-        let corner = |x: f32, y: f32| Corner { x, y, z: 4.0, world: (x, y, 0.0), light: (1.0, 1.0, 1.0) };
-        let tri = setup_tri(corner(1.0, 1.0), corner(15.0, 1.0), corner(1.0, 15.0), Paint::of(Material::Flat(0xff0000)), 20, 20)
-            .expect("on screen");
-        raster_rows(&tri, &GroundCache::default(), &mut scene, &mut depth, 20, 0, 20);
+        let corner = |x: f32, y: f32| Corner {
+            x,
+            y,
+            z: 4.0,
+            world: (x, y, 0.0),
+            light: (1.0, 1.0, 1.0),
+        };
+        let tri = setup_tri(
+            corner(1.0, 1.0),
+            corner(15.0, 1.0),
+            corner(1.0, 15.0),
+            Paint::of(Material::Flat(0xff0000)),
+            20,
+            20,
+        )
+        .expect("on screen");
+        raster_rows(
+            &tri,
+            &GroundCache::default(),
+            &mut scene,
+            &mut depth,
+            20,
+            0,
+            20,
+        );
         assert_eq!(scene[5 * 20 + 4] & 0xffff, 0);
         assert!(scene[5 * 20 + 4] >> 16 > 0xc0);
         assert_eq!(scene[18 * 20 + 18], 0);
@@ -5574,11 +9567,36 @@ mod tests {
             Instant::now(),
         );
         let you = SelfView {
-            id: 1, name: "Ada".into(), x: 6, y: 3, hp: 15, max_hp: 15, level: 4,
-            quest: QuestStage::Accepted, skills: vec![], slots: vec![], journal: vec![], dialogue: None,
+            id: 1,
+            name: "Ada".into(),
+            x: 6,
+            y: 3,
+            hp: 15,
+            max_hp: 15,
+            level: 4,
+            quest: QuestStage::Accepted,
+            skills: vec![],
+            slots: vec![],
+            journal: vec![],
+            dialogue: None,
+
+            weapon: None,
+            armor: None,
         };
         view.apply(
-            Incoming::Packet(ServerMsg::Snapshot(Snapshot { tick: 1, you, others: vec![], npcs: vec![], messages: vec![], hits: vec![], xp_gains: vec![], ground: vec![] })),
+            Incoming::Packet(ServerMsg::Snapshot(Snapshot {
+                tick: 1,
+                you,
+                others: vec![],
+                npcs: vec![],
+                messages: vec![],
+                hits: vec![],
+                xp_gains: vec![],
+                ground: vec![],
+                resources: vec![],
+
+                fires: vec![],
+            })),
             Instant::now(),
         );
         view
@@ -5602,7 +9620,13 @@ mod tests {
         let key = scene.base_key;
         assert!(key.is_some());
         let bare = scene.color[..160 * 120].to_vec();
-        view.ground = vec![GroundItemView { id: 1, kind: ItemKind::Coin, count: 4, x: 6, y: 4 }];
+        view.ground = vec![GroundItemView {
+            id: 1,
+            kind: ItemKind::Coin,
+            count: 4,
+            x: 6,
+            y: 4,
+        }];
         render_tiny(&mut scene, &mut view, &camera, now);
         assert!(scene.base_key == key);
         assert_ne!(scene.color[..160 * 120], bare[..]);
@@ -5613,7 +9637,15 @@ mod tests {
 
     #[test]
     fn every_loot_kind_has_a_model_in_the_dynamic_layer() {
-        let lens = Camera::new().lens((10.0, 10.0, 0.0), Viewport { x: 0.0, y: 0.0, w: 200.0, h: 150.0 });
+        let lens = Camera::new().lens(
+            (10.0, 10.0, 0.0),
+            Viewport {
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 150.0,
+            },
+        );
         for kind in [
             ItemKind::Coin,
             ItemKind::Meat,
@@ -5624,8 +9656,21 @@ mod tests {
             ItemKind::Seal,
             ItemKind::Lantern,
         ] {
-            let mut p = Painter { lens, width: 200, height: 150, tris: Vec::new(), dynamic: Vec::new(), live: true };
-            let spot = loot_spots(&[GroundItemView { id: 3, kind, count: 2, x: 10, y: 10 }])[0];
+            let mut p = Painter {
+                lens,
+                width: 200,
+                height: 150,
+                tris: Vec::new(),
+                dynamic: Vec::new(),
+                live: true,
+            };
+            let spot = loot_spots(&[GroundItemView {
+                id: 3,
+                kind,
+                count: 2,
+                x: 10,
+                y: 10,
+            }])[0];
             draw_loot(&mut p, &spot);
             assert!(p.dynamic.len() > 8, "{kind:?}");
             assert!(p.tris.is_empty(), "{kind:?}");
@@ -5635,10 +9680,34 @@ mod tests {
     #[test]
     fn loot_on_one_tile_spreads_out_and_stays_inside_it() {
         let items = [
-            GroundItemView { id: 9, kind: ItemKind::Hide, count: 1, x: 4, y: 4 },
-            GroundItemView { id: 2, kind: ItemKind::Coin, count: 3, x: 4, y: 4 },
-            GroundItemView { id: 5, kind: ItemKind::Bone, count: 1, x: 4, y: 4 },
-            GroundItemView { id: 7, kind: ItemKind::Meat, count: 1, x: 8, y: 2 },
+            GroundItemView {
+                id: 9,
+                kind: ItemKind::Hide,
+                count: 1,
+                x: 4,
+                y: 4,
+            },
+            GroundItemView {
+                id: 2,
+                kind: ItemKind::Coin,
+                count: 3,
+                x: 4,
+                y: 4,
+            },
+            GroundItemView {
+                id: 5,
+                kind: ItemKind::Bone,
+                count: 1,
+                x: 4,
+                y: 4,
+            },
+            GroundItemView {
+                id: 7,
+                kind: ItemKind::Meat,
+                count: 1,
+                x: 8,
+                y: 2,
+            },
         ];
         let spots = loot_spots(&items);
         let lone = spots.iter().find(|spot| spot.id == 7).unwrap();
@@ -5659,26 +9728,60 @@ mod tests {
     #[test]
     fn clicking_loot_picks_the_item_under_the_mouse() {
         let camera = Camera::new();
-        let viewport = Viewport { x: 0.0, y: 0.0, w: 400.0, h: 300.0 };
+        let viewport = Viewport {
+            x: 0.0,
+            y: 0.0,
+            w: 400.0,
+            h: 300.0,
+        };
         let focus = (20.5, 20.5, 0.45);
         let spots = loot_spots(&[
-            GroundItemView { id: 4, kind: ItemKind::Hide, count: 1, x: 20, y: 20 },
-            GroundItemView { id: 6, kind: ItemKind::Bone, count: 1, x: 23, y: 20 },
+            GroundItemView {
+                id: 4,
+                kind: ItemKind::Hide,
+                count: 1,
+                x: 20,
+                y: 20,
+            },
+            GroundItemView {
+                id: 6,
+                kind: ItemKind::Bone,
+                count: 1,
+                x: 23,
+                y: 20,
+            },
         ]);
         let target = spots.iter().find(|spot| spot.id == 6).unwrap();
         let screen = camera
-            .project((target.x, target.y, surface_at(target.x, target.y) + 0.05), focus, viewport)
+            .project(
+                (target.x, target.y, surface_at(target.x, target.y) + 0.05),
+                focus,
+                viewport,
+            )
             .unwrap();
         let picked = loot_at(&spots, &camera, focus, viewport, (screen.x, screen.y)).unwrap();
         assert_eq!(picked.id, 6);
-        assert!(loot_at(&spots, &camera, focus, viewport, (screen.x + 150.0, screen.y - 120.0)).is_none());
+        assert!(loot_at(
+            &spots,
+            &camera,
+            focus,
+            viewport,
+            (screen.x + 150.0, screen.y - 120.0)
+        )
+        .is_none());
         assert_eq!(loot_on_tile(&spots, 20, 20).map(|spot| spot.id), Some(4));
         assert!(loot_on_tile(&spots, 21, 20).is_none());
     }
 
     #[test]
     fn hovering_loot_offers_to_take_it() {
-        let text = |label: HoverLabel| label.parts.into_iter().map(|(text, _)| text).collect::<String>();
+        let text = |label: HoverLabel| {
+            label
+                .parts
+                .into_iter()
+                .map(|(text, _)| text)
+                .collect::<String>()
+        };
         assert_eq!(text(loot_label(ItemKind::Coin, 5)), "Take 5 Coins");
         assert_eq!(text(loot_label(ItemKind::Coin, 1)), "Take 1 Coin");
         assert_eq!(text(loot_label(ItemKind::Hide, 1)), "Take Hide");
@@ -5713,11 +9816,19 @@ mod tests {
         let view = tiny_world();
         let mut ground = GroundCache::default();
         ground.prepare(&view, (6, 3), 6);
-        for (material, (x, y)) in [(Material::Meadow, (1, 1)), (Material::Path, (8, 1)), (Material::Cobble, (8, 2)), (Material::Crypt, (9, 5))] {
+        for (material, (x, y)) in [
+            (Material::Meadow, (1, 1)),
+            (Material::Path, (8, 1)),
+            (Material::Cobble, (8, 2)),
+            (Material::Crypt, (9, 5)),
+        ] {
             for (u, v) in [(0, 0), (17, 40), (63, 63)] {
                 let wx = x as f32 + (u as f32 + 0.5) / GROUND_TEXELS as f32;
                 let wy = y as f32 + (v as f32 + 0.5) / GROUND_TEXELS as f32;
-                assert_eq!(ground.lookup(material, wx, wy), Some(sample(material, wx, wy, 0.0)));
+                assert_eq!(
+                    ground.lookup(material, wx, wy),
+                    Some(sample(material, wx, wy, 0.0))
+                );
             }
         }
         assert_eq!(ground.lookup(Material::Grass, 8.5, 1.5), None);
@@ -5726,27 +9837,79 @@ mod tests {
 
     #[test]
     fn only_a_face_inside_one_tile_is_textured_from_its_block() {
-        assert_eq!(tile_of([(3.0, 4.0, 0.0), (4.0, 4.0, 0.1), (4.0, 5.0, 0.2)]), Some((3, 4)));
-        assert_eq!(tile_of([(3.0, 4.0, 0.0), (5.0, 4.0, 0.0), (5.0, 5.0, 0.0)]), None);
-        assert_eq!(tile_of([(3.2, 4.0, 0.0), (3.2, 4.0, 1.0), (3.9, 4.6, 1.0)]), Some((3, 4)));
+        assert_eq!(
+            tile_of([(3.0, 4.0, 0.0), (4.0, 4.0, 0.1), (4.0, 5.0, 0.2)]),
+            Some((3, 4))
+        );
+        assert_eq!(
+            tile_of([(3.0, 4.0, 0.0), (5.0, 4.0, 0.0), (5.0, 5.0, 0.0)]),
+            None
+        );
+        assert_eq!(
+            tile_of([(3.2, 4.0, 0.0), (3.2, 4.0, 1.0), (3.9, 4.6, 1.0)]),
+            Some((3, 4))
+        );
     }
 
     #[test]
     fn strips_paint_the_same_pixels_as_one_pass() {
-        let corner = |x: f32, y: f32, z: f32| Corner { x, y, z, world: (x * 0.1, y * 0.1, 0.0), light: (1.0, 0.9, 0.8) };
+        let corner = |x: f32, y: f32, z: f32| Corner {
+            x,
+            y,
+            z,
+            world: (x * 0.1, y * 0.1, 0.0),
+            light: (1.0, 0.9, 0.8),
+        };
         let tris = [
-            setup_tri(corner(2.0, 3.0, 5.0), corner(60.0, 9.0, 6.0), corner(20.0, 70.0, 7.0), Paint::of(Material::Grass), 64, 64).unwrap(),
-            setup_tri(corner(50.0, 1.0, 4.0), corner(63.0, 60.0, 4.0), corner(5.0, 40.0, 9.0), Paint::of(Material::Cobble), 64, 64).unwrap(),
+            setup_tri(
+                corner(2.0, 3.0, 5.0),
+                corner(60.0, 9.0, 6.0),
+                corner(20.0, 70.0, 7.0),
+                Paint::of(Material::Grass),
+                64,
+                64,
+            )
+            .unwrap(),
+            setup_tri(
+                corner(50.0, 1.0, 4.0),
+                corner(63.0, 60.0, 4.0),
+                corner(5.0, 40.0, 9.0),
+                Paint::of(Material::Cobble),
+                64,
+                64,
+            )
+            .unwrap(),
         ];
         let mut whole = (vec![0u32; 64 * 64], vec![f32::MAX; 64 * 64]);
         for tri in &tris {
-            raster_rows(tri, &GroundCache::default(), &mut whole.0, &mut whole.1, 64, 0, 64);
+            raster_rows(
+                tri,
+                &GroundCache::default(),
+                &mut whole.0,
+                &mut whole.1,
+                64,
+                0,
+                64,
+            );
         }
         let mut striped = (vec![0u32; 64 * 64], vec![f32::MAX; 64 * 64]);
-        for (index, (color, depth)) in striped.0.chunks_mut(64 * 5).zip(striped.1.chunks_mut(64 * 5)).enumerate() {
+        for (index, (color, depth)) in striped
+            .0
+            .chunks_mut(64 * 5)
+            .zip(striped.1.chunks_mut(64 * 5))
+            .enumerate()
+        {
             let top = (index * 5) as i32;
             for tri in &tris {
-                raster_rows(tri, &GroundCache::default(), color, depth, 64, top, top + (color.len() / 64) as i32);
+                raster_rows(
+                    tri,
+                    &GroundCache::default(),
+                    color,
+                    depth,
+                    64,
+                    top,
+                    top + (color.len() / 64) as i32,
+                );
             }
         }
         assert_eq!(whole.0, striped.0);
@@ -5754,20 +9917,56 @@ mod tests {
 
     #[test]
     fn a_face_turned_away_from_the_eye_is_skipped() {
-        let lens = Camera::new().lens((10.0, 10.0, 0.0), Viewport { x: 0.0, y: 0.0, w: 200.0, h: 150.0 });
-        let mut p = Painter { lens, width: 200, height: 150, tris: Vec::new(), dynamic: Vec::new(), live: false };
-        let up = [(9.0, 9.0, 0.0), (11.0, 9.0, 0.0), (11.0, 11.0, 0.0), (9.0, 11.0, 0.0)];
+        let lens = Camera::new().lens(
+            (10.0, 10.0, 0.0),
+            Viewport {
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 150.0,
+            },
+        );
+        let mut p = Painter {
+            lens,
+            width: 200,
+            height: 150,
+            tris: Vec::new(),
+            dynamic: Vec::new(),
+            live: false,
+        };
+        let up = [
+            (9.0, 9.0, 0.0),
+            (11.0, 9.0, 0.0),
+            (11.0, 11.0, 0.0),
+            (9.0, 11.0, 0.0),
+        ];
         p.face(&up, Paint::of(Material::Grass));
         assert_eq!(p.tris.len(), 2);
-        let down = [(9.0, 9.0, 0.0), (9.0, 11.0, 0.0), (11.0, 11.0, 0.0), (11.0, 9.0, 0.0)];
+        let down = [
+            (9.0, 9.0, 0.0),
+            (9.0, 11.0, 0.0),
+            (11.0, 11.0, 0.0),
+            (11.0, 9.0, 0.0),
+        ];
         p.face(&down, Paint::of(Material::Grass));
         assert_eq!(p.tris.len(), 2);
     }
 
     #[test]
     fn the_sharp_scene_shows_through_and_overlays_stay_on_top() {
-        let size = FrameSize { width: 6, height: 2, scale: 2, screen_w: 12, screen_h: 4 };
-        let layout = Layout { view_x: 0, view_y: 0, view_w: 4, view_h: 2, panel_x: 4 };
+        let size = FrameSize {
+            width: 6,
+            height: 2,
+            scale: 2,
+            screen_w: 12,
+            screen_h: 4,
+        };
+        let layout = Layout {
+            view_x: 0,
+            view_y: 0,
+            view_w: 4,
+            view_h: 2,
+        };
         let mut scene = SceneBuffer::new();
         scene.scale = 2.0;
         scene.fit(4, 2);
@@ -5799,7 +9998,17 @@ mod tests {
         let screen = camera.project(focus, focus, viewport).expect("in front");
         assert!((screen.x - 200.0).abs() < 1.0);
         assert!((screen.y - 174.0).abs() < 1.0);
-        assert!(camera.project((camera.eye(focus).0, camera.eye(focus).1, camera.eye(focus).2), focus, viewport).is_none());
+        assert!(camera
+            .project(
+                (
+                    camera.eye(focus).0,
+                    camera.eye(focus).1,
+                    camera.eye(focus).2
+                ),
+                focus,
+                viewport
+            )
+            .is_none());
     }
 
     #[test]
@@ -5820,8 +10029,20 @@ mod tests {
             flinch_started: None,
             combat_until: None,
         };
-        assert!(sprite_covers_tile(&sprite, 16, 14, Instant::now(), Duration::from_millis(600)));
-        assert!(!sprite_covers_tile(&sprite, 16, 15, Instant::now(), Duration::from_millis(600)));
+        assert!(sprite_covers_tile(
+            &sprite,
+            16,
+            14,
+            Instant::now(),
+            Duration::from_millis(600)
+        ));
+        assert!(!sprite_covers_tile(
+            &sprite,
+            16,
+            15,
+            Instant::now(),
+            Duration::from_millis(600)
+        ));
     }
 
     #[test]
@@ -5845,15 +10066,24 @@ mod tests {
             "hermit",
             "scout",
             "priest",
+            "woodcutter",
+            "mason",
+            "fisher",
+            "grovehand",
+            "quarryhand",
+            "pondhand",
         ] {
             assert!(matches!(interact(4, kind), Cmd::Talk { npc: 4 }), "{kind}");
         }
         for kind in ["wolf", "bandit", "captain", "boar", "rat", "skeleton"] {
-            assert!(matches!(interact(4, kind), Cmd::Attack { npc: 4 }), "{kind}");
+            assert!(
+                matches!(interact(4, kind), Cmd::Attack { npc: 4 }),
+                "{kind}"
+            );
         }
     }
 
-    const NPC_KINDS: [&str; 14] = [
+    const NPC_KINDS: [&str; 20] = [
         "marshal",
         "townsfolk",
         "miller",
@@ -5862,6 +10092,12 @@ mod tests {
         "hermit",
         "scout",
         "priest",
+        "woodcutter",
+        "mason",
+        "fisher",
+        "grovehand",
+        "quarryhand",
+        "pondhand",
         "wolf",
         "bandit",
         "captain",
@@ -5897,7 +10133,7 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), tunics.len());
-        assert_eq!(tunics.len(), 8);
+        assert_eq!(tunics.len(), 14);
     }
 
     #[test]
@@ -5937,57 +10173,31 @@ mod tests {
     }
 
     #[test]
-    fn the_journal_names_open_side_quests() {
-        let lines = side_lines(&[
-            QuestProgress {
-                id: QuestId::Hides,
-                stage: SideStage::Accepted,
-            },
-            QuestProgress {
-                id: QuestId::Lantern,
-                stage: SideStage::NotStarted,
-            },
-            QuestProgress {
-                id: QuestId::Herbs,
-                stage: SideStage::Done,
-            },
-            QuestProgress {
-                id: QuestId::Locket,
-                stage: SideStage::Accepted,
-            },
-            QuestProgress {
-                id: QuestId::Waystone,
-                stage: SideStage::Done,
-            },
-        ]);
-        assert_eq!(
-            lines,
-            vec![
-                "hides underway".to_string(),
-                "herbs done".to_string(),
-                "locket underway".to_string(),
-                "waystone done".to_string(),
-            ]
-        );
-    }
-
-    #[test]
     fn coins_add_across_the_bag() {
         let slots = [
             barrow_road::proto::SlotState {
                 index: 0,
                 kind: ItemKind::Coin,
                 count: 12,
+
+                tier: 0,
+                grade: 0,
             },
             barrow_road::proto::SlotState {
                 index: 1,
                 kind: ItemKind::Meat,
                 count: 2,
+
+                tier: 0,
+                grade: 0,
             },
             barrow_road::proto::SlotState {
                 index: 2,
                 kind: ItemKind::Coin,
                 count: 5,
+
+                tier: 0,
+                grade: 0,
             },
         ];
         assert_eq!(coin_total(&slots), 17);
@@ -5996,20 +10206,45 @@ mod tests {
     #[test]
     fn the_dialogue_box_stays_low_and_only_closes() {
         let layout = layout(1100, 760);
-        let chrome = dialogue_chrome(&layout, 760, &ned_dialogue());
-        let close = chrome.close;
-        let on_close = PhysicalPosition {
-            x: (close.x + 2) as f64,
-            y: (close.y + 2) as f64,
-        };
-        assert!(matches!(chrome.hit(on_close), DialogueHit::Close));
-        assert!(chrome.frame.h * 2 < layout.view_h);
+        let chrome = dialogue_chrome(&layout, &ned_dialogue());
+        assert!(chrome.continue_row);
+        assert_eq!(chrome.frame, message_panel(&layout));
+        assert!(matches!(
+            chrome.hit(center(chrome.options[0])),
+            DialogueHit::Close
+        ));
         assert!(chrome.frame.y + chrome.frame.h <= 760 - SAY_BAND);
         assert!(chrome.frame.x + chrome.frame.w <= layout.view_w);
         assert!(matches!(
             chrome.hit(PhysicalPosition { x: 4.0, y: 4.0 }),
             DialogueHit::Outside
         ));
+        let on_name = PhysicalPosition {
+            x: (chrome.name_at.0 + 2) as f64,
+            y: (chrome.name_at.1 + 2) as f64,
+        };
+        assert!(matches!(chrome.hit(on_name), DialogueHit::Frame));
+    }
+
+    #[test]
+    fn a_dialogue_option_under_the_cursor_is_that_row() {
+        let layout = layout(1100, 760);
+        let mut talk = ned_dialogue();
+        talk.shop.clear();
+        talk.options = vec!["I'll help.".into(), "Not today.".into()];
+        let chrome = dialogue_chrome(&layout, &talk);
+        assert!(!chrome.continue_row);
+        assert_eq!(chrome.options.len(), 2);
+        assert!(matches!(
+            chrome.hit(center(chrome.options[0])),
+            DialogueHit::Choose(0)
+        ));
+        assert!(matches!(
+            chrome.hit(center(chrome.options[1])),
+            DialogueHit::Choose(1)
+        ));
+        assert_eq!(chrome.labels[0], "I'll help.");
+        assert_eq!(chrome.labels[1], "Not today.");
     }
 
     fn ned_dialogue() -> Dialogue {
@@ -6017,7 +10252,8 @@ mod tests {
         Dialogue {
             npc: 13,
             name: "Ned".into(),
-            text: "Hey there! Got some good goods to sell, and I'll buy what you're carrying.".into(),
+            text: "Hey there! Got some good goods to sell, and I'll buy what you're carrying."
+                .into(),
             shop: vec![offer(ItemKind::Meat, 5), offer(ItemKind::Lantern, 30)],
             buys: vec![
                 offer(ItemKind::Hide, 3),
@@ -6025,6 +10261,7 @@ mod tests {
                 offer(ItemKind::Herb, 2),
                 offer(ItemKind::Meat, 2),
             ],
+            options: vec![],
         }
     }
 
@@ -6039,13 +10276,36 @@ mod tests {
             quest: QuestStage::Accepted,
             skills: vec![],
             slots: vec![
-                SlotState { index: 0, kind: ItemKind::Coin, count: 15 },
-                SlotState { index: 1, kind: ItemKind::Hide, count: 3 },
-                SlotState { index: 2, kind: ItemKind::Seal, count: 1 },
+                SlotState {
+                    index: 0,
+                    kind: ItemKind::Coin,
+                    count: 15,
+
+                    tier: 0,
+                    grade: 0,
+                },
+                SlotState {
+                    index: 1,
+                    kind: ItemKind::Hide,
+                    count: 3,
+
+                    tier: 0,
+                    grade: 0,
+                },
+                SlotState {
+                    index: 2,
+                    kind: ItemKind::Seal,
+                    count: 1,
+
+                    tier: 0,
+                    grade: 0,
+                },
             ],
             journal: vec![],
             dialogue,
             level: 4,
+            weapon: None,
+            armor: None,
         }
     }
 
@@ -6054,6 +10314,11 @@ mod tests {
             x: (rect.x + rect.w / 2) as f64,
             y: (rect.y + rect.h / 2) as f64,
         }
+    }
+
+    fn bag_slot(layout: &Layout, slot: u8) -> HitBox {
+        let bag = bag_chrome(layout);
+        bag_cell(bag.grid_x, bag.grid_y, slot)
     }
 
     fn hover_text(hover: ItemHover) -> String {
@@ -6072,16 +10337,25 @@ mod tests {
         let kinds: Vec<ItemKind> = window.slots.iter().map(|(_, kind, _)| *kind).collect();
         assert_eq!(kinds, vec![ItemKind::Meat, ItemKind::Lantern]);
         let you = shopper(Some(ned_dialogue()));
-        let bag = 200;
+        let open = Some(Sheet::Inventory);
         for &(cell, kind, _) in &window.slots {
-            assert_eq!(ui_action(&layout, &you, bag, center(cell)), Some(UiAction::Buy(kind)));
+            assert_eq!(
+                ui_action(&layout, &you, open, center(cell)),
+                Some(UiAction::Buy(kind))
+            );
         }
-        assert_eq!(ui_action(&layout, &you, bag, center(window.close)), Some(UiAction::Close));
+        assert_eq!(
+            ui_action(&layout, &you, open, center(window.close)),
+            Some(UiAction::Close)
+        );
         let frame_only = PhysicalPosition {
             x: (window.frame.x + 2) as f64,
             y: (window.frame.y + window.frame.h - 3) as f64,
         };
-        assert_eq!(ui_action(&layout, &you, bag, frame_only), Some(UiAction::Block));
+        assert_eq!(
+            ui_action(&layout, &you, open, frame_only),
+            Some(UiAction::Block)
+        );
         let mut talk = ned_dialogue();
         talk.shop.clear();
         assert!(shop_window(&layout, &talk).is_none());
@@ -6090,49 +10364,104 @@ mod tests {
     #[test]
     fn a_bag_click_sells_while_shopping_and_uses_otherwise() {
         let layout = layout(1100, 760);
-        let bag = 200;
-        let hide = center(bag_cell(layout.panel_x, bag, 1));
-        let seal = center(bag_cell(layout.panel_x, bag, 2));
-        let empty = center(bag_cell(layout.panel_x, bag, 9));
+        let open = Some(Sheet::Inventory);
+        let hide = center(bag_slot(&layout, 1));
+        let seal = center(bag_slot(&layout, 2));
+        let empty = center(bag_slot(&layout, 9));
         let shopping = shopper(Some(ned_dialogue()));
-        assert_eq!(ui_action(&layout, &shopping, bag, hide), Some(UiAction::Sell(ItemKind::Hide)));
-        assert_eq!(ui_action(&layout, &shopping, bag, seal), Some(UiAction::Refuse(ItemKind::Seal)));
-        assert_eq!(ui_action(&layout, &shopping, bag, empty), Some(UiAction::Block));
+        assert_eq!(
+            ui_action(&layout, &shopping, open, hide),
+            Some(UiAction::Sell(ItemKind::Hide))
+        );
+        assert_eq!(
+            ui_action(&layout, &shopping, open, seal),
+            Some(UiAction::Refuse(ItemKind::Seal))
+        );
+        assert_eq!(
+            ui_action(&layout, &shopping, open, empty),
+            Some(UiAction::Block)
+        );
         let walking = shopper(None);
-        assert_eq!(ui_action(&layout, &walking, bag, hide), Some(UiAction::Use(1)));
-        assert_eq!(ui_action(&layout, &walking, bag, empty), Some(UiAction::Use(9)));
-        assert_eq!(ui_action(&layout, &walking, bag, PhysicalPosition { x: 4.0, y: 4.0 }), None);
+        assert_eq!(
+            ui_action(&layout, &walking, open, hide),
+            Some(UiAction::Use(1))
+        );
+        assert_eq!(
+            ui_action(&layout, &walking, open, empty),
+            Some(UiAction::Use(9))
+        );
+        assert_eq!(
+            ui_action(&layout, &walking, open, PhysicalPosition { x: 4.0, y: 4.0 },),
+            None
+        );
     }
 
     #[test]
     fn hovering_an_item_names_it_with_its_price() {
         let layout = layout(1100, 760);
-        let bag = 200;
+        let open = Some(Sheet::Inventory);
         let shopping = shopper(Some(ned_dialogue()));
         let window = shop_window(&layout, &ned_dialogue()).unwrap();
         let lantern = window.slots[1].0;
         assert_eq!(
-            hover_text(item_hover(&layout, &shopping, bag, center(lantern))),
+            hover_text(item_hover(&layout, &shopping, open, center(lantern))),
             "Buy Lantern \u{2014} 30 coins"
         );
-        let hide = center(bag_cell(layout.panel_x, bag, 1));
-        assert_eq!(hover_text(item_hover(&layout, &shopping, bag, hide)), "Sell Hide \u{2014} 3 coins");
-        let seal = center(bag_cell(layout.panel_x, bag, 2));
+        let hide = center(bag_slot(&layout, 1));
         assert_eq!(
-            hover_text(item_hover(&layout, &shopping, bag, seal)),
+            hover_text(item_hover(&layout, &shopping, open, hide)),
+            "Sell Hide \u{2014} 3 coins"
+        );
+        let seal = center(bag_slot(&layout, 2));
+        assert_eq!(
+            hover_text(item_hover(&layout, &shopping, open, seal)),
             "Seal \u{2014} Ned won't buy this"
         );
         let walking = shopper(None);
-        assert_eq!(hover_text(item_hover(&layout, &walking, bag, hide)), "Hide");
-        let mut hungry = shopper(None);
-        hungry.slots.push(SlotState { index: 3, kind: ItemKind::Meat, count: 2 });
-        let meat = center(bag_cell(layout.panel_x, bag, 3));
-        assert_eq!(hover_text(item_hover(&layout, &hungry, bag, meat)), "Eat Meat");
-        let empty = center(bag_cell(layout.panel_x, bag, 9));
-        assert_eq!(hover_text(item_hover(&layout, &walking, bag, empty)), "blocked");
         assert_eq!(
-            hover_text(item_hover(&layout, &walking, bag, PhysicalPosition { x: 300.0, y: 300.0 })),
+            hover_text(item_hover(&layout, &walking, open, hide)),
+            "Hide"
+        );
+        let mut hungry = shopper(None);
+        hungry.slots.push(SlotState {
+            index: 3,
+            kind: ItemKind::Meat,
+            count: 2,
+
+            tier: 0,
+            grade: 0,
+        });
+        let meat = center(bag_slot(&layout, 3));
+        assert_eq!(
+            hover_text(item_hover(&layout, &hungry, open, meat)),
+            "Eat Meat"
+        );
+        let empty = center(bag_slot(&layout, 9));
+        assert_eq!(
+            hover_text(item_hover(&layout, &walking, open, empty)),
+            "blocked"
+        );
+        assert_eq!(
+            hover_text(item_hover(
+                &layout,
+                &walking,
+                open,
+                PhysicalPosition { x: 300.0, y: 300.0 }
+            )),
             "nothing"
+        );
+        assert_eq!(
+            hover_text(item_hover(&layout, &walking, Some(Sheet::Quests), hide)),
+            "nothing"
+        );
+        assert_eq!(
+            hover_text(item_hover(
+                &layout,
+                &shopping,
+                Some(Sheet::Quests),
+                center(lantern)
+            )),
+            "Buy Lantern \u{2014} 30 coins"
         );
     }
 
@@ -6142,14 +10471,22 @@ mod tests {
         for kind in ALL_ITEMS {
             ned.shop.push(barrow_road::proto::Offer { kind, price: 9 });
         }
-        for (sw, sh, factor, zoom) in [(2200, 1520, 2.0, 0), (2200, 1520, 2.0, 1), (1100, 760, 1.0, 0), (1440, 900, 1.0, 0)] {
+        for (sw, sh, factor, zoom) in [
+            (2200, 1520, 2.0, 0),
+            (2200, 1520, 2.0, 1),
+            (1100, 760, 1.0, 0),
+            (1440, 900, 1.0, 0),
+        ] {
             let size = frame_size(sw, sh, factor, zoom);
             let layout = layout(size.width, size.height);
             let window = shop_window(&layout, &ned).unwrap();
-            let chrome = dialogue_chrome(&layout, size.height, &ned);
+            let chrome = dialogue_chrome(&layout, &ned);
             let frame = window.frame;
             assert!(frame.x >= layout.view_x && frame.x + frame.w <= layout.view_x + layout.view_w);
-            assert!(frame.y >= layout.view_y && frame.y + frame.h <= chrome.frame.y, "{sw}x{sh} z{zoom}");
+            assert!(
+                frame.y >= layout.view_y && frame.y + frame.h <= chrome.frame.y,
+                "{sw}x{sh} z{zoom}"
+            );
             for (cell, _, _) in &window.slots {
                 assert!(cell.x >= frame.x && cell.x + cell.w <= frame.x + frame.w);
                 assert!(cell.y + cell.h <= frame.y + frame.h);
@@ -6163,9 +10500,19 @@ mod tests {
         for kind in ALL_ITEMS {
             let icon = rasterize_icon(kind, 32);
             let painted = icon.pixels.iter().filter(|(_, alpha)| *alpha > 128).count();
-            assert!(painted > 32 * 32 / 8, "{kind:?} paints only {painted} pixels");
-            assert!(icon.pixels.iter().any(|(_, alpha)| *alpha == 0), "{kind:?} fills its whole box");
-            let signature: Vec<u32> = icon.pixels.iter().map(|(color, alpha)| color ^ *alpha as u32).collect();
+            assert!(
+                painted > 32 * 32 / 8,
+                "{kind:?} paints only {painted} pixels"
+            );
+            assert!(
+                icon.pixels.iter().any(|(_, alpha)| *alpha == 0),
+                "{kind:?} fills its whole box"
+            );
+            let signature: Vec<u32> = icon
+                .pixels
+                .iter()
+                .map(|(color, alpha)| color ^ *alpha as u32)
+                .collect();
             assert!(seen.insert(signature), "{kind:?} looks like another item");
         }
     }
@@ -6173,13 +10520,42 @@ mod tests {
     #[test]
     fn icons_land_at_screen_resolution_under_the_text() {
         clear_text();
-        let size = FrameSize { width: 100, height: 60, scale: 2, screen_w: 200, screen_h: 120 };
+        let size = FrameSize {
+            width: 100,
+            height: 60,
+            scale: 2,
+            screen_w: 200,
+            screen_h: 120,
+        };
         let mut screen = vec![0x202020u32; 200 * 120];
-        paint_item_icon(ItemKind::Coin, HitBox { x: 10, y: 10, w: 24, h: 24 });
-        paint_item_icon(ItemKind::Bone, HitBox { x: 60, y: 10, w: 24, h: 24 });
-        hide_text_under(HitBox { x: 55, y: 5, w: 40, h: 40 });
+        paint_item_icon(
+            ItemKind::Coin,
+            HitBox {
+                x: 10,
+                y: 10,
+                w: 24,
+                h: 24,
+            },
+        );
+        paint_item_icon(
+            ItemKind::Bone,
+            HitBox {
+                x: 60,
+                y: 10,
+                w: 24,
+                h: 24,
+            },
+        );
+        hide_text_under(HitBox {
+            x: 55,
+            y: 5,
+            w: 40,
+            h: 40,
+        });
         flush_text(&mut screen, size);
-        let inside = |x0: usize, y0: usize| (y0..y0 + 48).any(|y| (x0..x0 + 48).any(|x| screen[y * 200 + x] != 0x202020));
+        let inside = |x0: usize, y0: usize| {
+            (y0..y0 + 48).any(|y| (x0..x0 + 48).any(|x| screen[y * 200 + x] != 0x202020))
+        };
         assert!(inside(20, 20));
         assert!(!inside(120, 20));
         assert!(screen[5 * 200 + 5] == 0x202020);
@@ -6213,5 +10589,1015 @@ mod tests {
         assert!(frame.x >= 0 && frame.y >= 0);
         let near = hover_box((100, 100), 80, &layout);
         assert_eq!((near.x, near.y), (114, 116));
+    }
+
+    #[test]
+    fn the_compass_sits_above_the_minimap_in_the_top_right() {
+        let view_w = layout(1100, 760).view_w;
+        let chrome = map_chrome(view_w);
+        assert!(chrome.compass.0 > view_w / 2);
+        assert!(chrome.map.0 > view_w / 2);
+        assert_eq!(chrome.compass.0 + chrome.compass_r, view_w - MARGIN);
+        assert_eq!(chrome.map.0 + chrome.map_r, view_w - MARGIN);
+        assert_eq!(chrome.compass.1 - chrome.compass_r, MARGIN);
+        let compass_bottom = chrome.compass.1 + chrome.compass_r;
+        let map_top = chrome.map.1 - chrome.map_r;
+        assert!(map_top - compass_bottom >= 4);
+        assert!(chrome.map.1 + chrome.map_r < layout(1100, 760).view_h);
+    }
+
+    #[test]
+    fn the_compass_and_map_follow_the_camera() {
+        let viewport = Viewport {
+            x: 0.0,
+            y: 0.0,
+            w: 480.0,
+            h: 360.0,
+        };
+        let focus = (30.0, 20.0, 1.0);
+        for pitch in [0.30_f32, 0.72, 1.15] {
+            for yaw in [0.0, 0.8, -1.4, 2.5, 3.9] {
+                let mut camera = Camera::new();
+                camera.pitch = pitch;
+                camera.yaw = yaw;
+                let basis = screen_basis(camera);
+                let origin = camera.project(focus, focus, viewport).unwrap();
+                for world in [(0.0, -1.5), (1.5, 0.0), (0.0, 1.5), (-1.5, 0.0)] {
+                    let point = (focus.0 + world.0, focus.1 + world.1, focus.2);
+                    let screen = camera.project(point, focus, viewport).unwrap();
+                    let (mx, my) = screen_offset(basis, world.0, world.1);
+                    let sx = screen.x - origin.x;
+                    let sy = screen.y - origin.y;
+                    let sl = (sx * sx + sy * sy).sqrt().max(1e-4);
+                    let ml = (mx * mx + my * my).sqrt().max(1e-4);
+                    let dot = (sx / sl) * (mx / ml) + (sy / sl) * (my / ml);
+                    assert!(
+                        dot > 0.8,
+                        "pitch {pitch} yaw {yaw} world {world:?} screen ({sx:.1},{sy:.1}) map ({mx:.1},{my:.1}) dot {dot:.3}"
+                    );
+                }
+                let (sx, sy) = screen_offset(basis, 3.0, -4.0);
+                let (east, south) = world_offset(basis, sx, sy);
+                assert!((east - 3.0).abs() < 1e-4 && (south + 4.0).abs() < 1e-4);
+            }
+        }
+    }
+
+    #[test]
+    fn clicking_the_compass_looks_north() {
+        let mut camera = Camera::new();
+        for yaw in [0.2, -0.4, 2.2, 5.8, -3.0] {
+            camera.yaw = yaw;
+            camera.face_north();
+            let (_, _, _, forward) = camera.axes((0.0, 0.0, 0.0));
+            assert!(forward.0.abs() < 0.02, "{yaw} -> {}", camera.yaw);
+            assert!(forward.1 < -0.4, "{yaw}");
+            assert!((camera.yaw - yaw).abs() <= std::f32::consts::PI + 0.01);
+        }
+    }
+
+    fn needle_mean(buffer: &[u32], width: u32, chrome: MapChrome) -> (i32, i32) {
+        let (cx, cy) = chrome.compass;
+        let r = chrome.compass_r + 1;
+        let mut sx = 0;
+        let mut sy = 0;
+        let mut n = 0;
+        for y in (cy - r).max(0)..=cy + r {
+            for x in (cx - r).max(0)..=cx + r {
+                if buffer[(y as u32 * width + x as u32) as usize] == NEEDLE {
+                    sx += x;
+                    sy += y;
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 4, "needle pixels {n}");
+        (sx / n, sy / n)
+    }
+
+    #[test]
+    fn the_needle_points_north_and_the_map_scrolls_with_it() {
+        let width = 900u32;
+        let height = 400u32;
+        let layout = layout(width, height);
+        let view = tiny_world();
+        let now = Instant::now();
+        let chrome = map_chrome(layout.view_w);
+        let mut camera = Camera::new();
+        camera.face_north();
+        let mut buffer = vec![BG; (width * height) as usize];
+        paint_map(&mut buffer, width, height, &view, &camera, &layout, now);
+        let (_, ny) = needle_mean(&buffer, width, chrome);
+        assert!(
+            ny < chrome.compass.1 - 3,
+            "needle y {ny} center {}",
+            chrome.compass.1
+        );
+        assert_eq!(view.tile_at(6, 0), '#');
+        assert_ne!(map_ink(&view, 6, 0), map_ink(&view, 6, 6));
+        let above = (chrome.map.1 - 8) as u32 * width + chrome.map.0 as u32;
+        assert_eq!(buffer[above as usize], map_ink(&view, 6, 0));
+        let center = chrome.map.1 as u32 * width + chrome.map.0 as u32;
+        assert_eq!(buffer[center as usize], YOU);
+        let origin = player_origin(&view, now);
+        let on_compass = PhysicalPosition::new(chrome.compass.0 as f64, chrome.compass.1 as f64);
+        assert_eq!(
+            map_pick(&chrome, camera, origin, on_compass),
+            Some(MapPick::North)
+        );
+        let on_north = PhysicalPosition::new(chrome.map.0 as f64, (chrome.map.1 - 8) as f64);
+        assert_eq!(
+            map_pick(&chrome, camera, origin, on_north),
+            Some(MapPick::Tile(6, 0))
+        );
+        assert!(map_pick(&chrome, camera, origin, PhysicalPosition::new(4.0, 4.0)).is_none());
+        camera.yaw = std::f32::consts::PI;
+        buffer.fill(BG);
+        paint_map(&mut buffer, width, height, &view, &camera, &layout, now);
+        let (_, sy) = needle_mean(&buffer, width, chrome);
+        assert!(
+            sy > chrome.compass.1 + 3,
+            "needle y {sy} center {}",
+            chrome.compass.1
+        );
+    }
+
+    #[test]
+    fn a_minimap_click_walks_on_open_ground_and_ignores_walls() {
+        let mut view = tiny_world();
+        assert!(follow_map(&mut view, 6, 0).is_none());
+        assert!(view.destination.is_none());
+        assert!(matches!(
+            follow_map(&mut view, 7, 3),
+            Some(Cmd::Walk { x: 7, y: 3 })
+        ));
+        assert_eq!(view.destination, Some((7, 3)));
+        assert!(view.you_focus.is_none());
+    }
+
+    fn traveler(quest: QuestStage, journal: Vec<QuestProgress>, slots: Vec<SlotState>) -> SelfView {
+        SelfView {
+            id: 1,
+            name: "Ada".into(),
+            x: 8,
+            y: 8,
+            hp: 10,
+            max_hp: 10,
+            quest,
+            skills: vec![],
+            slots,
+            journal,
+            dialogue: None,
+            level: 1,
+            weapon: None,
+            armor: None,
+        }
+    }
+
+    fn stack(kind: ItemKind, count: u32) -> SlotState {
+        SlotState {
+            index: 0,
+            kind,
+            count,
+            tier: 0,
+            grade: 0,
+        }
+    }
+
+    fn side(id: QuestId, stage: SideStage) -> QuestProgress {
+        QuestProgress { id, stage }
+    }
+
+    #[test]
+    fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
+        let fresh = traveler(QuestStage::NotStarted, vec![], vec![]);
+        for kind in [
+            "marshal",
+            "miller",
+            "scout",
+            "apothecary",
+            "hermit",
+            "priest",
+            "woodcutter",
+            "mason",
+            "fisher",
+        ] {
+            assert!(offers_quest(&fresh, kind), "{kind}");
+        }
+        for kind in [
+            "shop",
+            "townsfolk",
+            "wolf",
+            "bandit",
+            "captain",
+            "boar",
+            "rat",
+            "skeleton",
+            "grovehand",
+            "quarryhand",
+            "pondhand",
+        ] {
+            assert!(!offers_quest(&fresh, kind), "{kind}");
+        }
+
+        for stage in [
+            QuestStage::SealFound,
+            QuestStage::TurnedIn,
+            QuestStage::CaptainDown,
+        ] {
+            assert!(offers_quest(&traveler(stage, vec![], vec![]), "marshal"));
+        }
+        for stage in [
+            QuestStage::Accepted,
+            QuestStage::KeepAccepted,
+            QuestStage::Done,
+        ] {
+            assert!(!offers_quest(&traveler(stage, vec![], vec![]), "marshal"));
+        }
+
+        let with = |id, stage, kind, count| {
+            traveler(
+                QuestStage::Accepted,
+                vec![side(id, stage)],
+                vec![stack(kind, count)],
+            )
+        };
+        assert!(!offers_quest(
+            &with(QuestId::Hides, SideStage::Accepted, ItemKind::Hide, 2),
+            "miller",
+        ));
+        let hides = with(QuestId::Hides, SideStage::Accepted, ItemKind::Hide, 3);
+        assert!(offers_quest(&hides, "miller"));
+        assert!(!offers_quest(&hides, "marshal"));
+        assert!(!offers_quest(
+            &with(QuestId::Hides, SideStage::Done, ItemKind::Hide, 3),
+            "miller",
+        ));
+        let split = traveler(
+            QuestStage::Accepted,
+            vec![side(QuestId::Hides, SideStage::Accepted)],
+            vec![
+                SlotState {
+                    index: 0,
+                    kind: ItemKind::Hide,
+                    count: 2,
+
+                    tier: 0,
+                    grade: 0,
+                },
+                SlotState {
+                    index: 1,
+                    kind: ItemKind::Hide,
+                    count: 1,
+
+                    tier: 0,
+                    grade: 0,
+                },
+            ],
+        );
+        assert!(offers_quest(&split, "miller"));
+
+        assert!(!offers_quest(
+            &with(QuestId::Lantern, SideStage::Accepted, ItemKind::Lantern, 0),
+            "scout",
+        ));
+        assert!(offers_quest(
+            &with(QuestId::Lantern, SideStage::Accepted, ItemKind::Lantern, 1),
+            "scout",
+        ));
+        assert!(!offers_quest(
+            &with(QuestId::Lantern, SideStage::Done, ItemKind::Lantern, 1),
+            "scout",
+        ));
+
+        assert!(!offers_quest(
+            &with(QuestId::Herbs, SideStage::Accepted, ItemKind::Herb, 1),
+            "apothecary",
+        ));
+        assert!(offers_quest(
+            &with(QuestId::Herbs, SideStage::Accepted, ItemKind::Herb, 2),
+            "apothecary",
+        ));
+        assert!(!offers_quest(
+            &with(QuestId::Herbs, SideStage::Done, ItemKind::Herb, 2),
+            "apothecary",
+        ));
+
+        assert!(!offers_quest(
+            &with(QuestId::Locket, SideStage::Accepted, ItemKind::Locket, 0),
+            "hermit",
+        ));
+        assert!(offers_quest(
+            &with(QuestId::Locket, SideStage::Accepted, ItemKind::Locket, 1),
+            "hermit",
+        ));
+        assert!(!offers_quest(
+            &with(QuestId::Locket, SideStage::Done, ItemKind::Locket, 1),
+            "hermit",
+        ));
+
+        assert!(!offers_quest(
+            &traveler(
+                QuestStage::NotStarted,
+                vec![side(QuestId::Waystone, SideStage::Accepted)],
+                vec![],
+            ),
+            "priest",
+        ));
+        assert!(!offers_quest(
+            &traveler(
+                QuestStage::NotStarted,
+                vec![side(QuestId::Waystone, SideStage::Done)],
+                vec![],
+            ),
+            "priest",
+        ));
+    }
+
+    fn actor(id: u64, kind: &str, x: i32, y: i32) -> ActorView {
+        ActorView {
+            id,
+            name: kind.into(),
+            kind: kind.into(),
+            x,
+            y,
+            hp: 10,
+            max_hp: 10,
+            level: 1,
+        }
+    }
+
+    fn gold_pixels(buffer: &[u32], width: i32) -> Vec<(i32, i32)> {
+        buffer
+            .iter()
+            .enumerate()
+            .filter(|(_, px)| **px == HOVER)
+            .map(|(index, _)| {
+                let index = index as i32;
+                (index % width, index / width)
+            })
+            .collect()
+    }
+
+    fn assert_bar_and_dot(pixels: &[(i32, i32)]) {
+        let mut ys: Vec<i32> = pixels.iter().map(|(_, y)| *y).collect();
+        ys.sort();
+        ys.dedup();
+        let mut gap = None;
+        for pair in ys.windows(2) {
+            if pair[1] - pair[0] > 1 {
+                assert!(gap.is_none(), "one gap between the bar and the dot");
+                gap = Some((pair[0], pair[1]));
+            }
+        }
+        let (bar_end, dot_start) = gap.expect("a separated dot");
+        let bar: Vec<i32> = ys.iter().copied().filter(|y| *y <= bar_end).collect();
+        let dot: Vec<i32> = ys.iter().copied().filter(|y| *y >= dot_start).collect();
+        assert_eq!(bar.len(), 7);
+        assert_eq!(dot.len(), 2);
+        assert_eq!(dot_start - bar_end, 3);
+        for y in ys {
+            let mut xs: Vec<i32> = pixels
+                .iter()
+                .filter(|(_, py)| *py == y)
+                .map(|(x, _)| *x)
+                .collect();
+            xs.sort();
+            assert_eq!(xs, vec![xs[0], xs[0] + 1]);
+        }
+    }
+
+    #[test]
+    fn a_quest_mark_paints_a_yellow_bar_and_dot() {
+        let now = Instant::now();
+        let mut view = View::new("Ada", "test");
+        view.you = Some(traveler(QuestStage::NotStarted, vec![], vec![]));
+        let marshal = Sprite::from_actor(&actor(1, "marshal", 8, 8), now);
+        let wolf = Sprite::from_actor(&actor(2, "wolf", 10, 8), now);
+        let shop = Sprite::from_actor(&actor(3, "shop", 8, 10), now);
+        view.npcs.insert(marshal.id, marshal);
+        view.npcs.insert(wolf.id, wolf);
+        view.npcs.insert(shop.id, shop);
+        let layout = Layout {
+            view_x: 0,
+            view_y: 0,
+            view_w: 160,
+            view_h: 120,
+        };
+        let viewport = scene_viewport(&layout);
+        let camera = Camera::new();
+        let focus = (8.5, 8.5, ground::foot_z(8.0, 8.0) + 0.45);
+        let mut buffer = vec![0u32; 160 * 120];
+        paint_quest_marks(
+            &mut buffer,
+            160,
+            120,
+            &layout,
+            &view,
+            &camera,
+            focus,
+            viewport,
+            now,
+            0.0,
+        );
+        let marks = gold_pixels(&buffer, 160);
+        assert_eq!(marks.len(), 18);
+        assert_bar_and_dot(&marks);
+        assert!(buffer.iter().all(|px| *px == 0 || *px == HOVER));
+
+        let mut hidden = vec![0xabcdu32; 160 * 120];
+        paint_quest_glyph(
+            &mut hidden,
+            160,
+            120,
+            &layout,
+            &camera,
+            focus,
+            viewport,
+            camera.eye(focus),
+            0.0,
+        );
+        assert!(hidden.iter().all(|px| *px == 0xabcd));
+    }
+
+    #[test]
+    fn the_inventory_skills_and_quest_buttons_sit_on_the_bottom_right() {
+        let layout = layout(1100, 760);
+        let buttons = hud_buttons(&layout);
+        assert_eq!(buttons[0].sheet, Sheet::Inventory);
+        assert_eq!(buttons[1].sheet, Sheet::Skills);
+        assert_eq!(buttons[2].sheet, Sheet::Quests);
+        assert_eq!(buttons[0].label, "Inventory");
+        assert_eq!(buttons[1].label, "Skills");
+        assert_eq!(buttons[2].label, "Quests");
+        let bottom = layout.view_y + layout.view_h - HUD_INSET;
+        let right = layout.view_x + layout.view_w - HUD_INSET;
+        for button in &buttons {
+            assert!(button.hit.w > 0 && button.hit.h > 0);
+            assert_eq!(button.hit.y + button.hit.h, bottom);
+            assert!(button.hit.x + button.hit.w <= right);
+        }
+        assert_eq!(buttons[2].hit.x + buttons[2].hit.w, right);
+        assert!(buttons[1].hit.x >= buttons[0].hit.x + buttons[0].hit.w);
+        assert!(buttons[2].hit.x >= buttons[1].hit.x + buttons[1].hit.w);
+        assert!(buttons[1].hit.x - (buttons[0].hit.x + buttons[0].hit.w) <= LINE);
+        let bag = bag_chrome(&layout);
+        let quests = quests_popup(&layout);
+        assert_eq!(bag.frame.x + bag.frame.w, right);
+        assert_eq!(quests.x + quests.w, right);
+        assert!(bag.frame.y + bag.frame.h <= buttons[0].hit.y);
+        assert!(quests.y + quests.h <= buttons[0].hit.y);
+        assert_eq!(bag.frame, bag_chrome(&layout).frame);
+        assert!(!message_panel(&layout).contains(center(bag.frame)));
+    }
+
+    #[test]
+    fn a_button_click_toggles_that_sheet_and_nowhere_else() {
+        let layout = layout(1100, 760);
+        let buttons = hud_buttons(&layout);
+        let mut open = None;
+        if let Some(hit) = button_at(&layout, center(buttons[2].hit)) {
+            open = toggle_sheet(open, hit);
+        }
+        assert_eq!(open, Some(Sheet::Quests));
+        if let Some(hit) = button_at(&layout, center(buttons[0].hit)) {
+            open = toggle_sheet(open, hit);
+        }
+        assert_eq!(open, Some(Sheet::Inventory));
+        if let Some(hit) = button_at(&layout, center(buttons[0].hit)) {
+            open = toggle_sheet(open, hit);
+        }
+        assert_eq!(open, None);
+        assert!(button_at(&layout, PhysicalPosition { x: 4.0, y: 4.0 }).is_none());
+        let bag = bag_chrome(&layout);
+        assert!(button_at(&layout, center(bag_cell(bag.grid_x, bag.grid_y, 0))).is_none());
+    }
+
+    #[test]
+    fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
+        let mut you = shopper(None);
+        you.quest = QuestStage::Accepted;
+        you.journal = vec![
+            QuestProgress {
+                id: QuestId::Hides,
+                stage: SideStage::Accepted,
+            },
+            QuestProgress {
+                id: QuestId::Lantern,
+                stage: SideStage::Done,
+            },
+            QuestProgress {
+                id: QuestId::Herbs,
+                stage: SideStage::NotStarted,
+            },
+        ];
+        let layout = layout(1100, 760);
+        let lines = quest_tracker(&you, (quests_popup(&layout).w - 16).max(40));
+        let joined = lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(joined.contains("three boar hides for the miller"));
+        assert!(lines
+            .iter()
+            .any(|line| line.text.contains("boar hides") && line.color == 0xe4d2a1));
+        assert!(lines
+            .iter()
+            .any(|line| line.text == "lantern done" && line.color == DIM));
+        assert!(!joined.contains("from Ned"));
+        assert!(!joined.contains("herb"));
+        assert!(!joined.contains("locket"));
+        assert!(!joined.contains("waystone"));
+        let hides_at = lines
+            .iter()
+            .position(|line| line.text.contains("boar hides"))
+            .unwrap();
+        let done_at = lines
+            .iter()
+            .position(|line| line.text == "lantern done")
+            .unwrap();
+        assert!(hides_at < done_at);
+        assert_eq!(lines[0].text, "Barrow Road");
+        assert_eq!(lines[0].color, 0xe4d2a1);
+        assert!(lines[0].bold);
+        assert!(lines
+            .iter()
+            .any(|line| line.color == 0xe4d2a1 && line.text.contains("marshal")));
+        let all = quest_tracker(&you, 8);
+        let page = tracker_lines_that_fit(&you, 8);
+        let limit = (INV_ROWS * SLOT_PX / LINE) as usize;
+        assert!(all.len() > limit);
+        assert_eq!(page.len(), limit);
+        assert!(page
+            .iter()
+            .zip(&all)
+            .all(|(shown, full)| shown.text == full.text && shown.color == full.color));
+        assert_eq!(page[0].text, "Barrow Road");
+        you.quest = QuestStage::Done;
+        you.journal.clear();
+        let done = quest_tracker(&you, 240);
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].text, "Barrow Road");
+        assert_eq!(done[0].color, DIM);
+        assert!(!done[0].bold);
+        let mut unspoken = shopper(None);
+        unspoken.quest = QuestStage::NotStarted;
+        unspoken.journal = vec![QuestProgress {
+            id: QuestId::Hides,
+            stage: SideStage::Accepted,
+        }];
+        let quiet = quest_tracker(&unspoken, 240);
+        let quiet_text = quiet
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(!quiet_text.contains("Barrow"));
+        assert!(!quiet_text.contains("marshal"));
+        assert!(quiet_text.contains("three boar hides for the miller"));
+        unspoken.journal.clear();
+        assert!(quest_tracker(&unspoken, 240).is_empty());
+    }
+
+    #[test]
+    fn the_quest_sheet_ignores_the_bag_grid() {
+        let layout = layout(1100, 760);
+        let walking = shopper(None);
+        let hide = center(bag_slot(&layout, 1));
+        assert!(ui_action(&layout, &walking, Some(Sheet::Quests), hide).is_none());
+        assert_eq!(
+            ui_action(&layout, &walking, Some(Sheet::Inventory), hide),
+            Some(UiAction::Use(1))
+        );
+        let shopping = shopper(Some(ned_dialogue()));
+        assert!(ui_action(&layout, &shopping, Some(Sheet::Quests), hide).is_none());
+        let window = shop_window(&layout, &ned_dialogue()).unwrap();
+        assert_eq!(
+            ui_action(
+                &layout,
+                &shopping,
+                Some(Sheet::Quests),
+                center(window.slots[0].0)
+            ),
+            Some(UiAction::Buy(ItemKind::Meat))
+        );
+    }
+
+    #[test]
+    fn the_world_changes_only_after_a_quest_is_finished() {
+        let mut you = shopper(None);
+        you.quest = QuestStage::NotStarted;
+        you.journal.clear();
+        assert!(world_changes(&you).is_empty());
+        you.journal = vec![side(QuestId::Lantern, SideStage::Accepted)];
+        assert!(world_changes(&you).is_empty());
+        you.journal = vec![side(QuestId::Lantern, SideStage::Done)];
+        assert_eq!(world_changes(&you), vec![WorldChange::Lamp]);
+        you.journal = vec![
+            side(QuestId::Hides, SideStage::Done),
+            side(QuestId::Herbs, SideStage::Done),
+            side(QuestId::Locket, SideStage::Done),
+            side(QuestId::Waystone, SideStage::Done),
+            side(QuestId::Lantern, SideStage::Accepted),
+        ];
+        you.quest = QuestStage::Done;
+        assert_eq!(
+            world_changes(&you),
+            vec![
+                WorldChange::Mill,
+                WorldChange::Draught,
+                WorldChange::Locket,
+                WorldChange::Waymark,
+                WorldChange::Banner,
+            ]
+        );
+        let (x, y) = LAMP_AT;
+        let beside = ((x - 30.5).powi(2) + (y - 6.5).powi(2)).sqrt();
+        assert!(beside < 0.7, "{beside}");
+        assert!(x < 31.0 && y > 6.0);
+        let (mx, my) = MILL_WHEEL_AT;
+        assert!(mx > 16.0 && mx < 17.0 && (42..=43).contains(&(my.floor() as i32)));
+        assert!((DRAUGHT_AT.0 - 5.5).abs() < 1.0 && (DRAUGHT_AT.1 - 9.5).abs() < 1.0);
+        assert!((LOCKET_AT.0 - 60.0).abs() < 1.2 && (LOCKET_AT.1 - 22.0).abs() < 1.2);
+        assert!(WAYSTONE_AT.0.floor() as i32 == 58 && WAYSTONE_AT.1.floor() as i32 == 24);
+        let reach = 15 + 3;
+        assert!(!within_reach(4, 7, WAYSTONE_AT, reach));
+        assert!(!within_reach(4, 7, LOCKET_AT, reach));
+        assert!(!within_reach(4, 7, LAMP_AT, reach));
+        assert!(within_reach(58, 24, WAYSTONE_AT, reach));
+        assert!(within_reach(30, 6, LAMP_AT, reach));
+    }
+
+    #[test]
+    fn a_finished_lantern_quest_hangs_a_lit_lamp() {
+        let hang = (
+            LAMP_AT.0 - 0.34,
+            LAMP_AT.1,
+            surface_at(LAMP_AT.0, LAMP_AT.1) + 1.1,
+        );
+        let mut camera = Camera::new();
+        camera.yaw = 0.0;
+        camera.pitch = 0.45;
+        camera.distance = 3.2;
+        let viewport = Viewport {
+            x: 0.0,
+            y: 0.0,
+            w: 160.0,
+            h: 120.0,
+        };
+        let mut painter = Painter {
+            lens: camera.lens(hang, viewport),
+            width: 160,
+            height: 120,
+            tris: Vec::new(),
+            dynamic: Vec::new(),
+            live: true,
+        };
+        draw_lamp_post(&mut painter, LAMP_AT.0, LAMP_AT.1);
+        assert!(!painter.dynamic.is_empty());
+        let layer = split_layer(std::mem::take(&mut painter.dynamic));
+        let mut color = vec![0u32; 160 * 120];
+        let mut depth = vec![f32::MAX; 160 * 120];
+        rasterize(
+            (&mut color, &mut depth),
+            160,
+            120,
+            Prefill::Sky(Sky {
+                sun: None,
+                radius: 0.0,
+            }),
+            &GroundCache::default(),
+            &[(&layer.0, &layer.1)],
+        );
+        let warm = color
+            .iter()
+            .filter(|px| {
+                let red = *px >> 16;
+                let blue = *px & 0xff;
+                red > 90 && red > blue + 20
+            })
+            .count();
+        assert!(warm > 4, "{warm}");
+    }
+
+    fn field_with_a_wall() -> View {
+        let mut view = View::new("Ada", "test");
+        view.width = 4;
+        view.height = 4;
+        view.tiles = vec!['.'; 16];
+        view.tiles[0] = '#';
+        view
+    }
+
+    fn standing(id: u64, name: &str, kind: &str, x: i32, y: i32) -> Sprite {
+        Sprite {
+            id,
+            name: name.into(),
+            kind: kind.into(),
+            hp: 8,
+            max_hp: 8,
+            level: 3,
+            tile_x: x,
+            tile_y: y,
+            motion: Motion::snap(x, y, Instant::now()),
+            facing_x: 1.0,
+            facing_y: 0.0,
+            swing_started: None,
+            flinch_started: None,
+            combat_until: None,
+        }
+    }
+
+    fn pile(id: u64, kind: ItemKind, count: u32, x: i32, y: i32) -> GroundItemView {
+        GroundItemView {
+            id,
+            kind,
+            count,
+            x,
+            y,
+        }
+    }
+
+    #[test]
+    fn a_tile_menu_lists_everyone_standing_there() {
+        let now = Instant::now();
+        let mut view = field_with_a_wall();
+        view.npcs.insert(4, standing(4, "Wolf", "wolf", 1, 1));
+        view.npcs.insert(2, standing(2, "Hob", "miller", 1, 1));
+        view.others.insert(8, standing(8, "Bob", "player", 1, 1));
+        view.ground.push(pile(9, ItemKind::Coin, 5, 1, 1));
+        view.ground.push(pile(3, ItemKind::Bone, 1, 1, 1));
+        view.ground.push(pile(7, ItemKind::Hide, 1, 2, 2));
+        let rows = tile_menu(&view, 1, 1, now);
+        let labels: Vec<String> = rows.iter().map(MenuRow::plain).collect();
+        assert_eq!(
+            labels,
+            vec![
+                "Talk-to Hob",
+                "Examine Hob",
+                "Attack Wolf",
+                "Examine Wolf",
+                "Examine Bob",
+                "Take Bone",
+                "Examine Bone",
+                "Take 5 Coins",
+                "Examine 5 Coins",
+                "Move here",
+                "Cancel",
+            ]
+        );
+        assert!(matches!(rows[0].act, MenuAct::Talk(2)));
+        assert!(matches!(rows[2].act, MenuAct::Attack(4)));
+        assert!(matches!(
+            rows[1].act,
+            MenuAct::Examine(ref text) if text.contains("mill")
+        ));
+        assert!(matches!(
+            rows[5].act,
+            MenuAct::Take {
+                item: 3,
+                tile: (1, 1)
+            }
+        ));
+        assert!(matches!(
+            rows[7].act,
+            MenuAct::Take {
+                item: 9,
+                tile: (1, 1)
+            }
+        ));
+        assert!(matches!(rows[9].act, MenuAct::Walk(1, 1)));
+        assert!(matches!(rows[10].act, MenuAct::Cancel));
+        let elsewhere = tile_menu(&view, 2, 2, now);
+        let labels: Vec<String> = elsewhere.iter().map(MenuRow::plain).collect();
+        assert_eq!(
+            labels,
+            vec!["Take Hide", "Examine Hide", "Move here", "Cancel"]
+        );
+        assert!(!labels
+            .iter()
+            .any(|line| line.contains("Wolf") || line.contains("Coin")));
+        let empty = tile_menu(&view, 3, 3, now);
+        assert_eq!(
+            empty.iter().map(MenuRow::plain).collect::<Vec<_>>(),
+            vec!["Move here".to_string(), "Cancel".to_string()]
+        );
+        assert!(tile_menu(&view, 0, 0, now).is_empty());
+    }
+
+    #[test]
+    fn a_bag_menu_lists_split_only_when_the_stack_has_more_than_one() {
+        let you = shopper(None);
+        let coins = bag_menu(&you, 0);
+        assert_eq!(
+            coins.iter().map(MenuRow::plain).collect::<Vec<_>>(),
+            vec![
+                "Use Coins".to_string(),
+                "Examine Coins".to_string(),
+                "Split".to_string(),
+                "Cancel".to_string(),
+            ]
+        );
+        assert!(matches!(coins[2].act, MenuAct::Split(0)));
+        assert!(matches!(
+            coins[1].act,
+            MenuAct::Examine(ref text) if text.contains("pocket")
+        ));
+        let seal = bag_menu(&you, 2);
+        assert_eq!(
+            seal.iter().map(MenuRow::plain).collect::<Vec<_>>(),
+            vec![
+                "Use Seal".to_string(),
+                "Examine Seal".to_string(),
+                "Cancel".to_string(),
+            ]
+        );
+        let mut eating = you.clone();
+        eating.slots.push(SlotState {
+            index: 4,
+            kind: ItemKind::Meat,
+            count: 1,
+
+            tier: 0,
+            grade: 0,
+        });
+        let meat = bag_menu(&eating, 4);
+        assert_eq!(meat[0].parts[0].0, "Eat Meat");
+        assert!(matches!(meat[0].act, MenuAct::UseSlot(4)));
+        assert!(!meat.iter().any(|row| matches!(row.act, MenuAct::Split(_))));
+        let shopping = shopper(Some(ned_dialogue()));
+        let hide = bag_menu(&shopping, 1);
+        assert!(hide[0].parts[0].0.starts_with("Sell Hide"));
+        assert!(matches!(hide[0].act, MenuAct::Sell(ItemKind::Hide)));
+        assert!(matches!(hide[2].act, MenuAct::Split(1)));
+    }
+
+    #[test]
+    fn woodworking_twenty_offers_pale_and_thorn_bows() {
+        let mut you = shopper(None);
+        you.skills.push(SkillState {
+            skill: Skill::Woodworking,
+            level: 20,
+            xp: 0,
+        });
+        you.slots.push(SlotState {
+            index: 4,
+            kind: ItemKind::Log,
+            count: 3,
+            tier: 0,
+            grade: 0,
+        });
+        let rows = bag_menu(&you, 4);
+        let labels: Vec<String> = rows.iter().map(MenuRow::plain).collect();
+        assert!(labels.iter().any(|line| line == "Craft a pale bow"));
+        assert!(labels.iter().any(|line| line == "Craft a thorn bow"));
+        assert!(!labels.iter().any(|line| line.contains("ironwood")));
+        assert!(rows.iter().any(|row| matches!(
+            row.act,
+            MenuAct::Make {
+                recipe: Recipe::Bow,
+                tier: 0
+            }
+        )));
+        assert!(rows.iter().any(|row| matches!(
+            row.act,
+            MenuAct::Make {
+                recipe: Recipe::Bow,
+                tier: 1
+            }
+        )));
+        assert!(!rows.iter().any(|row| matches!(
+            row.act,
+            MenuAct::Make {
+                recipe: Recipe::Bow,
+                tier: 2
+            }
+        )));
+        let shopping = shopper(Some(ned_dialogue()));
+        shopping_hides_craft(&shopping);
+    }
+
+    fn shopping_hides_craft(you: &SelfView) {
+        let mut shopping = you.clone();
+        shopping.skills.push(SkillState {
+            skill: Skill::Woodworking,
+            level: 20,
+            xp: 0,
+        });
+        shopping.slots.push(SlotState {
+            index: 4,
+            kind: ItemKind::Log,
+            count: 3,
+            tier: 0,
+            grade: 0,
+        });
+        let rows = bag_menu(&shopping, 4);
+        assert!(!rows
+            .iter()
+            .any(|row| matches!(row.act, MenuAct::Make { .. })));
+    }
+
+    #[test]
+    fn the_worn_line_unequips_the_weapon_before_the_armor() {
+        let layout = layout(1100, 760);
+        let open = Some(Sheet::Inventory);
+        let mut you = shopper(None);
+        let line = center(worn_line_box(&layout));
+        assert_eq!(ui_action(&layout, &you, open, line), Some(UiAction::Block));
+        you.armor = Some(Gear {
+            kind: ItemKind::Mail,
+            tier: 0,
+            grade: 1,
+        });
+        assert_eq!(
+            ui_action(&layout, &you, open, line),
+            Some(UiAction::Unequip(false))
+        );
+        you.weapon = Some(Gear {
+            kind: ItemKind::Blade,
+            tier: 0,
+            grade: 0,
+        });
+        assert_eq!(
+            ui_action(&layout, &you, open, line),
+            Some(UiAction::Unequip(true))
+        );
+        assert_eq!(worn_text(&you), "crude culm blade, plain culm mail");
+    }
+
+    #[test]
+    fn a_finished_quest_relic_can_be_examined_on_its_tile() {
+        let now = Instant::now();
+        let mut view = field_with_a_wall();
+        view.you = Some(shopper(None));
+        assert!(tile_menu(&view, 30, 6, now).is_empty());
+        view.you.as_mut().unwrap().journal = vec![side(QuestId::Lantern, SideStage::Done)];
+        let lamp = tile_menu(&view, 30, 6, now);
+        assert_eq!(
+            lamp.iter().map(MenuRow::plain).collect::<Vec<_>>(),
+            vec!["Examine Lamp post".to_string(), "Cancel".to_string()]
+        );
+        assert!(matches!(
+            lamp[0].act,
+            MenuAct::Examine(ref text) if text.contains("Bram")
+        ));
+        assert!(tile_menu(&view, 16, 42, now).is_empty());
+        view.you.as_mut().unwrap().journal = vec![side(QuestId::Hides, SideStage::Done)];
+        let mill = tile_menu(&view, 16, 42, now);
+        assert_eq!(mill[0].parts[1].0, "Mill wheel");
+        view.you.as_mut().unwrap().quest = QuestStage::Done;
+        view.you.as_mut().unwrap().journal.clear();
+        let banner = tile_menu(&view, 5, 4, now);
+        assert_eq!(banner[0].parts[1].0, "Banner");
+        assert!(tile_menu(&view, 58, 24, now).is_empty());
+    }
+
+    #[test]
+    fn a_menu_click_hits_one_row_and_stays_on_screen() {
+        let rows = vec![
+            MenuRow {
+                parts: vec![("Attack Wolf".into(), INK)],
+                act: MenuAct::Attack(4),
+            },
+            MenuRow {
+                parts: vec![("Move here".into(), INK)],
+                act: MenuAct::Walk(1, 1),
+            },
+            MenuRow {
+                parts: vec![("Cancel".into(), DIM)],
+                act: MenuAct::Cancel,
+            },
+        ];
+        let menu = open_menu(rows, (10, 20), 400, 300);
+        assert_eq!((menu.frame.x, menu.frame.y), (10, 20));
+        let first = PhysicalPosition {
+            x: (menu.frame.x + 4) as f64,
+            y: (menu.frame.y + 2 + menu.row_h / 2) as f64,
+        };
+        assert!(matches!(
+            menu.rows[menu.row_at(first).unwrap()].act,
+            MenuAct::Attack(4)
+        ));
+        let outside = PhysicalPosition { x: 2.0, y: 2.0 };
+        assert!(menu.row_at(outside).is_none());
+        let low = open_menu(
+            vec![
+                MenuRow {
+                    parts: vec![("Move here".into(), INK)],
+                    act: MenuAct::Walk(0, 0),
+                },
+                MenuRow {
+                    parts: vec![("Cancel".into(), DIM)],
+                    act: MenuAct::Cancel,
+                },
+            ],
+            (10, 280),
+            400,
+            300,
+        );
+        assert!(low.frame.y + low.frame.h <= 300 - SAY_BAND);
+        assert!(low.frame.y < 280);
+        assert!(low.frame.x >= 2 && low.frame.y >= 2);
     }
 }

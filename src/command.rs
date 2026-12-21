@@ -1,6 +1,6 @@
 use tokio::sync::{mpsc, oneshot};
 
-use crate::proto::{ItemKind, Snapshot};
+use crate::proto::{ItemKind, Recipe, Snapshot};
 
 pub enum Command {
     Join {
@@ -42,6 +42,32 @@ pub enum Command {
     Take {
         player: u64,
         item: u64,
+    },
+    Shift {
+        player: u64,
+        from: u8,
+        to: u8,
+    },
+    Split {
+        player: u64,
+        slot: u8,
+    },
+    Choose {
+        player: u64,
+        option: u8,
+    },
+    Gather {
+        player: u64,
+        node: u64,
+    },
+    Make {
+        player: u64,
+        recipe: Recipe,
+        tier: u8,
+    },
+    Unequip {
+        player: u64,
+        weapon: bool,
     },
     Close {
         player: u64,

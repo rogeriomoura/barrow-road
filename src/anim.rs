@@ -232,10 +232,7 @@ mod tests {
         assert!(mid.2 > start.2 + 0.15, "raised in the middle, got {mid:?}");
         assert!(end.2 < 0.02, "finishes low, got {end:?}");
         assert!(mid.2 > end.2 + 0.15);
-        let done = limb_offset(
-            &Pose::compose(0.0, -1.0, 0.0, 1.0, (0.0, -1.0)),
-            Limb::Body,
-        );
+        let done = limb_offset(&Pose::compose(0.0, -1.0, 0.0, 1.0, (0.0, -1.0)), Limb::Body);
         assert!(done.1.abs() < 1e-4, "lunge returns, got {done:?}");
     }
 

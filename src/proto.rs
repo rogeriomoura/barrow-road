@@ -25,6 +25,18 @@ pub enum ItemKind {
     Locket,
     Lantern,
     Bone,
+    Axe,
+    Pickaxe,
+    Rod,
+    Log,
+    Ore,
+    Fish,
+    CookedFish,
+    Bar,
+    Blade,
+    Mail,
+    Bow,
+    Arrow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +47,13 @@ pub enum QuestId {
     Herbs,
     Locket,
     Waystone,
+    Timber,
+    Quarry,
+    Catch,
+    Watch,
+    Edge,
+    Supper,
+    Redblade,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,9 +84,22 @@ pub struct Dialogue {
     pub shop: Vec<Offer>,
     #[serde(default)]
     pub buys: Vec<Offer>,
+    #[serde(default)]
+    pub options: Vec<String>,
 }
 
-pub const SKILL_NAMES: [&str; 4] = ["Attack", "Strength", "Defence", "Hitpoints"];
+pub const SKILL_NAMES: [&str; 10] = [
+    "Attack",
+    "Strength",
+    "Defence",
+    "Hitpoints",
+    "Woodcutting",
+    "Mining",
+    "Fishing",
+    "Woodworking",
+    "Blacksmithing",
+    "Cooking",
+];
 
 pub fn xp_for_level(level: u32) -> u32 {
     if level <= 1 {
@@ -109,6 +141,12 @@ pub enum Skill {
     Strength,
     Defence,
     Hitpoints,
+    Woodcutting,
+    Mining,
+    Fishing,
+    Woodworking,
+    Blacksmithing,
+    Cooking,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +161,35 @@ pub struct SlotState {
     pub index: u8,
     pub kind: ItemKind,
     pub count: u32,
+    #[serde(default)]
+    pub tier: u8,
+    #[serde(default)]
+    pub grade: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recipe {
+    Fire,
+    Cook,
+    Smelt,
+    Blade,
+    Mail,
+    Bow,
+    Arrows,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gear {
+    pub kind: ItemKind,
+    pub tier: u8,
+    pub grade: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FireView {
+    pub x: i32,
+    pub y: i32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -148,6 +215,18 @@ pub enum ClientMsg {
     Sell { kind: ItemKind },
     #[serde(rename = "take")]
     Take { item: u64 },
+    #[serde(rename = "shift")]
+    Shift { from: u8, to: u8 },
+    #[serde(rename = "split")]
+    Split { slot: u8 },
+    #[serde(rename = "choose")]
+    Choose { option: u8 },
+    #[serde(rename = "gather")]
+    Gather { node: u64 },
+    #[serde(rename = "make")]
+    Make { recipe: Recipe, tier: u8 },
+    #[serde(rename = "unequip")]
+    Unequip { weapon: bool },
     #[serde(rename = "close")]
     Close,
 }
@@ -182,6 +261,26 @@ pub struct Snapshot {
     pub xp_gains: Vec<XpGain>,
     #[serde(default)]
     pub ground: Vec<GroundItemView>,
+    #[serde(default)]
+    pub resources: Vec<ResourceView>,
+    #[serde(default)]
+    pub fires: Vec<FireView>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceKind {
+    Tree,
+    Rock,
+    Fishing,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceView {
+    pub id: u64,
+    pub kind: ResourceKind,
+    pub x: i32,
+    pub y: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +338,10 @@ pub struct SelfView {
     pub dialogue: Option<Dialogue>,
     #[serde(default)]
     pub level: u32,
+    #[serde(default)]
+    pub weapon: Option<Gear>,
+    #[serde(default)]
+    pub armor: Option<Gear>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -286,6 +389,8 @@ mod tests {
                 journal: vec![],
                 dialogue: None,
                 level: 4,
+                weapon: None,
+                armor: None,
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -305,6 +410,8 @@ mod tests {
             hits: vec![],
             xp_gains: vec![],
             ground: vec![],
+            resources: vec![],
+            fires: vec![],
         });
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -337,7 +444,9 @@ mod tests {
 
     #[test]
     fn sell_matches_the_server_line() {
-        let msg = ClientMsg::Sell { kind: ItemKind::Hide };
+        let msg = ClientMsg::Sell {
+            kind: ItemKind::Hide,
+        };
         assert_eq!(
             serde_json::to_string(&msg).unwrap(),
             r#"{"op":"sell","kind":"hide"}"#
@@ -347,7 +456,40 @@ mod tests {
     #[test]
     fn take_matches_the_server_line() {
         let msg = ClientMsg::Take { item: 7 };
-        assert_eq!(serde_json::to_string(&msg).unwrap(), r#"{"op":"take","item":7}"#);
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"take","item":7}"#
+        );
+    }
+
+    #[test]
+    fn shift_matches_the_server_line() {
+        let msg = ClientMsg::Shift { from: 0, to: 3 };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"shift","from":0,"to":3}"#
+        );
+    }
+
+    #[test]
+    fn split_matches_the_server_line() {
+        let msg = ClientMsg::Split { slot: 2 };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"split","slot":2}"#
+        );
+    }
+
+    #[test]
+    fn make_matches_the_server_line() {
+        let msg = ClientMsg::Make {
+            recipe: Recipe::Bow,
+            tier: 1,
+        };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"op":"make","recipe":"bow","tier":1}"#
+        );
     }
 
     #[test]
@@ -367,19 +509,53 @@ mod tests {
                 journal: vec![],
                 dialogue: None,
                 level: 3,
+                weapon: None,
+                armor: None,
             },
             others: vec![],
             npcs: vec![],
             messages: vec![],
             hits: vec![],
             xp_gains: vec![],
-            ground: vec![GroundItemView { id: 2, kind: ItemKind::Hide, count: 1, x: 3, y: 4 }],
+            ground: vec![GroundItemView {
+                id: 2,
+                kind: ItemKind::Hide,
+                count: 1,
+                x: 3,
+                y: 4,
+            }],
+            resources: vec![],
+            fires: vec![],
         }))
         .unwrap();
-        value.as_object_mut().unwrap().remove("ground");
+        let object = value.as_object_mut().unwrap();
+        object.remove("ground");
+        object.remove("resources");
         let ServerMsg::Snapshot(back) = serde_json::from_value(value).unwrap() else {
             panic!("expected snapshot");
         };
         assert!(back.ground.is_empty());
+        assert!(back.resources.is_empty());
+    }
+
+    #[test]
+    fn choose_and_gather_match_the_server_line() {
+        let choose = ClientMsg::Choose { option: 1 };
+        assert_eq!(
+            serde_json::to_string(&choose).unwrap(),
+            r#"{"op":"choose","option":1}"#
+        );
+        let gather = ClientMsg::Gather { node: 4 };
+        assert_eq!(
+            serde_json::to_string(&gather).unwrap(),
+            r#"{"op":"gather","node":4}"#
+        );
+    }
+
+    #[test]
+    fn an_old_dialogue_without_options_still_reads() {
+        let line = r#"{"npc":1,"name":"Ned","text":"Hello.","shop":[],"buys":[]}"#;
+        let dialogue: Dialogue = serde_json::from_str(line).unwrap();
+        assert!(dialogue.options.is_empty());
     }
 }

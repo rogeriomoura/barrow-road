@@ -179,6 +179,34 @@ async fn apply_line(
             let _ = commands.send(Command::Take { player, item });
             Ok(())
         }
+        Ok(ClientMsg::Shift { from, to }) => {
+            let _ = commands.send(Command::Shift { player, from, to });
+            Ok(())
+        }
+        Ok(ClientMsg::Split { slot }) => {
+            let _ = commands.send(Command::Split { player, slot });
+            Ok(())
+        }
+        Ok(ClientMsg::Choose { option }) => {
+            let _ = commands.send(Command::Choose { player, option });
+            Ok(())
+        }
+        Ok(ClientMsg::Gather { node }) => {
+            let _ = commands.send(Command::Gather { player, node });
+            Ok(())
+        }
+        Ok(ClientMsg::Make { recipe, tier }) => {
+            let _ = commands.send(Command::Make {
+                player,
+                recipe,
+                tier,
+            });
+            Ok(())
+        }
+        Ok(ClientMsg::Unequip { weapon }) => {
+            let _ = commands.send(Command::Unequip { player, weapon });
+            Ok(())
+        }
         Ok(ClientMsg::Close) => {
             let _ = commands.send(Command::Close { player });
             Ok(())
