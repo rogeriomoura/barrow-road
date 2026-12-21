@@ -2,7 +2,7 @@
 
 Instructions for any coding agent (Claude Code, Grok, Codex, or others) working in this repo. Everything you need is in this file; no agent-specific tools are assumed beyond a shell, a file editor, and a way to view a PNG image.
 
-Barrow Road is a Rust game. The server in `src/` owns the world. `src/bin/client.rs` draws it.
+Barrow Road is a Rust game in a Cargo workspace of three crates. The server (`crates/server`) owns the world; the client (`crates/client`) draws it; `crates/proto` holds what both share.
 
 ## Rules
 
@@ -13,22 +13,77 @@ Barrow Road is a Rust game. The server in `src/` owns the world. `src/bin/client
 
 ## Layout
 
-- `src/world.rs`: all game rules (NPCs, quests, items, skills, resource nodes, saves). One thread, 600ms ticks. Tests live at the bottom of the file.
-- `src/map.rs`: the tile grid (`WIDTH` x `HEIGHT`), walls, POI placement. Trees (`TREES`), ore rocks (`ROCKS`), `FURNACES` and `ANVILS` are placed here as tiles.
-- `src/ground.rs`: the tile legend shared by server and client. `blocks` decides walls. Trees are `^` pale, `T` thorn, `Y` ironwood; rocks are `u` copper, `n` tin, `e` iron, `k` coal; `F` furnace, `A` anvil. `World::new` turns every tree and rock tile into a resource node, so a tree or rock is added by placing its tile in `map.rs`. Felled trees and spent rocks stay solid.
-- `src/proto.rs`: wire types shared by server and client. A new `ItemKind`, `Recipe`, or `ResourceKind` variant must be handled in both `world.rs` and `client.rs` (the compiler's exhaustive matches will point at each place).
-- `src/command.rs`, `src/net.rs`, `src/sim.rs`: plumbing from sockets to the world thread.
-- `src/bin/client.rs`: software rasterizer (no GPU). `render_world` builds triangles; `draw_figure` and `draw_beast` model actors; `draw_house`, `draw_tree`/`draw_stump`, `draw_ore_rock`, `draw_furnace`/`draw_anvil` and friends model scenery (static tiles are cached, see `StaticKey`); `icon_layers` draws item icons; `paint_*` functions draw the HUD.
-- `docs/`: design plans (storyline and roadmap). Read them before adding quests or features.
+Every crate is split into small modules so parallel agents can each own different files. Find the module for your change in the ownership table below and keep your edits there.
+
+### `crates/proto` (package `barrow-proto`, library)
+
+- `proto.rs`: wire types (`ClientMsg`, `ServerMsg`, `Snapshot`, `ItemKind`, `Recipe`, `ResourceKind`, `QuestId`, skills and xp math). A new `ItemKind`, `Recipe`, or `ResourceKind` variant must be handled on both sides; the compiler's exhaustive matches point at each place.
+- `ground.rs`: the tile legend. `blocks` decides walls. Trees are `^` pale, `T` thorn, `Y` ironwood; rocks are `u` copper, `n` tin, `e` iron, `k` coal; `F` furnace, `A` anvil.
+- `anim.rs`: limb poses shared by both sides.
+
+### `crates/server` (package `barrow-road`, binary `barrow-road`)
+
+- `lib.rs` re-exports `barrow_proto::{anim, ground, proto}`, so server code says `crate::proto::...`.
+- `map.rs`: the tile grid (`WIDTH` x `HEIGHT`), walls, POI placement. Trees (`TREES`), ore rocks (`ROCKS`), `FURNACES` and `ANVILS` are placed here as tiles. `World::new` turns every tree and rock tile into a resource node, so a tree or rock is added by placing its tile here. Felled trees and spent rocks stay solid.
+- `command.rs`, `net.rs`, `sim.rs`: plumbing from sockets to the world thread.
+- `world/`: all game rules. One thread, 600ms ticks. `impl World` is split into one block per file:
+  - `mod.rs`: `World`, `Player`, `Intent`, the tick (`step`), `connect`, `snapshot_for`, logging and rng.
+  - `npcs.rs`: `ID_*` constants (also the ids for `--talk`), `NpcKind` and its stats, spawns (`npc`), zones, wandering, aggro, respawn.
+  - `combat.rs`: attacks, hits, kills, arrows, gear bonuses. `movement.rs`: walking, pathing, passability.
+  - `items.rs`: bag slots and stacks, ground loot, eating, equipping. `shop.rs`: Ned's goods and prices, buy/sell.
+  - `skills.rs`: skill indexes, xp, levels, grades. `gathering.rs`: resource nodes (trees, rocks, fishing), tools, yields.
+  - `crafting.rs`: recipes, stations (furnace, anvil), fires, smelting, smithing, fletching, cooking.
+  - `dialogue.rs`: talk/choose routing, dialogue state, townsfolk chatter. `dev.rs`: the `::` dev commands.
+  - `quests/mod.rs`: journal plumbing (side stages, lending tools). `quests/marshal.rs`: the main quest. `quests/town.rs`: Hob, Bram, Willa, Oss, Pellin. `quests/trades.rs`: Holt, Sela, Nim (skill quests). A new quest arc gets its own file in `quests/`.
+  - `saves.rs`: `SaveFile`, reading and writing `saves/*.json`.
+  - `tests/`: one file per area (`combat`, `items`, `quests`, ...); shared helpers (`world`, `give`, `place`, `plant`, ...) live in `tests/mod.rs`.
+
+### `crates/client` (package `barrow-client`, binary `client`)
+
+A software rasterizer (no GPU).
+
+- `main.rs`: argument parsing and startup. `app.rs`: `App`, the winit handler, mouse and keyboard input. `net.rs`: `Cmd` and the socket thread. `shot.rs`: headless shot mode and the PNG encoder.
+- `view.rs`: `View` (client copy of the world), `Sprite`, `Motion`, client-side pathing. `camera.rs`: `Camera`. `pick.rs`: what a click or hover hits. `layout.rs`: `Layout`, `HitBox`, frame sizes, HUD constants. `frame.rs`: `paint`, which composes one frame. `theme.rs`: palette and colour helpers. `math.rs`: vector helpers. `items.rs`: item names and tier words. `text.rs`: fonts and glyph runs (fonts in `crates/client/assets/fonts`).
+- `render/`: `mod.rs` is `render_world`. `raster.rs`: triangles, `SceneBuffer`, `StaticKey` (static tiles are cached). `painter.rs`: `Painter` and primitive shapes. `materials.rs`: procedural textures and the baked ground cache. `composite.rs`: upscale and blit. `terrain.rs`: tiles, cliffs, walls, water. `scenery.rs`: houses, trees and stumps, ore rocks, furnaces, anvils, resource nodes. `props.rs`: things quests change in the world. `actors.rs`: `draw_figure`, `draw_beast`, poses, worn gear. `loot.rs`: ground items. `effects.rs`: fire, tile markers, path.
+- `hud/`: one file per panel: `dialogue.rs`, `sheets.rs` (inventory/equipment/skills/quests sheets), `inventory.rs` (bag grid, item menus, item hover), `shop.rs`, `menus.rs` (right-click menus, examine text), `minimap.rs`, `quest_marks.rs`, `tracker.rs`, `hover.rs`, `bars.rs`, `popups.rs` (hitsplats, xp drops), `chat.rs`, `buttons.rs`, `widgets.rs` (shared rect painting).
+- `icons/`: `mod.rs` rasterizes and queues pictures; `items.rs` holds `icon_layers`, `ALL_ITEMS` and the tier tints.
+- `tests/`: one file per area; shared helpers (`tiny_world`, `traveler`, ...) in `tests/mod.rs`.
+
+### Other
+
+- `docs/`: design plans (storyline and roadmap). Read them before adding quests or features. They were written before the workspace split, so `src/world.rs` there means `crates/server/src/world/` and `src/bin/client.rs` means `crates/client/src/`.
+- `scripts/shots.sh` and `scripts/compare_shots.py`: render a fixed set of scenes and compare two builds pixel by pixel (see below).
+
+## Ownership: where a change goes
+
+| Change | Files |
+| --- | --- |
+| New quest or quest arc | new file in `crates/server/src/world/quests/`, `QuestId` in `proto.rs`, client tracker text in `hud/tracker.rs`, quest marks in `hud/quest_marks.rs` |
+| New NPC or monster | `world/npcs.rs` (kind, stats, spawn), `render/actors.rs` (model), `theme.rs` (colour) |
+| Combat rules | `world/combat.rs`; client hitsplats in `hud/popups.rs` |
+| New item | `ItemKind` in `proto.rs`, `world/items.rs`, `icons/items.rs` (`icon_layers`, `ALL_ITEMS`), names in client `items.rs` |
+| Skills, gathering, crafting | `world/skills.rs`, `world/gathering.rs`, `world/crafting.rs`; client menus in `hud/inventory.rs` and `hud/menus.rs` |
+| Map, POIs, new tiles | `crates/server/src/map.rs`, legend in `proto/ground.rs`, models in `render/terrain.rs` or `render/scenery.rs` |
+| Dialogue box look and keys | `hud/dialogue.rs`; server side in `world/dialogue.rs` |
+| A HUD panel | its file in `hud/`; layout constants in `layout.rs` |
+| Rasterizer speed or lighting | `render/raster.rs`, `render/composite.rs`, `render/materials.rs` |
+| Saves | `world/saves.rs` |
+
+Two agents should not own the same file at once. Files that many features touch (`proto.rs`, `world/mod.rs`, `render/mod.rs`, `frame.rs`, `app.rs`) are shared: keep edits there small (a variant, a match arm, one call) and put the logic in your own module.
 
 ## Build and test
 
 ```sh
-cargo build --release
-cargo test --release
+cargo build --release                  # builds all three crates; ./target/release/barrow-road and ./target/release/client
+cargo test --release                   # every crate's tests (proto, server, client)
+cargo test --release -p barrow-road    # only the server; -p barrow-client or -p barrow-proto for the others
+cargo fmt --all -- --check             # must pass
+cargo run --release                    # starts the server
 ```
 
-Both must pass with no new warnings before you commit. Do not run `cargo fmt` over the whole repo: the files are not fmt-clean, and reformatting unrelated lines causes merge conflicts with other branches. Add tests for new rules in `world.rs` and for pure client helpers in `client.rs`.
+All of these must pass with no new warnings before you commit. The client has four known dead-code warnings (`Unequip`, `coin_total`, `Held`, `held`); do not add more. The repo is rustfmt-clean: run `cargo fmt --all` before committing and keep it clean. Add tests for new rules in the matching `world/tests/` file and for pure client helpers in the matching `crates/client/src/tests/` file.
+
+Functions, types, and constants are `pub(crate)` only when another module uses them; struct fields shared across modules are `pub(crate)`. Import what you use by name (`use crate::render::painter::Painter;`), not with globs.
 
 ## Checking your work by eye
 
@@ -39,25 +94,26 @@ cargo build --release
 BARROW_DEV=1 BARROW_ADDR=127.0.0.1:7171 BARROW_SAVES=target/devsaves ./target/release/barrow-road &
 SERVER_PID=$!
 ./target/release/client Shot1 127.0.0.1:7171 --shot target/a.png \
-  --say "::tp 88 30" --say "::give ore 5" --sheet inventory --wait 1500
+  --say "::tp 88 30" --say "::give tin_ore 5" --sheet inventory --wait 1500
 kill $SERVER_PID
 ```
 
 - Then open `target/a.png` and look at it. If your agent cannot view images, say so in your report instead of claiming the visuals are fine.
 - Shot flags: `--size WxH`, `--scale N`, `--say TEXT` (repeatable, sent in order), `--use SLOT` (repeatable; uses a bag slot, which equips gear), `--talk NPC_ID`, `--choose N` (repeatable), `--sheet inventory|equipment|skills|quests`, `--cursor X,Y` (shows hover; in logical pixels, i.e. divided by `--scale`), `--yaw`, `--pitch`, `--distance` (8 is closest), `--wait MS`, `--time SECS` (fixes the animation clock so water, fire, and idle motion render the same every run).
 - Dev chat commands (only when the server runs with `BARROW_DEV` set): `::tp x y`, `::give kind [count] [tier] [grade]` with a snake_case `ItemKind` (e.g. `tin_ore`, `iron_bar`), `::level skill n` (e.g. `::level blacksmithing 30`), `::fell x y` (fells the tree or empties the rock on that tile, to see stumps). Gear (blade, mail, bow) needs tier and grade. Bag slot 0 holds the starting coins, so the first given item usually lands in slot 1.
-- NPC ids for `--talk` are the `ID_*` constants in `world.rs`. `--talk` waits until that NPC's dialogue is open, so `--choose` after it works.
-- `cargo test --release --bin client icon_sheet -- --ignored` writes `target/icon_sheet.png`: every item icon at 24/48/96px plus metal tiers. Check it after touching icons.
+- NPC ids for `--talk` are the `ID_*` constants in `crates/server/src/world/npcs.rs` (the marshal is 1). `--talk` waits until that NPC's dialogue is open, so `--choose` after it works.
+- `cargo test --release -p barrow-client icon_sheet -- --ignored` writes `target/icon_sheet.png`: every item icon at 24/48/96px plus metal tiers. Check it after touching icons.
 - A player name can join a server only once at a time: use a new name per shot.
 - Quest marks, icons and text are drawn at screen resolution after the HUD. A HUD box painted into the frame must call `hide_text_under(rect)`, or they draw on top of it.
-- New `ItemKind` variants must be added to the test-only `ALL_ITEMS` list and given a picture in `icon_layers`; use the `METAL`/`WOOD` placeholder colours to get tier tinting.
+- New `ItemKind` variants must be added to the test-only `ALL_ITEMS` list and given a picture in `icon_layers` (both in `crates/client/src/icons/items.rs`); use the `METAL`/`WOOD` placeholder colours to get tier tinting.
+- To prove a refactor changed nothing on screen, render the reference set with the old build three or more times and once with the new one, then compare: `scripts/shots.sh OLD_BIN_DIR target/ref1` (repeat for `ref2`, `ref3`), `scripts/shots.sh target/release target/new`, `python3 scripts/compare_shots.py target/ref1,target/ref2,target/ref3 target/new`. Copy the old binaries out of `target/release` first. Scenes with wandering NPCs differ between runs; the script allows that only where the references themselves differ. Tile (60, 50) has no NPC within view range, so HUD shots taken there repeat exactly.
 - Shot mode cannot press keys. Check keyboard behaviour with unit tests, or by running the real client (`./target/release/client Name 127.0.0.1:7171`).
 
 ## Working alongside other agents
 
 - Several agents may run at once, often in separate git worktrees. Pick a port no one else uses (7171 to 7199) and keep saves under your own `target/`.
 - Stop only the processes you started, by PID. Never `pkill` by name: other agents' servers have the same binary name.
-- `client.rs` and `world.rs` are very large. Keep edits inside the functions your task needs so parallel branches merge cleanly.
+- Use the ownership table above to give parallel agents disjoint files. Keep edits to shared files small so parallel branches merge cleanly.
 
 ## Commits
 
