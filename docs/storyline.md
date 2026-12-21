@@ -40,8 +40,9 @@ can do today, and each step carries a tag that says how much engine work it need
 | `catch` | Nim, fisher (34,62) | 3 `Fish` (lends a rod) | 18 coins | → `supper` |
 | `supper` | Nim | 3 `CookedFish` | 30 coins | after `catch` |
 
-Before Arc A no quest granted xp. Arc A added quest xp through `reward_xp` in
-`crates/proto/src/quests.rs`; older quests still grant none. The client draws quest results as scenery through
+Every quest grants xp through `reward_xp` in `crates/proto/src/quests.rs`, in the
+skills the quest exercises (combat quests give combat xp, gathering and crafting quests
+give that skill's xp). The main quest pays at both turn-ins through `main_reward_xp`. The client draws quest results as scenery through
 `world_changes` (`Lamp`, `Mill`, `Draught`, `Locket`, `Waymark`, `Banner`).
 
 ### Metal and wood tiers

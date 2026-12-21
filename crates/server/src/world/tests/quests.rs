@@ -43,10 +43,14 @@ fn quest_requires_the_seal_from_the_bandit() {
 
     world.players.get_mut(&id).unwrap().x = MARSHAL_TILE.0;
     world.players.get_mut(&id).unwrap().y = MARSHAL_TILE.1 + 1;
+    let before = world.players[&id].xp;
     world.talk(id, ID_MARSHAL);
     world.step();
     world.choose(id, 0);
     assert_eq!(world.players[&id].quest, QuestStage::TurnedIn);
+    let after = world.players[&id].xp;
+    assert_eq!(after[0] - before[0], 200);
+    assert_eq!(after[1] - before[1], 200);
 }
 
 #[test]
@@ -161,10 +165,14 @@ fn the_waystone_finishes_after_you_stand_on_it() {
     world.step();
 
     stand(&mut world, id, ID_PELLIN);
+    let before = world.players[&id].xp;
     world.talk(id, ID_PELLIN);
     world.step();
     world.choose(id, 0);
     assert_eq!(side(&world, id, QuestId::Waystone), SideStage::Done);
+    let after = world.players[&id].xp;
+    assert_eq!(after[2] - before[2], 100);
+    assert_eq!(after[3] - before[3], 100);
 }
 
 #[test]
