@@ -9,8 +9,8 @@ use crate::render::painter::{
     draw_block, draw_box, draw_ellipsoid, draw_prism, soft_shadow, Painter,
 };
 use crate::render::raster::{Material, Paint, FULL_TURN, UP, WALL_TOP};
-use crate::render::terrain::{corner_z, lay, surface_at, Side};
-use crate::theme::{hash2, mix_color};
+use crate::render::terrain::{corner_z, face_out, lay, surface_at, Side};
+use crate::theme::{hash2, mix_color, shift_color};
 use crate::view::View;
 
 fn house_bounds(view: &View, x: i32, y: i32, ch: char) -> (i32, i32, i32, i32) {
@@ -35,234 +35,710 @@ fn house_bounds(view: &View, x: i32, y: i32, ch: char) -> (i32, i32, i32, i32) {
     (x0, y0, x1, y1)
 }
 
-pub(crate) fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
-    let ch = view.tile_at(x, y);
-    let chapel = ch == 'p';
-    let (bx0, by0, bx1, by1) = house_bounds(view, x, y, ch);
-    let mut z = f32::MIN;
-    let mut footing = f32::MAX;
-    for tx in bx0..=bx1 + 1 {
-        for ty in by0..=by1 + 1 {
-            z = z.max(corner_z(tx, ty));
-            footing = footing.min(corner_z(tx, ty));
+/// How a house is built, read off what stands around it so that a place
+/// keeps one manner of building wherever the map puts it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Build {
+    Chapel,
+    Town,
+    Cottage,
+    Log,
+    Stone,
+    Mill,
+}
+
+fn build_of(view: &View, (x0, y0, x1, y1): (i32, i32, i32, i32), ch: char) -> Build {
+    if ch == 'p' {
+        return Build::Chapel;
+    }
+    let count = |reach: i32, wanted: &dyn Fn(char) -> bool| {
+        (y0 - reach..=y1 + reach)
+            .flat_map(|y| (x0 - reach..=x1 + reach).map(move |x| (x, y)))
+            .filter(|&(x, y)| wanted(view.tile_at(x, y)))
+            .count()
+    };
+    if count(1, &|ch| ch == '~') > 0 {
+        Build::Mill
+    } else if count(3, &|ch| matches!(ch, 'K' | 'Q')) + count(4, &|ch| ch == 's') > 0 {
+        Build::Stone
+    } else if count(3, &|ch| matches!(ch, 'W' | '+')) > 0 {
+        Build::Town
+    } else if count(3, &|ch| ground::tree_tier(ch).is_some() || ch == 'L') > 1 {
+        Build::Log
+    } else {
+        Build::Cottage
+    }
+}
+
+const SHUTTERS: [u32; 4] = [0x3f6884, 0x7c342c, 0x4c6a3a, 0x8c6a30];
+
+/// One whole building, drawn from its north-west tile. The ridge runs along
+/// x or y; `at` turns (along the ridge, across it) into world space.
+struct House {
+    tiles: (i32, i32, i32, i32),
+    build: Build,
+    seed: i32,
+    floor: f32,
+    footing: f32,
+    top: f32,
+    ridge_x: bool,
+    dim: bool,
+}
+
+const EAVE: f32 = 0.16;
+
+impl House {
+    fn of(view: &View, tiles: (i32, i32, i32, i32), ch: char, dim: bool) -> Self {
+        let (x0, y0, x1, y1) = tiles;
+        let mut floor = f32::MIN;
+        let mut footing = f32::MAX;
+        for tx in x0..=x1 + 1 {
+            for ty in y0..=y1 + 1 {
+                floor = floor.max(corner_z(tx, ty));
+                footing = footing.min(corner_z(tx, ty));
+            }
+        }
+        let build = build_of(view, tiles, ch);
+        let seed = (hash2(x0 * 3 + 11, y0 * 7 + 5) % 997) as i32;
+        let square = x1 - x0 == y1 - y0;
+        let tall = match build {
+            Build::Mill => 0.32,
+            Build::Town if (x0 + y0) % 2 == 0 => 0.28,
+            _ => 0.0,
+        };
+        Self {
+            tiles,
+            build,
+            seed,
+            floor,
+            footing,
+            top: floor + WALL_TOP + tall,
+            ridge_x: !square || matches!(build, Build::Chapel | Build::Town) || seed % 2 == 0,
+            dim,
         }
     }
-    let open = |side: Side| {
-        let (dx, dy) = side.step();
-        view.tile_at(x + dx, y + dy) != ch
-    };
-    let (xf, yf) = (x as f32, y as f32);
-    let top = z + WALL_TOP;
-    let plaster = Paint::dim(
-        if chapel {
-            Material::Ashlar
+
+    fn paint(&self, material: Material) -> Paint {
+        Paint::dim(material, self.dim)
+    }
+
+    fn flat(&self, color: u32) -> Paint {
+        self.paint(Material::Flat(color))
+    }
+
+    fn at(&self, along: f32, across: f32, h: f32) -> P3 {
+        if self.ridge_x {
+            (along, across, h)
         } else {
-            Material::Plaster
-        },
-        dim,
-    );
-    let beam = Paint::dim(
-        if chapel {
-            Material::Flat(0x6e685e)
+            (across, along, h)
+        }
+    }
+
+    /// The span along the ridge and the span across it.
+    fn spans(&self) -> ((f32, f32), (f32, f32)) {
+        let (x0, y0, x1, y1) = self.tiles;
+        let xs = (x0 as f32, (x1 + 1) as f32);
+        let ys = (y0 as f32, (y1 + 1) as f32);
+        if self.ridge_x {
+            (xs, ys)
+        } else {
+            (ys, xs)
+        }
+    }
+
+    fn pitch(&self) -> f32 {
+        match self.build {
+            Build::Cottage => 0.78,
+            Build::Stone => 0.5,
+            Build::Mill => 0.66,
+            _ => 0.58,
+        }
+    }
+
+    fn roof_z(&self, across: f32) -> f32 {
+        let (_, (b0, b1)) = self.spans();
+        let half = (b1 - b0) * 0.5;
+        self.top + (half - (across - (b0 + b1) * 0.5).abs()) * self.pitch()
+    }
+
+    fn draw(&self, p: &mut Painter) {
+        let (x0, y0, x1, y1) = self.tiles;
+        let door = ((x0 + x1) / 2, y1);
+        for side in Side::ALL {
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let (dx, dy) = side.step();
+                    let inside = (x0..=x1).contains(&(x + dx)) && (y0..=y1).contains(&(y + dy));
+                    if inside {
+                        continue;
+                    }
+                    self.wall(p, side, (x, y));
+                    if side == Side::South && (x, y) == door {
+                        self.door(p, x, y);
+                    } else if self.glazed(side, x, y) {
+                        self.window(p, side, (x, y));
+                    }
+                }
+            }
+        }
+        self.gables(p);
+        self.roof(p);
+        match self.build {
+            Build::Chapel => self.steeple(p),
+            Build::Mill => {
+                self.hoist(p);
+                self.chimney(p);
+            }
+            _ => self.chimney(p),
+        }
+    }
+
+    fn glazed(&self, side: Side, x: i32, y: i32) -> bool {
+        let sunny = matches!(side, Side::South | Side::East);
+        sunny
+            || self.build == Build::Chapel
+            || hash2(x * 5 + side as i32, y * 9 + self.seed).is_multiple_of(2)
+    }
+
+    fn wall_paint(&self) -> Paint {
+        self.paint(match self.build {
+            Build::Chapel | Build::Stone => Material::Ashlar,
+            Build::Log => Material::Cloth(0x7d5c3a),
+            _ => Material::Plaster,
+        })
+    }
+
+    fn wall(&self, p: &mut Painter, side: Side, (x, y): (i32, i32)) {
+        let (xf, yf) = (x as f32, y as f32);
+        let (z, top) = (self.floor, self.top);
+        let deep = self.footing - 0.25;
+        let wall = self.wall_paint();
+        let band =
+            |p: &mut Painter, along: (f32, f32), rise: (f32, f32), out: f32, paint: Paint| {
+                p.face(&side.rect(xf, yf, along, rise, out), paint);
+            };
+        if self.build == Build::Log {
+            let rows = 6;
+            let step = (top - z) / rows as f32;
+            band(p, (0.0, 1.0), (deep, z), 0.02, self.paint(Material::Rock));
+            for row in 0..rows {
+                let low = z + row as f32 * step;
+                let lower = side.rect(xf, yf, (0.0, 1.0), (low, low + step * 0.5), 0.0);
+                let upper = side.rect(xf, yf, (0.0, 1.0), (low + step * 0.5, low + step), 0.0);
+                let (dx, dy) = side.step();
+                let belly = low + step * 0.5;
+                for quad in [lower, upper] {
+                    let round = quad.map(|v| {
+                        let out = if (v.2 - belly).abs() < 1e-4 {
+                            0.05
+                        } else {
+                            0.0
+                        };
+                        (v.0 + dx as f32 * out, v.1 + dy as f32 * out, v.2)
+                    });
+                    p.face(&round, wall);
+                }
+            }
+            return;
+        }
+        band(p, (0.0, 1.0), (deep, top), 0.0, wall);
+        let foot = self.paint(Material::Rock);
+        let foot_top = if self.build == Build::Mill {
+            z + 0.5
+        } else {
+            z + 0.12
+        };
+        if self.build == Build::Mill {
+            band(
+                p,
+                (0.0, 1.0),
+                (deep, foot_top),
+                0.012,
+                self.paint(Material::Ashlar),
+            );
+        } else {
+            band(p, (0.0, 1.0), (deep, foot_top), 0.012, foot);
+        }
+        let beam = match self.build {
+            Build::Chapel => self.flat(0x6e685e),
+            Build::Stone => self.flat(0x77716a),
+            _ => self.paint(Material::Timber),
+        };
+        for along in [(0.0, 0.07), (0.93, 1.0)] {
+            band(p, along, (foot_top, top), 0.008, beam);
+        }
+        band(p, (0.0, 1.0), (top - 0.08, top), 0.01, beam);
+        if !matches!(self.build, Build::Town | Build::Mill) {
+            return;
+        }
+        let sill = top - 0.56;
+        if self.build == Build::Town {
+            band(p, (0.0, 1.0), (sill - 0.06, sill), 0.01, beam);
+        }
+        let low = foot_top;
+        if sill - low < 0.2 || (side == Side::South && self.is_door(x, y)) {
+            return;
+        }
+        let slant = |p: &mut Painter, from: f32, to: f32| {
+            let foot = side.rect(xf, yf, (from, from + 0.07), (low, low), 0.009);
+            let head = side.rect(xf, yf, (to, to + 0.07), (sill, sill), 0.009);
+            let (dx, dy) = side.step();
+            let ends = |quad: [P3; 4]| {
+                let far = if quad[1] == quad[0] { quad[2] } else { quad[1] };
+                (quad[0], far)
+            };
+            let ((a, b), (c, d)) = (ends(foot), ends(head));
+            face_out(p, &[a, b, d, c], (dx as f32, dy as f32, 0.0), beam);
+        };
+        if hash2(x * 3 + side as i32 * 5, y + self.seed).is_multiple_of(2) {
+            slant(p, 0.07, 0.4);
+        } else {
+            slant(p, 0.86, 0.53);
+        }
+    }
+
+    fn is_door(&self, x: i32, y: i32) -> bool {
+        let (x0, _, x1, y1) = self.tiles;
+        (x, y) == ((x0 + x1) / 2, y1)
+    }
+
+    fn door(&self, p: &mut Painter, x: i32, y: i32) {
+        let (xf, yf) = (x as f32, y as f32 + 1.0);
+        let z = self.floor;
+        let rect = |along, rise, out| Side::South.rect(xf, y as f32, along, rise, out);
+        p.face(
+            &rect((0.29, 0.71), (self.footing, z + 0.84), 0.055),
+            self.flat(0x3b2a1c),
+        );
+        let leaf = if self.build == Build::Town {
+            Material::Cloth(SHUTTERS[self.seed as usize % 4])
         } else {
             Material::Timber
-        },
-        dim,
-    );
-    let frame_paint = Paint::dim(Material::Flat(0x3b2a1c), dim);
-    let glass = Paint::dim(
-        Material::Flat(if chapel { 0x5a6fa0 } else { 0x6d8a94 }),
-        dim,
-    );
-    let door_x = (bx0 + bx1) / 2;
-    let over = 0.14;
-    let ridge = (by0 + by1 + 1) as f32 / 2.0;
-    let half = (by1 + 1 - by0) as f32 / 2.0 + over;
-    let rise = 0.62 * half / 1.14;
-    let roof_at = |yy: f32| top - 0.05 + rise * (1.0 - (yy - ridge).abs() / half);
-    for side in Side::ALL {
-        if !open(side) {
-            continue;
+        };
+        p.face(
+            &rect((0.34, 0.66), (self.footing, z + 0.79), 0.06),
+            self.paint(leaf),
+        );
+        for along in [(0.44, 0.45), (0.55, 0.56)] {
+            p.face(
+                &rect(along, (self.footing, z + 0.79), 0.062),
+                self.flat(0x2a2018),
+            );
         }
         p.face(
-            &side.rect(xf, yf, (0.0, 1.0), (footing - 0.25, top), 0.0),
-            plaster,
+            &rect((0.59, 0.63), (z + 0.36, z + 0.4), 0.064),
+            self.flat(0xc9a24a),
         );
-        for (a0, a1) in [(0.0, 0.07), (0.93, 1.0)] {
-            p.face(&side.rect(xf, yf, (a0, a1), (footing, top), 0.006), beam);
-        }
-        for (h0, h1) in [(footing, z + 0.08), (z + 0.55, z + 0.61), (top - 0.08, top)] {
-            p.face(&side.rect(xf, yf, (0.0, 1.0), (h0, h1), 0.008), beam);
-        }
-        if side == Side::South && y == by1 && x == door_x {
-            p.face(
-                &side.rect(xf, yf, (0.3, 0.7), (footing, z + 0.78), 0.012),
-                frame_paint,
+        let ground = surface_at(xf + 0.5, yf + 0.1);
+        draw_box(
+            p,
+            (xf + 0.24, yf, ground - 0.1),
+            (xf + 0.76, yf + 0.2, ground + 0.05),
+            self.paint(Material::Rock),
+        );
+        if matches!(self.build, Build::Cottage | Build::Log) {
+            let hood = self.paint(Material::Cloth(0x6b4f34));
+            let (back, front) = (z + 1.06, z + 0.93);
+            face_out(
+                p,
+                &[
+                    (xf + 0.2, yf, back),
+                    (xf + 0.8, yf, back),
+                    (xf + 0.8, yf + 0.3, front),
+                    (xf + 0.2, yf + 0.3, front),
+                ],
+                (0.0, 0.3, 1.0),
+                hood,
             );
             p.face(
-                &side.rect(xf, yf, (0.34, 0.66), (footing, z + 0.74), 0.016),
-                beam,
-            );
-            p.face(
-                &side.rect(xf, yf, (0.58, 0.62), (z + 0.36, z + 0.4), 0.02),
-                Paint::dim(Material::Flat(0xc9a24a), dim),
-            );
-        } else {
-            p.face(
-                &side.rect(xf, yf, (0.3, 0.7), (z + 0.66, z + 1.0), 0.012),
-                frame_paint,
-            );
-            p.face(
-                &side.rect(xf, yf, (0.34, 0.66), (z + 0.7, z + 0.96), 0.016),
-                glass,
-            );
-            p.face(
-                &side.rect(xf, yf, (0.49, 0.51), (z + 0.7, z + 0.96), 0.02),
-                frame_paint,
-            );
-            p.face(
-                &side.rect(xf, yf, (0.34, 0.66), (z + 0.82, z + 0.84), 0.02),
-                frame_paint,
+                &Side::South.rect(xf, y as f32, (0.2, 0.8), (front - 0.05, front), 0.3),
+                self.paint(Material::Timber),
             );
         }
-        let (e0, e1) = match side {
-            Side::East | Side::West => (yf, yf + 1.0),
-            Side::South => (yf + 1.0, yf + 1.0),
-            Side::North => (yf, yf),
-        };
-        let mut gable = vec![(e0, roof_at(e0).max(top))];
-        if ridge > e0 && ridge < e1 {
-            gable.push((ridge, roof_at(ridge).max(top)));
-        }
-        if e1 > e0 {
-            gable.push((e1, roof_at(e1).max(top)));
-        }
-        if gable.iter().all(|&(_, h)| h <= top + 0.01) {
-            continue;
-        }
-        let corners: Vec<P3> = match side {
-            Side::West => {
-                let mut c = vec![(xf, e0, top)];
-                c.extend(gable.iter().map(|&(yy, h)| (xf, yy, h)));
-                c.push((xf, e1, top));
-                c
-            }
-            Side::East => {
-                let mut c = vec![(xf + 1.0, e0, top), (xf + 1.0, e1, top)];
-                c.extend(gable.iter().rev().map(|&(yy, h)| (xf + 1.0, yy, h)));
-                c
-            }
-            Side::South => {
-                let h = gable[0].1;
-                vec![
-                    (xf, e0, top),
-                    (xf, e0, h),
-                    (xf + 1.0, e0, h),
-                    (xf + 1.0, e0, top),
-                ]
-            }
-            Side::North => {
-                let h = gable[0].1;
-                vec![
-                    (xf, e0, top),
-                    (xf + 1.0, e0, top),
-                    (xf + 1.0, e0, h),
-                    (xf, e0, h),
-                ]
-            }
-        };
-        p.face(&corners, plaster);
     }
-    let xa = if open(Side::West) { xf - over } else { xf };
-    let xb = if open(Side::East) {
-        xf + 1.0 + over
-    } else {
-        xf + 1.0
-    };
-    let ya = if open(Side::North) { yf - over } else { yf };
-    let yb = if open(Side::South) {
-        yf + 1.0 + over
-    } else {
-        yf + 1.0
-    };
-    let mut cuts = vec![ya];
-    if ridge > ya && ridge < yb {
-        cuts.push(ridge);
-    }
-    cuts.push(yb);
-    let roof = Paint::dim(
+
+    fn window(&self, p: &mut Painter, side: Side, (x, y): (i32, i32)) {
+        let (xf, yf) = (x as f32, y as f32);
+        let base = self.top - 0.49;
+        let lift = if self.build == Build::Log { 0.05 } else { 0.0 };
+        let mut pane = |along: (f32, f32), rise: (f32, f32), out: f32, paint: Paint| {
+            p.face(
+                &side.rect(xf, yf, along, (base + rise.0, base + rise.1), out + lift),
+                paint,
+            );
+        };
+        let frame = self.flat(0x3b2a1c);
+        let chapel = self.build == Build::Chapel;
+        let glass = self.flat(if chapel { 0x5a6fa0 } else { 0x6d8a94 });
+        pane((0.3, 0.7), (0.0, 0.36), 0.012, frame);
+        pane((0.34, 0.66), (0.04, 0.32), 0.016, glass);
+        pane((0.34, 0.5), (0.19, 0.32), 0.017, self.flat(0x86a3aa));
+        pane((0.49, 0.51), (0.04, 0.32), 0.02, frame);
+        pane((0.34, 0.66), (0.17, 0.19), 0.02, frame);
         if chapel {
-            Material::Cloth(0x4c5058)
+            return;
+        }
+        let shutter = self.paint(Material::Cloth(SHUTTERS[self.seed as usize % 4]));
+        if self.build != Build::Stone {
+            for along in [(0.15, 0.29), (0.71, 0.85)] {
+                pane(along, (0.0, 0.36), 0.03, shutter);
+            }
+        }
+        let (dx, dy) = (side.step().0 as f32, side.step().1 as f32);
+        let middle = (xf + 0.5 + dx * (0.55 + lift), yf + 0.5 + dy * (0.55 + lift));
+        let half = |long: f32, deep: f32| {
+            if dx == 0.0 {
+                (long, deep)
+            } else {
+                (deep, long)
+            }
+        };
+        let boxed = matches!(self.build, Build::Cottage | Build::Town)
+            && hash2(x + self.seed, y * 3 + side as i32) % 5 < 3;
+        let (hx, hy) = half(0.21, if boxed { 0.06 } else { 0.035 });
+        let deep = if boxed { 0.1 } else { 0.04 };
+        draw_box(
+            p,
+            (middle.0 - hx, middle.1 - hy, base - deep),
+            (middle.0 + hx, middle.1 + hy, base),
+            self.paint(Material::Timber),
+        );
+        if !boxed {
+            return;
+        }
+        for (k, color) in [0xc8463a, 0x5f8f3a, 0xe8c75a, 0xf2eedc]
+            .into_iter()
+            .enumerate()
+        {
+            let shift = -0.15 + k as f32 * 0.1;
+            let (ox, oy) = half(shift, 0.0);
+            draw_box(
+                p,
+                (middle.0 + ox - 0.04, middle.1 + oy - 0.04, base),
+                (middle.0 + ox + 0.04, middle.1 + oy + 0.04, base + 0.06),
+                self.flat(color),
+            );
+        }
+    }
+
+    fn gables(&self, p: &mut Painter) {
+        let ((a0, a1), (b0, b1)) = self.spans();
+        let mid = (b0 + b1) * 0.5;
+        let peak = self.roof_z(mid);
+        let beam = self.paint(Material::Timber);
+        let framed = matches!(self.build, Build::Town | Build::Mill | Build::Cottage);
+        for (a, out) in [(a0, -1.0f32), (a1, 1.0)] {
+            let outward = self.at(out, 0.0, 0.0);
+            face_out(
+                p,
+                &[
+                    self.at(a, b0, self.top),
+                    self.at(a, b1, self.top),
+                    self.at(a, mid, peak),
+                ],
+                outward,
+                self.wall_paint(),
+            );
+            if framed {
+                let face = a + out * 0.01;
+                face_out(
+                    p,
+                    &[
+                        self.at(face, mid - 0.04, self.top),
+                        self.at(face, mid + 0.04, self.top),
+                        self.at(face, mid + 0.04, peak - 0.03),
+                        self.at(face, mid - 0.04, peak - 0.03),
+                    ],
+                    outward,
+                    beam,
+                );
+            }
+        }
+    }
+
+    fn roof(&self, p: &mut Painter) {
+        let ((a0, a1), (b0, b1)) = self.spans();
+        let (a0, a1) = (a0 - EAVE, a1 + EAVE);
+        let mid = (b0 + b1) * 0.5;
+        let thick = if self.build == Build::Cottage {
+            0.13
         } else {
-            Material::Roof
-        },
-        dim,
-    );
-    for pair in cuts.windows(2) {
-        let (ys, ye) = (pair[0], pair[1]);
-        p.face(
-            &[
-                (xa, ys, roof_at(ys)),
-                (xb, ys, roof_at(ys)),
-                (xb, ye, roof_at(ye)),
-                (xa, ye, roof_at(ye)),
-            ],
-            roof,
+            0.06
+        };
+        let edge = match self.build {
+            Build::Cottage => self.paint(Material::Cloth(0x7e6a3e)),
+            Build::Chapel => self.flat(0x3c4048),
+            _ => self.paint(Material::Timber),
+        };
+        for (eave, down) in [(b0 - EAVE, -1.0f32), (b1 + EAVE, 1.0)] {
+            let up = self.at(0.0, down * self.pitch(), 1.0);
+            let level = |b: f32| self.roof_z(b) + thick;
+            match self.build {
+                Build::Town | Build::Chapel => face_out(
+                    p,
+                    &[
+                        self.at(a0, eave, level(eave)),
+                        self.at(a1, eave, level(eave)),
+                        self.at(a1, mid, level(mid)),
+                        self.at(a0, mid, level(mid)),
+                    ],
+                    up,
+                    self.paint(if self.build == Build::Chapel {
+                        Material::Cloth(0x4c5058)
+                    } else {
+                        Material::Roof
+                    }),
+                ),
+                _ => self.courses(p, (a0, a1), (eave, mid), &level, up),
+            }
+            face_out(
+                p,
+                &[
+                    self.at(a0, eave, level(eave) - thick),
+                    self.at(a1, eave, level(eave) - thick),
+                    self.at(a1, eave, level(eave)),
+                    self.at(a0, eave, level(eave)),
+                ],
+                self.at(0.0, down, 0.0),
+                edge,
+            );
+            for (a, out) in [(a0, -1.0f32), (a1, 1.0)] {
+                face_out(
+                    p,
+                    &[
+                        self.at(a, eave, level(eave) - thick),
+                        self.at(a, mid, level(mid) - thick),
+                        self.at(a, mid, level(mid)),
+                        self.at(a, eave, level(eave)),
+                    ],
+                    self.at(out, 0.0, 0.0),
+                    edge,
+                );
+            }
+        }
+        let cap = match self.build {
+            Build::Cottage => Material::Cloth(0x857044),
+            Build::Town => Material::Cloth(0x8a4630),
+            Build::Chapel => Material::Cloth(0x3f434b),
+            _ => Material::Timber,
+        };
+        let r = if self.build == Build::Cottage {
+            0.09
+        } else {
+            0.05
+        };
+        let peak = self.roof_z(mid) + thick;
+        draw_prism(
+            p,
+            (self.at(a0 - 0.02, mid, peak), self.at(a1 + 0.02, mid, peak)),
+            (round(r), round(r)),
+            UP,
+            6,
+            self.paint(cap),
+            true,
         );
     }
-    if chapel && (x, y) == (bx0, by0) {
-        let peak = roof_at(ridge);
-        let (tx, ty) = (xf + 0.35, ridge);
-        let stone = Paint::dim(Material::Ashlar, dim);
+
+    /// Thatch, shingles or slates laid in overlapping rows down one slope.
+    fn courses(
+        &self,
+        p: &mut Painter,
+        (a0, a1): (f32, f32),
+        (eave, mid): (f32, f32),
+        level: &dyn Fn(f32) -> f32,
+        up: P3,
+    ) {
+        let (rows, cut, lap, color) = match self.build {
+            Build::Cottage => (6, 0.3f32, 0.02, 0x97804e),
+            Build::Stone => (5, 0.42, 0.025, 0x5c6470),
+            _ => (6, 0.36, 0.025, 0x6f5238),
+        };
+        let run = (mid - eave) / rows as f32;
+        let pieces = ((a1 - a0) / cut).round().max(1.0) as i32;
+        let wide = (a1 - a0) / pieces as f32;
+        for row in 0..rows {
+            let (low, high) = (eave + run * row as f32, eave + run * (row + 1) as f32);
+            let shift = if row % 2 == 0 { 0.0 } else { wide * 0.5 };
+            for piece in 0..=pieces {
+                let from = (a0 + piece as f32 * wide - shift).clamp(a0, a1);
+                let to = (a0 + (piece + 1) as f32 * wide - shift).clamp(a0, a1);
+                if to - from < 1e-3 {
+                    continue;
+                }
+                let roll = hash2(piece * 7 + self.seed, row * 5 + (eave * 2.0) as i32) & 31;
+                let tone = self.paint(Material::Cloth(shift_color(color, roll as i32 - 16)));
+                face_out(
+                    p,
+                    &[
+                        self.at(from, low, level(low) + lap),
+                        self.at(to, low, level(low) + lap),
+                        self.at(to, high, level(high)),
+                        self.at(from, high, level(high)),
+                    ],
+                    up,
+                    tone,
+                );
+            }
+            face_out(
+                p,
+                &[
+                    self.at(a0, low, level(low)),
+                    self.at(a1, low, level(low)),
+                    self.at(a1, low, level(low) + lap),
+                    self.at(a0, low, level(low) + lap),
+                ],
+                (up.0, up.1, 0.0),
+                self.paint(Material::Cloth(shift_color(color, -18))),
+            );
+        }
+    }
+
+    fn chimney(&self, p: &mut Painter) {
+        let ((a0, a1), (b0, b1)) = self.spans();
+        let mid = (b0 + b1) * 0.5;
+        let along = if self.seed % 3 == 0 {
+            a0 + 0.3
+        } else {
+            a1 - 0.3
+        };
+        let across = mid - 0.38;
+        let (cx, cy, _) = self.at(along, across, 0.0);
+        let high = self.roof_z(mid) + 0.3;
+        let brick = match self.build {
+            Build::Town => Material::TownWall,
+            _ => Material::Ashlar,
+        };
+        let (r, lip) = (0.12, 0.15);
         draw_box(
             p,
-            (tx - 0.22, ty - 0.22, top - 0.2),
-            (tx + 0.22, ty + 0.22, peak + 0.75),
-            stone,
+            (cx - r, cy - r, self.top - 0.1),
+            (cx + r, cy + r, high),
+            self.paint(brick),
         );
         draw_box(
             p,
-            (tx - 0.1, ty - 0.23, peak + 0.3),
-            (tx + 0.1, ty + 0.23, peak + 0.6),
-            Paint::dim(Material::Flat(0x2a2622), dim),
+            (cx - lip, cy - lip, high),
+            (cx + lip, cy + lip, high + 0.05),
+            self.flat(0x5a5048),
         );
         draw_prism(
             p,
-            ((tx, ty, peak + 0.75), (tx, ty, peak + 1.25)),
-            (round(0.3), round(0.01)),
+            ((cx, cy, high + 0.05), (cx, cy, high + 0.17)),
+            (round(0.075), round(0.06)),
             (1.0, 0.0, 0.0),
-            4,
-            roof,
+            6,
+            self.flat(0x8a4a32),
             false,
         );
-        let gold = Paint::dim(Material::Flat(0xc9a24a), dim);
-        draw_box(
+    }
+
+    /// The miller's hoist: a beam out of the gable with a sack on its rope.
+    fn hoist(&self, p: &mut Painter) {
+        let ((_, a1), (b0, b1)) = self.spans();
+        let mid = (b0 + b1) * 0.5;
+        let h = self.top + 0.26;
+        let wood = self.paint(Material::Timber);
+        let bar = |p: &mut Painter, a: P3, b: P3, r: f32, paint: Paint| {
+            draw_prism(p, (a, b), (round(r), round(r)), UP, 4, paint, false);
+        };
+        bar(
             p,
-            (tx - 0.02, ty - 0.02, peak + 1.2),
-            (tx + 0.02, ty + 0.02, peak + 1.5),
-            gold,
+            self.at(a1 - 0.1, mid, h),
+            self.at(a1 + 0.46, mid, h),
+            0.04,
+            wood,
         );
-        draw_box(
+        bar(
             p,
-            (tx - 0.02, ty - 0.1, peak + 1.36),
-            (tx + 0.02, ty + 0.1, peak + 1.4),
-            gold,
+            self.at(a1, mid, h - 0.26),
+            self.at(a1 + 0.3, mid, h),
+            0.025,
+            wood,
+        );
+        let hook = self.at(a1 + 0.4, mid, h);
+        bar(
+            p,
+            hook,
+            (hook.0, hook.1, h - 0.34),
+            0.012,
+            self.flat(0xb8a070),
+        );
+        draw_ellipsoid(
+            p,
+            (hook.0, hook.1, h - 0.47),
+            [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP],
+            (0.1, 0.1, 0.15),
+            (7, 4),
+            FULL_TURN,
+            self.paint(Material::Cloth(0xd0bc92)),
         );
     }
-    if !chapel && (x, y) == (bx1, by0) {
-        let chimney_top = roof_at(yf + 0.35) + 0.32;
+
+    fn steeple(&self, p: &mut Painter) {
+        let ((a0, _), (b0, b1)) = self.spans();
+        let mid = (b0 + b1) * 0.5;
+        let peak = self.roof_z(mid);
+        let (tx, ty, _) = self.at(a0 + 0.35, mid, 0.0);
         draw_box(
             p,
-            (xf + 0.6, yf + 0.25, top),
-            (xf + 0.8, yf + 0.45, chimney_top),
-            Paint::dim(Material::TownWall, dim),
+            (tx - 0.22, ty - 0.22, self.top - 0.2),
+            (tx + 0.22, ty + 0.22, peak + 0.75),
+            self.paint(Material::Ashlar),
         );
-        draw_box(
+        let dark = self.flat(0x2a2622);
+        for (hx, hy) in [(0.1, 0.23), (0.23, 0.1)] {
+            draw_box(
+                p,
+                (tx - hx, ty - hy, peak + 0.3),
+                (tx + hx, ty + hy, peak + 0.6),
+                dark,
+            );
+        }
+        draw_prism(
             p,
-            (xf + 0.57, yf + 0.22, chimney_top),
-            (xf + 0.83, yf + 0.48, chimney_top + 0.05),
-            Paint::dim(Material::Flat(0x4a4038), dim),
+            ((tx, ty, peak + 0.72), (tx, ty, peak + 1.35)),
+            (round(0.38), round(0.01)),
+            (1.0, 1.0, 0.0),
+            4,
+            self.paint(Material::Cloth(0x4c5058)),
+            false,
         );
+        let gold = self.flat(0xc9a24a);
+        for (half, rise) in [((0.02, 0.02), (1.3, 1.62)), ((0.02, 0.1), (1.47, 1.51))] {
+            draw_box(
+                p,
+                (tx - half.0, ty - half.1, peak + rise.0),
+                (tx + half.0, ty + half.1, peak + rise.1),
+                gold,
+            );
+        }
+    }
+}
+
+/// Wall and roof colours of the building on a tile, for its plain far shape.
+pub(crate) fn house_tones(view: &View, x: i32, y: i32) -> (u32, u32) {
+    let ch = view.tile_at(x, y);
+    match build_of(view, house_bounds(view, x, y, ch), ch) {
+        Build::Chapel => (0x8a8680, 0x5e6470),
+        Build::Town => (0xd8ccb0, 0x9a5a40),
+        Build::Cottage => (0xd8ccb0, 0x97804e),
+        Build::Log => (0x7d5c3a, 0x6f5238),
+        Build::Stone => (0x857f74, 0x5c6470),
+        Build::Mill => (0xd8ccb0, 0x6f5238),
+    }
+}
+
+/// The north-west tile of the building on a tile, which draws all of it.
+pub(crate) fn house_origin(view: &View, x: i32, y: i32) -> (i32, i32) {
+    let (x0, y0, _, _) = house_bounds(view, x, y, view.tile_at(x, y));
+    (x0, y0)
+}
+
+pub(crate) fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
+    let ch = view.tile_at(x, y);
+    let tiles = house_bounds(view, x, y, ch);
+    if (x, y) == (tiles.0, tiles.1) {
+        House::of(view, tiles, ch, dim).draw(p);
     }
 }
 

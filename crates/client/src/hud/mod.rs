@@ -2,6 +2,7 @@ pub(crate) mod bank;
 pub(crate) mod bars;
 pub(crate) mod buttons;
 pub(crate) mod chat;
+pub(crate) mod clock;
 pub(crate) mod create;
 pub(crate) mod death;
 pub(crate) mod dialogue;

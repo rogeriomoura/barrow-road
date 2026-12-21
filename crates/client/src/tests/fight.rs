@@ -7,6 +7,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use crate::hud::bank::counter_frame;
 use crate::hud::buttons::hud_buttons;
+use crate::hud::clock::clock_plate;
 use crate::hud::dialogue::dialogue_chrome;
 use crate::hud::fight::{fight_bar, fight_hit, fight_hover, fight_key, FightHit};
 use crate::hud::minimap::map_chrome;
@@ -74,6 +75,7 @@ fn the_fight_bar_covers_no_other_panel_at_any_size() {
                 assert!(!overlaps(bar, panel), "{what} at {w}x{h}, stones {taught}");
             };
             clear(message_panel(&layout), "log");
+            clear(clock_plate(layout.view_w), "clock");
             clear(status_plate(&layout, &you).frame, "plate");
             if let Some(tracker) = tracker(&layout, &you) {
                 clear(tracker.frame, "tracker");
@@ -211,6 +213,7 @@ fn hits_in(view: &mut crate::view::View, hits: Vec<Hitsplat>) {
             fires: vec![],
             casts: vec![],
             marks: vec![],
+            time: Default::default(),
         }))),
         Instant::now(),
     );
@@ -266,6 +269,7 @@ fn xp_earned_twice_in_a_tick_drops_as_one_sum() {
         fires: vec![],
         casts: vec![],
         marks: vec![],
+        time: Default::default(),
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Box::new(snapshot))),

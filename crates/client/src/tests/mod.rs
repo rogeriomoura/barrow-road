@@ -19,6 +19,7 @@ pub(crate) mod view;
 
 use std::time::Instant;
 
+use barrow_proto::clock::GameTime;
 use barrow_proto::proto::{
     ActorView, Dialogue, GroundItemView, ItemKind, QuestId, QuestProgress, QuestStage, SelfView,
     ServerMsg, SideStage, Skill, SkillState, SlotState, Snapshot,
@@ -109,6 +110,7 @@ pub(crate) fn tiny_world() -> View {
             fires: vec![],
             casts: vec![],
             marks: vec![],
+            time: GameTime::default(),
         }))),
         Instant::now(),
     );

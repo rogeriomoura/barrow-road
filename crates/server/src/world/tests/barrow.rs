@@ -7,7 +7,7 @@ use crate::world::npcs::{NpcKind, ID_NED, ID_OSS, ID_PELLIN, ID_THANE, ID_WILLA}
 use crate::world::quests::WAYSTONE;
 use crate::world::tests::{
     boost, count, dropped, give, heard, mark, open_ned, options, pick, place, pos, quiet_mobs,
-    said, side, stand, take_all, talk_to, world,
+    said, side, stand, stored, take_all, talk_to, world,
 };
 use crate::world::{World, ID_BANDIT};
 
@@ -280,17 +280,11 @@ fn the_ring_choice_and_an_older_waystone_visit_survive_a_save() {
     pick(&mut world, id, "Lay it back.");
     mark(&mut world, id, QuestId::Waystone, SideStage::Accepted);
     world.disconnect(id);
-    let path = fs::read_dir(&world.saves_dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .unwrap();
-    let mut save: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let mut save = serde_json::to_value(stored(&world, "Ada").unwrap()).unwrap();
     assert!(save.get("waystone_seen").is_none());
     save["waystone_seen"] = true.into();
-    fs::write(&path, save.to_string()).unwrap();
-    let id = world.connect("Ada", "").unwrap().id;
+    fs::write(world.saves_dir.join("Bea.json"), save.to_string()).unwrap();
+    let id = world.connect("Bea", "").unwrap().id;
     assert_eq!(world.progress(id, QuestId::Thane).step, RING_RETURNED);
     assert_eq!(world.progress(id, QuestId::Waystone).step, WOKEN);
 }

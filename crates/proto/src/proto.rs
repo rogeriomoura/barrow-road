@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::casting::{Element, Shape, Status};
+use crate::clock::GameTime;
 use crate::gear::{GearSlot, Worn};
 use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
@@ -399,6 +400,9 @@ pub struct Snapshot {
     pub casts: Vec<CastView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<GroundMark>,
+    /// The hour of the world, the same for everyone.
+    #[serde(default)]
+    pub time: GameTime,
 }
 
 /// A status lying on a tile: a puddle left by a tide bolt soaks whoever
@@ -687,6 +691,7 @@ mod tests {
             fires: vec![],
             casts: vec![],
             marks: vec![],
+            time: GameTime::default(),
         }));
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -910,16 +915,19 @@ mod tests {
             fires: vec![],
             casts: vec![],
             marks: vec![],
+            time: GameTime::default(),
         })))
         .unwrap();
         let object = value.as_object_mut().unwrap();
         object.remove("ground");
         object.remove("resources");
+        object.remove("time");
         let ServerMsg::Snapshot(back) = serde_json::from_value(value).unwrap() else {
             panic!("expected snapshot");
         };
         assert!(back.ground.is_empty());
         assert!(back.resources.is_empty());
+        assert_eq!(back.time.face(), "12:00");
     }
 
     #[test]

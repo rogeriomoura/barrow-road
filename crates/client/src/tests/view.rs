@@ -1,12 +1,15 @@
 use std::time::{Duration, Instant};
 
+use barrow_proto::proto::ServerMsg;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::app::{next_deadline, HeldArrows, FRAME};
 use crate::camera::{Camera, KEY_YAW_PER_SEC, PITCH_MAX};
 use crate::layout::{frame_size, settle_zoom, window_size, Viewport};
+use crate::net::Incoming;
 use crate::pick::sprite_covers_tile;
-use crate::view::{parse_tiles, Motion, Sprite};
+use crate::tests::tiny_world;
+use crate::view::{parse_tiles, Motion, Sprite, View};
 
 #[test]
 fn a_retina_window_draws_at_half_size_and_large_screens_scale_up() {
@@ -170,4 +173,26 @@ fn motion_finishes_on_the_new_tile() {
     let (x, y) = motion.at(Instant::now() + tick, tick);
     assert!((x - 5.0).abs() < 0.01);
     assert!((y - 7.0).abs() < 0.01);
+}
+
+#[test]
+fn a_refused_join_shows_the_reason_and_a_lost_game_says_so() {
+    let now = Instant::now();
+    let refusal = || {
+        Incoming::Packet(ServerMsg::Error {
+            text: "Wrong password.".into(),
+        })
+    };
+    let lost = || Incoming::Lost("Disconnected.".into());
+    let mut view = View::new("Ada", "here");
+    view.apply(refusal(), now);
+    view.apply(lost(), now);
+    assert_eq!(view.status, "Wrong password.");
+    let mut view = View::new("Ada", "here");
+    view.apply(lost(), now);
+    assert_eq!(view.status, "Disconnected.");
+    let mut view = tiny_world();
+    view.apply(refusal(), now);
+    view.apply(lost(), now);
+    assert_eq!(view.status, "Disconnected.");
 }

@@ -32,7 +32,7 @@ Read [docs/storyline.md](docs/storyline.md) before writing quests or placing NPC
 1. **Open an issue first** for anything larger than a bug fix, so the design can be agreed before you build it.
 2. **Branch from `main`** and keep the change focused: one feature or fix per pull request.
 3. **Keep saves loading.**
-   - Player saves in `saves/*.json` must keep working.
+   - Player saves in `barrow.db`, and old ones in `saves/*.json`, must keep working.
    - New save fields need `#[serde(default)]`.
    - Renamed enum variants need `#[serde(alias = "...")]`.
    - Real old saves live in `crates/server/src/world/tests/fixtures/`, with tests that load them.

@@ -7,7 +7,7 @@ use crate::styles::{FightStyle, SPECIAL_COST, STAKE_TICKS, VIGOUR_MAX};
 
 use crate::world::npcs::{NpcKind, ID_CAPTAIN, ID_SKELETON, ID_THANE, ID_WOLF, ID_WOLF_SOUTH};
 use crate::world::shapes::Charm;
-use crate::world::tests::{boost, count, give, heard, mark, place, quiet_mobs, world};
+use crate::world::tests::{boost, count, give, heard, mark, place, quiet_mobs, stored, world};
 use crate::world::{Intent, World};
 
 const FIELD: (i32, i32) = (15, 14);
@@ -162,7 +162,7 @@ fn vigour_refills_by_the_tick_and_is_never_saved_so_rejoining_gains_none() {
     }
     assert_eq!(world.players[&id].vigour, VIGOUR_MAX);
     world.disconnect(id);
-    let save = fs::read_to_string(world.saves_dir.join("Ada.json")).unwrap();
+    let save = serde_json::to_string(&stored(&world, "Ada").unwrap()).unwrap();
     assert!(!save.contains("vigour") && !save.contains("primed"));
     let id = world.connect("Ada", "").unwrap().id;
     assert_eq!(world.players[&id].vigour, 0);
