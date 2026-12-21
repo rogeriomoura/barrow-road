@@ -1,0 +1,522 @@
+//! Authoritative world state.
+//!
+//! Players act in id order, then NPCs. A click only sets an intent. The tick
+//! checks distance, walls, quest stage, and whether the weapon is ready.
+
+mod combat;
+mod crafting;
+mod dev;
+mod dialogue;
+mod gathering;
+mod items;
+mod movement;
+mod npcs;
+mod quests;
+mod saves;
+mod shop;
+mod skills;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use self::npcs::{ID_BANDIT, ID_MARSHAL, ID_WOLF};
+
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::PathBuf;
+
+use tokio::sync::mpsc::{self, error::TrySendError};
+
+use crate::command::{Command, Session};
+use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
+use crate::proto::{
+    level_for_xp, ActorView, Channel, Dialogue, FireView, Gear,
+    GroundItemView, Hitsplat, ItemKind, Message, QuestStage, Recipe, ResourceView, SelfView, SideStage, Snapshot,
+    XpGain,
+};
+
+use crate::world::combat::{PLAYER_HP, hit_visible};
+use crate::world::crafting::{Campfire};
+use crate::world::gathering::{ResourceNode, resource_nodes};
+use crate::world::items::{GroundItem, SLOTS, STARTING_COINS, Stack, add_stack, empty_slots, slot_states};
+use crate::world::npcs::{ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM, ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT, ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH, ID_WOLF_SOUTH, ID_WREN, Npc, NpcKind, captain_shown, npc};
+use crate::world::quests::{journal_from_save, shown_journal};
+use crate::world::saves::{read_save, skills_from_save, slots_from_save, valid_name};
+use crate::world::skills::{player_level, skill_states, starting_xp};
+
+const MAX_PLAYERS: usize = 64;
+const SNAP_BUFFER: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Intent {
+    None,
+    Walk,
+    Attack(u64),
+    Talk(u64),
+    Take(u64),
+    Gather(u64),
+    Craft(Recipe, u8, (i32, i32)),
+}
+
+pub(crate) struct Player {
+    pub(crate) id: u64,
+    pub(crate) name: String,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) hp: i32,
+    pub(crate) max_hp: i32,
+    pub(crate) quest: QuestStage,
+    pub(crate) journal: [SideStage; 12],
+    pub(crate) waystone_seen: bool,
+    pub(crate) dialogue: Option<Dialogue>,
+    pub(crate) slots: [Option<Stack>; SLOTS],
+    pub(crate) weapon: Option<Gear>,
+    pub(crate) armor: Option<Gear>,
+    pub(crate) xp: [u32; 10],
+    pub(crate) fight_xp: HashMap<u64, [u32; 10]>,
+    pub(crate) xp_gains: Vec<XpGain>,
+    pub(crate) intent: Intent,
+    pub(crate) path: VecDeque<(i32, i32)>,
+    pub(crate) attack_cooldown: u32,
+    pub(crate) labor: u32,
+    pub(crate) inbox: Vec<Message>,
+    pub(crate) held_messages: Vec<Message>,
+    pub(crate) outbound: mpsc::Sender<Snapshot>,
+}
+
+pub struct World {
+    pub(crate) tick: u64,
+    pub(crate) next_player_id: u64,
+    pub(crate) players: HashMap<u64, Player>,
+    pub(crate) npcs: Vec<Npc>,
+    pub(crate) saves_dir: PathBuf,
+    pub(crate) rng: u32,
+    pub(crate) world_rng: u32,
+    pub(crate) hits: Vec<Hitsplat>,
+    pub(crate) saved: HashMap<u64, String>,
+    pub(crate) ground: Vec<GroundItem>,
+    pub(crate) next_item_id: u64,
+    pub(crate) resources: Vec<ResourceNode>,
+    pub(crate) fires: Vec<Campfire>,
+    pub(crate) dev: bool,
+}
+
+impl World {
+    pub fn new(saves_dir: PathBuf) -> Self {
+        let _ = fs::create_dir_all(&saves_dir);
+        let npcs = vec![
+            npc(ID_MARSHAL, NpcKind::Marshal, MARSHAL_TILE, "Marshal"),
+            npc(ID_WOLF, NpcKind::Wolf, WOLF_TILE, "Wolf"),
+            npc(ID_BANDIT, NpcKind::Bandit, BANDIT_TILE, "Bandit"),
+            npc(ID_CAPTAIN, NpcKind::Captain, CAPTAIN_TILE, "Captain"),
+            npc(ID_WOLF_SOUTH, NpcKind::Wolf, (14, 16), "Wolf"),
+            npc(ID_WOLF_NORTH, NpcKind::Wolf, (18, 12), "Wolf"),
+            npc(ID_BANDIT_TWO, NpcKind::Bandit, (30, 24), "Bandit"),
+            npc(ID_ROWAN, NpcKind::Townsfolk, (6, 5), "Rowan"),
+            npc(ID_NELL, NpcKind::Townsfolk, (3, 8), "Nell"),
+            npc(ID_HOB, NpcKind::Miller, (18, 44), "Hob"),
+            npc(ID_BOAR, NpcKind::Boar, (22, 46), "Boar"),
+            npc(ID_BOAR_TWO, NpcKind::Boar, (24, 48), "Boar"),
+            npc(ID_NED, NpcKind::Shop, (8, 8), "Ned"),
+            npc(ID_WILLA, NpcKind::Apothecary, (5, 9), "Willa"),
+            npc(ID_OSS, NpcKind::Hermit, (60, 22), "Oss"),
+            npc(ID_SKELETON, NpcKind::Skeleton, (54, 28), "Skeleton"),
+            npc(ID_SKELETON_TWO, NpcKind::Skeleton, (56, 30), "Skeleton"),
+            npc(ID_BRAM, NpcKind::Scout, (30, 6), "Bram"),
+            npc(ID_PELLIN, NpcKind::Priest, (4, 9), "Pellin"),
+            npc(ID_RAT, NpcKind::Rat, (20, 40), "Rat"),
+            npc(ID_RAT_TWO, NpcKind::Rat, (16, 44), "Rat"),
+            npc(ID_HOLT, NpcKind::Woodcutter, (76, 16), "Holt"),
+            npc(ID_SELA, NpcKind::Mason, (90, 32), "Sela"),
+            npc(ID_NIM, NpcKind::Fisher, (34, 62), "Nim"),
+            npc(ID_WREN, NpcKind::Grovehand, (74, 16), "Wren"),
+            npc(ID_TAM, NpcKind::Quarryhand, (88, 33), "Tam"),
+            npc(ID_DORR, NpcKind::Pondhand, (32, 61), "Dorr"),
+        ];
+        Self {
+            tick: 0,
+            next_player_id: 1,
+            players: HashMap::new(),
+            npcs,
+            saves_dir,
+            rng: 0x5eed_1234,
+            world_rng: 0xA341_316C,
+            hits: Vec::new(),
+            saved: HashMap::new(),
+            ground: Vec::new(),
+            next_item_id: 1,
+            resources: resource_nodes(),
+            fires: Vec::new(),
+            dev: std::env::var_os("BARROW_DEV").is_some(),
+        }
+    }
+
+    pub fn handle(&mut self, command: Command) {
+        match command {
+            Command::Join { name, reply } => {
+                let _ = reply.send(self.connect(&name));
+            }
+            Command::Walk { player, x, y } => self.walk(player, x, y),
+            Command::Attack { player, npc } => self.attack(player, npc),
+            Command::Talk { player, npc } => self.talk(player, npc),
+            Command::Say { player, text } => self.say(player, text),
+            Command::Eat { player } => self.eat(player),
+            Command::Use { player, slot } => self.use_slot(player, slot),
+            Command::Buy { player, kind } => self.buy(player, kind),
+            Command::Sell { player, kind } => self.sell(player, kind),
+            Command::Take { player, item } => self.take(player, item),
+            Command::Shift { player, from, to } => self.shift(player, from, to),
+            Command::Split { player, slot } => self.split(player, slot),
+            Command::Choose { player, option } => self.choose(player, option),
+            Command::Gather { player, node } => self.gather(player, node),
+            Command::Make {
+                player,
+                recipe,
+                tier,
+            } => self.make(player, recipe, tier),
+            Command::Unequip { player, weapon } => self.unequip(player, weapon),
+            Command::Close { player } => self.close_talk(player),
+            Command::Disconnect { player } => self.disconnect(player),
+        }
+    }
+
+    pub fn connect(&mut self, name: &str) -> Result<Session, String> {
+        let name = name.trim();
+        if !valid_name(name) {
+            return Err(
+                "Name must be 1-12 letters, digits, or underscores, and start with a letter."
+                    .into(),
+            );
+        }
+        if self
+            .players
+            .values()
+            .any(|player| player.name.eq_ignore_ascii_case(name))
+        {
+            return Err("That name is already in this world.".into());
+        }
+        if self.players.len() >= MAX_PLAYERS {
+            return Err("This world is full.".into());
+        }
+
+        let id = self.next_player_id;
+        self.next_player_id += 1;
+        let (outbound, snaps) = mpsc::channel(SNAP_BUFFER);
+
+        let mut x = SPAWN_TILE.0;
+        let mut y = SPAWN_TILE.1;
+        let mut hp = PLAYER_HP;
+        let mut quest = QuestStage::NotStarted;
+        let mut slots = empty_slots();
+        let mut xp = starting_xp();
+        let mut journal = [SideStage::NotStarted; 12];
+        let mut waystone_seen = false;
+        let mut weapon = None;
+        let mut armor = None;
+        let mut loaded = false;
+        if let Some(save) = read_save(&self.saves_dir, name) {
+            loaded = true;
+            if self.passable(save.x, save.y) {
+                x = save.x;
+                y = save.y;
+            }
+            quest = save.quest;
+            slots = slots_from_save(&save);
+            xp = skills_from_save(&save);
+            journal = journal_from_save(&save);
+            waystone_seen = save.waystone_seen;
+            weapon = save.weapon;
+            armor = save.armor;
+            let max_hp = level_for_xp(xp[3]) as i32;
+            hp = save.hp.clamp(1, max_hp.max(1));
+        }
+        let max_hp = level_for_xp(xp[3]) as i32;
+
+        self.players.insert(
+            id,
+            Player {
+                id,
+                name: name.to_string(),
+                x,
+                y,
+                hp,
+                max_hp,
+                quest,
+                journal,
+                waystone_seen,
+                dialogue: None,
+                slots,
+                weapon,
+                armor,
+                xp,
+                fight_xp: HashMap::new(),
+                xp_gains: Vec::new(),
+                intent: Intent::None,
+                path: VecDeque::new(),
+                attack_cooldown: 0,
+                labor: 0,
+                inbox: Vec::new(),
+                held_messages: Vec::new(),
+                outbound,
+            },
+        );
+        if !loaded {
+            let player = self.players.get_mut(&id).unwrap();
+            add_stack(&mut player.slots, ItemKind::Coin, STARTING_COINS);
+        }
+        self.log(id, Channel::System, "You are in town. Talk to the marshal.");
+        if loaded {
+            self.log(id, Channel::System, "Your pack is as you left it.");
+        }
+        self.publish_player(id);
+        println!("join {name} ({id})");
+        Ok(Session { id, snaps })
+    }
+
+    pub fn disconnect(&mut self, id: u64) {
+        if !self.players.contains_key(&id) {
+            return;
+        }
+        self.save_player(id);
+        self.saved.remove(&id);
+        if let Some(player) = self.players.remove(&id) {
+            println!("left {} ({id})", player.name);
+        }
+    }
+
+    /// One tick: players in id order, then NPCs, then respawns.
+    pub fn step(&mut self) {
+        self.hits.clear();
+        self.tick += 1;
+        self.regrow();
+        self.players_act();
+        self.note_waystones();
+        self.npcs_act();
+        self.respawn();
+        self.age_ground();
+        self.age_fires();
+        if self.tick.is_multiple_of(100) {
+            self.save_all();
+        }
+    }
+
+    pub fn publish(&mut self) {
+        let mut ids: Vec<u64> = self.players.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            self.publish_player(id);
+        }
+    }
+
+    pub fn snapshot_for(&mut self, id: u64) -> Option<Snapshot> {
+        let (x, y, you, messages, xp_gains) = {
+            let player = self.players.get_mut(&id)?;
+            let messages: Vec<Message> = std::mem::take(&mut player.inbox);
+            let you = SelfView {
+                id: player.id,
+                name: player.name.clone(),
+                x: player.x,
+                y: player.y,
+                hp: player.hp,
+                max_hp: player.max_hp,
+                quest: player.quest,
+                skills: skill_states(&player.xp),
+                slots: slot_states(&player.slots),
+                journal: shown_journal(&player.journal),
+                dialogue: player.dialogue.clone(),
+                level: player_level(&player.xp),
+                weapon: player.weapon,
+                armor: player.armor,
+            };
+            let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
+            (player.x, player.y, you, messages, xp_gains)
+        };
+        let mut others: Vec<ActorView> = self
+            .players
+            .values()
+            .filter(|other| other.id != id && map::in_view(x, y, other.x, other.y))
+            .map(|other| ActorView {
+                id: other.id,
+                name: other.name.clone(),
+                kind: "player".into(),
+                x: other.x,
+                y: other.y,
+                hp: other.hp,
+                max_hp: other.max_hp,
+                level: player_level(&other.xp),
+                weapon: other.weapon,
+                armor: other.armor,
+            })
+            .collect();
+        others.sort_by_key(|actor| actor.id);
+        let mut npcs: Vec<ActorView> = self
+            .npcs
+            .iter()
+            .filter(|npc| {
+                npc.alive && map::in_view(x, y, npc.x, npc.y) && captain_shown(you.quest, npc.kind)
+            })
+            .map(|npc| ActorView {
+                id: npc.id,
+                name: npc.title.clone(),
+                kind: npc.kind.noun().into(),
+                x: npc.x,
+                y: npc.y,
+                hp: npc.hp,
+                max_hp: npc.max_hp,
+                level: npc.kind.level(),
+                weapon: None,
+                armor: None,
+            })
+            .collect();
+        npcs.sort_by_key(|actor| actor.id);
+        let hits = self
+            .hits
+            .iter()
+            .filter(|hit| hit_visible(self, id, x, y, hit))
+            .cloned()
+            .collect();
+        let ground = self
+            .ground
+            .iter()
+            .filter(|item| item.visible_to(id) && map::in_view(x, y, item.x, item.y))
+            .map(|item| GroundItemView {
+                id: item.id,
+                kind: item.kind,
+                count: item.count,
+                x: item.x,
+                y: item.y,
+            })
+            .collect();
+        let resources = self
+            .resources
+            .iter()
+            .filter(|node| {
+                (node.down == 0 || map::is_wall(node.x, node.y))
+                    && map::in_view(x, y, node.x, node.y)
+            })
+            .map(|node| ResourceView {
+                id: node.id,
+                kind: node.kind,
+                x: node.x,
+                y: node.y,
+                tier: node.tier,
+                down: node.down > 0,
+            })
+            .collect();
+        let fires = self
+            .fires
+            .iter()
+            .filter(|fire| map::in_view(x, y, fire.x, fire.y))
+            .map(|fire| FireView {
+                x: fire.x,
+                y: fire.y,
+            })
+            .collect();
+        Some(Snapshot {
+            tick: self.tick,
+            you,
+            others,
+            npcs,
+            messages,
+            hits,
+            xp_gains,
+            ground,
+            resources,
+            fires,
+        })
+    }
+
+    fn players_act(&mut self) {
+        let mut ids: Vec<u64> = self.players.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            self.player_act(id);
+        }
+    }
+
+    fn player_act(&mut self, id: u64) {
+        let Some((pos, intent, cooldown)) = self.players.get_mut(&id).map(|player| {
+            if player.attack_cooldown > 0 {
+                player.attack_cooldown -= 1;
+            }
+            ((player.x, player.y), player.intent, player.attack_cooldown)
+        }) else {
+            return;
+        };
+
+        match intent {
+            Intent::None => {}
+            Intent::Walk => self.follow_path(id),
+            Intent::Attack(npc_id) => self.pursue_attack(id, pos, npc_id, cooldown),
+            Intent::Talk(npc_id) => self.pursue_talk(id, pos, npc_id),
+            Intent::Take(item) => self.pursue_take(id, pos, item),
+            Intent::Gather(node) => self.pursue_gather(id, pos, node),
+            Intent::Craft(recipe, tier, tile) => self.pursue_craft(id, pos, recipe, tier, tile),
+        }
+    }
+
+    pub(crate) fn clear_intent(&mut self, id: u64) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.intent = Intent::None;
+            player.path.clear();
+            player.labor = 0;
+        }
+    }
+
+    pub(crate) fn world_chance(&mut self, percent: u32) -> bool {
+        self.roll_world(100) < percent
+    }
+
+    pub(crate) fn log(&mut self, id: u64, channel: Channel, text: impl Into<String>) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.inbox.push(Message {
+                channel,
+                text: text.into(),
+            });
+        }
+    }
+
+    fn publish_player(&mut self, id: u64) {
+        let Some(mut snap) = self.snapshot_for(id) else {
+            return;
+        };
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if !player.held_messages.is_empty() {
+            let mut older = std::mem::take(&mut player.held_messages);
+            older.append(&mut snap.messages);
+            snap.messages = older;
+        }
+        let result = player.outbound.try_send(snap);
+        if let Err(TrySendError::Full(back)) = result {
+            let player = self.players.get_mut(&id).unwrap();
+            player.held_messages = back.messages;
+            if player.held_messages.len() > 100 {
+                let extra = player.held_messages.len() - 100;
+                player.held_messages.drain(0..extra);
+            }
+        }
+    }
+
+    pub(crate) fn roll(&mut self, n: u32) -> u32 {
+        self.rng = step_rng(self.rng);
+        if n == 0 {
+            0
+        } else {
+            self.rng % n
+        }
+    }
+
+    pub(crate) fn roll_world(&mut self, n: u32) -> u32 {
+        self.world_rng = step_rng(self.world_rng);
+        if n == 0 {
+            0
+        } else {
+            self.world_rng % n
+        }
+    }
+}
+
+pub(crate) fn step_rng(state: u32) -> u32 {
+    state.wrapping_mul(1664525).wrapping_add(1013904223)
+}

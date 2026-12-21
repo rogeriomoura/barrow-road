@@ -1,0 +1,400 @@
+
+
+use crate::map::{self, SPAWN_TILE};
+use crate::proto::{
+    Channel, Gear, Hitsplat, ItemKind, QuestId, QuestStage, SideStage,
+};
+
+use crate::world::{Intent, Player, World};
+use crate::world::items::{consume_at};
+use crate::world::npcs::{NpcKind, RESPAWN_TICKS};
+
+pub(crate) const PLAYER_HP: i32 = 15;
+
+const ATTACK_SPEED: u32 = 4;
+pub(crate) const MELEE: i32 = 1;
+
+impl World {
+    pub fn attack(&mut self, id: u64, npc_id: u64) {
+        self.clear_dialogue(id);
+        if !self.players.contains_key(&id) {
+            return;
+        };
+        if self.npcs.iter().all(|npc| npc.id != npc_id) {
+            self.log(id, Channel::System, "Nobody there.");
+            return;
+        }
+        let player = self.players.get_mut(&id).unwrap();
+        player.intent = Intent::Attack(npc_id);
+        player.path.clear();
+    }
+
+    pub(crate) fn pursue_attack(&mut self, id: u64, pos: (i32, i32), npc_id: u64, cooldown: u32) {
+        let Some((kind, alive, npc_pos)) = self.npc_brief(npc_id) else {
+            self.log(id, Channel::System, "Nobody there.");
+            self.clear_intent(id);
+            return;
+        };
+        if !kind.hostile() {
+            self.log(
+                id,
+                Channel::System,
+                format!("The {} won't fight.", kind.noun()),
+            );
+            self.clear_intent(id);
+            return;
+        }
+        if kind == NpcKind::Captain {
+            let allowed = self
+                .players
+                .get(&id)
+                .map(|player| player.quest == QuestStage::KeepAccepted)
+                .unwrap_or(false);
+            if !allowed {
+                self.log(
+                    id,
+                    Channel::System,
+                    "The captain is not yours to fight yet.",
+                );
+                self.clear_intent(id);
+                return;
+            }
+        }
+        if !alive {
+            self.log(
+                id,
+                Channel::System,
+                format!("The {} is already dead.", kind.noun()),
+            );
+            self.clear_intent(id);
+            return;
+        }
+        let reach = self.players.get(&id).map(reach_of).unwrap_or(MELEE);
+        if map::chebyshev(pos, npc_pos) <= reach {
+            if cooldown == 0 {
+                match self.strike_bonus(id) {
+                    None => {
+                        self.log(id, Channel::Combat, "You have no arrows.");
+                        self.clear_intent(id);
+                    }
+                    Some(bonus) => self.hit_npc(id, npc_id, bonus),
+                }
+            }
+        } else if let Some(step) = self.first_step(pos, npc_pos, reach) {
+            self.move_player(id, step);
+        } else {
+            self.log(id, Channel::System, "You can't reach them.");
+            self.clear_intent(id);
+        }
+    }
+
+    fn hit_npc(&mut self, id: u64, npc_id: u64, bonus: i32) {
+        let Some((kind, alive)) = self.npc_brief(npc_id).map(|(kind, alive, _)| (kind, alive))
+        else {
+            return;
+        };
+        if !alive || !kind.hostile() {
+            return;
+        }
+        let attack = self.skill_level(id, 0);
+        let strength = self.skill_level(id, 1);
+        if !self.lands(attack, kind.defence()) {
+            self.hits.push(Hitsplat {
+                npc: Some(npc_id),
+                player: None,
+                amount: 0,
+            });
+            self.log(
+                id,
+                Channel::Combat,
+                format!("You miss the {}.", kind.noun()),
+            );
+            if let Some(player) = self.players.get_mut(&id) {
+                player.attack_cooldown = ATTACK_SPEED;
+            }
+            self.provoke(npc_id, id);
+            return;
+        }
+        let max_hit = (3 + (strength - 1) / 2).max(1) + bonus;
+        let damage = 1 + self.roll(max_hit as u32) as i32;
+        let Some(npc) = self.npcs.iter_mut().find(|npc| npc.id == npc_id) else {
+            return;
+        };
+        let tile = (npc.x, npc.y);
+        npc.hp -= damage;
+        let dead = npc.hp <= 0;
+        if dead {
+            npc.hp = 0;
+            npc.alive = false;
+            npc.respawn_in = RESPAWN_TICKS;
+            npc.target = None;
+        }
+        self.hits.push(Hitsplat {
+            npc: Some(npc_id),
+            player: None,
+            amount: damage,
+        });
+        self.log(
+            id,
+            Channel::Combat,
+            format!("You hit the {} for {damage}.", kind.noun()),
+        );
+        self.grant_xp(id, 0, damage as u32 * 8, Some(npc_id));
+        self.grant_xp(id, 1, damage as u32 * 8, Some(npc_id));
+        self.grant_xp(id, 3, damage as u32 * 3, Some(npc_id));
+        if dead {
+            self.log(id, Channel::Combat, format!("The {} dies.", kind.noun()));
+            self.report_kill_xp(npc_id, kind);
+            self.on_kill(id, kind, tile);
+        } else {
+            self.provoke(npc_id, id);
+        }
+        if let Some(player) = self.players.get_mut(&id) {
+            player.attack_cooldown = ATTACK_SPEED;
+            if dead {
+                player.intent = Intent::None;
+            }
+        }
+    }
+
+    pub(crate) fn on_kill(&mut self, id: u64, kind: NpcKind, tile: (i32, i32)) {
+        let noun = kind.noun();
+        match kind {
+            NpcKind::Bandit => {
+                let award = self
+                    .players
+                    .get(&id)
+                    .map(|player| player.quest == QuestStage::Accepted)
+                    .unwrap_or(false);
+                if award {
+                    if let Some(player) = self.players.get_mut(&id) {
+                        player.quest = QuestStage::SealFound;
+                    }
+                    if self.items(id, ItemKind::Seal) == 0
+                        && !self.owns_on_ground(id, ItemKind::Seal)
+                    {
+                        self.drop_loot(id, tile, noun, ItemKind::Seal, 1);
+                    }
+                }
+                self.drop_loot(id, tile, noun, ItemKind::Meat, 1);
+                self.drop_coins(id, tile, noun, 2, 5);
+            }
+            NpcKind::Captain => {
+                let award = self
+                    .players
+                    .get(&id)
+                    .map(|player| player.quest == QuestStage::KeepAccepted)
+                    .unwrap_or(false);
+                if award {
+                    if let Some(player) = self.players.get_mut(&id) {
+                        player.quest = QuestStage::CaptainDown;
+                    }
+                    self.log(id, Channel::System, "The captain falls. Tell the marshal.");
+                }
+                self.drop_coins(id, tile, noun, 4, 8);
+                self.drop_loot(id, tile, noun, ItemKind::Bone, 1);
+            }
+            NpcKind::Wolf => {
+                self.drop_coins(id, tile, noun, 1, 3);
+                if self.world_chance(50) {
+                    self.drop_loot(id, tile, noun, ItemKind::Hide, 1);
+                }
+            }
+            NpcKind::Boar => {
+                self.drop_loot(id, tile, noun, ItemKind::Hide, 1);
+                self.drop_coins(id, tile, noun, 1, 4);
+                if self.world_chance(50) {
+                    self.drop_loot(id, tile, noun, ItemKind::Meat, 1);
+                }
+            }
+            NpcKind::Rat => {
+                self.drop_coins(id, tile, noun, 1, 2);
+                if self.world_chance(70) {
+                    self.drop_loot(id, tile, noun, ItemKind::Herb, 1);
+                }
+            }
+            NpcKind::Skeleton => {
+                self.drop_loot(id, tile, noun, ItemKind::Bone, 1);
+                self.drop_coins(id, tile, noun, 2, 6);
+                if self.side(id, QuestId::Locket) == SideStage::Accepted && !self.locket_out(id) {
+                    self.drop_loot(id, tile, noun, ItemKind::Locket, 1);
+                }
+            }
+            NpcKind::Marshal
+            | NpcKind::Townsfolk
+            | NpcKind::Miller
+            | NpcKind::Shop
+            | NpcKind::Apothecary
+            | NpcKind::Hermit
+            | NpcKind::Scout
+            | NpcKind::Priest
+            | NpcKind::Woodcutter
+            | NpcKind::Mason
+            | NpcKind::Fisher
+            | NpcKind::Grovehand
+            | NpcKind::Quarryhand
+            | NpcKind::Pondhand => {}
+        }
+    }
+
+    pub(crate) fn hit_player(&mut self, index: usize, player_id: u64) {
+        let kind = self.npcs[index].kind;
+        let damage = kind.damage();
+        let defence = self.skill_level(player_id, 2) + self.mail_bonus(player_id);
+        if !self.lands(kind.accuracy(), defence) {
+            self.hits.push(Hitsplat {
+                npc: None,
+                player: Some(player_id),
+                amount: 0,
+            });
+            self.log(
+                player_id,
+                Channel::Combat,
+                format!("The {} misses you.", kind.noun()),
+            );
+            self.npcs[index].attack_cooldown = ATTACK_SPEED;
+            return;
+        }
+        let dead = {
+            let Some(player) = self.players.get_mut(&player_id) else {
+                return;
+            };
+            player.hp = (player.hp - damage).max(0);
+            player.hp == 0
+        };
+        self.hits.push(Hitsplat {
+            npc: None,
+            player: Some(player_id),
+            amount: damage,
+        });
+        self.log(
+            player_id,
+            Channel::Combat,
+            format!("The {} hits you for {damage}.", kind.noun()),
+        );
+        self.grant_xp(player_id, 2, damage as u32 * 8, None);
+        self.grant_xp(player_id, 3, damage as u32 * 3, None);
+        if dead {
+            self.die(player_id);
+        }
+        self.npcs[index].attack_cooldown = ATTACK_SPEED;
+    }
+
+    fn die(&mut self, id: u64) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.hp = player.max_hp;
+            player.x = SPAWN_TILE.0;
+            player.y = SPAWN_TILE.1;
+            player.intent = Intent::None;
+            player.path.clear();
+            player.dialogue = None;
+        }
+        self.log(id, Channel::Combat, "You wake up in town.");
+    }
+
+    fn lands(&mut self, attack: i32, defence: i32) -> bool {
+        let chance = if attack >= defence + 10 {
+            100
+        } else {
+            (80 + (attack - defence) * 3).clamp(35, 95)
+        };
+        (self.roll(100) as i32) < chance
+    }
+
+    fn report_kill_xp(&mut self, npc_id: u64, kind: NpcKind) {
+        let ids: Vec<u64> = self.players.keys().copied().collect();
+        for id in ids {
+            let Some(totals) = self
+                .players
+                .get_mut(&id)
+                .and_then(|player| player.fight_xp.remove(&npc_id))
+            else {
+                continue;
+            };
+            let mut parts = Vec::new();
+            for (index, amount) in totals.iter().enumerate() {
+                if *amount > 0 {
+                    parts.push(format!("{amount} {}", crate::proto::SKILL_NAMES[index]));
+                }
+            }
+            if !parts.is_empty() {
+                self.log(
+                    id,
+                    Channel::Combat,
+                    format!("The {} granted {}.", kind.noun(), parts.join(", ")),
+                );
+            }
+        }
+    }
+
+    fn strike_bonus(&mut self, id: u64) -> Option<i32> {
+        let weapon = self.players.get(&id)?.weapon;
+        match weapon {
+            Some(Gear {
+                kind: ItemKind::Bow,
+                tier,
+                grade,
+            }) => {
+                let arrow = self.take_arrow(id)?;
+                Some(1 + tier as i32 + grade as i32 + arrow as i32)
+            }
+            Some(Gear {
+                kind: ItemKind::Blade,
+                tier,
+                grade,
+            }) => Some(2 + tier as i32 * 2 + grade as i32),
+            _ => Some(0),
+        }
+    }
+
+    fn take_arrow(&mut self, id: u64) -> Option<u8> {
+        let player = self.players.get_mut(&id)?;
+        let index = player.slots.iter().position(|slot| {
+            slot.as_ref()
+                .is_some_and(|stack| stack.kind == ItemKind::Arrow && stack.count > 0)
+        })?;
+        let tier = player.slots[index].as_ref().unwrap().tier;
+        consume_at(&mut player.slots, index);
+        Some(tier)
+    }
+
+    fn mail_bonus(&self, id: u64) -> i32 {
+        self.players
+            .get(&id)
+            .and_then(|player| player.armor)
+            .filter(|gear| gear.kind == ItemKind::Mail)
+            .map(|gear| 2 + gear.tier as i32 * 2 + gear.grade as i32)
+            .unwrap_or(0)
+    }
+}
+
+pub(crate) fn hit_visible(world: &World, viewer: u64, x: i32, y: i32, hit: &Hitsplat) -> bool {
+    if let Some(npc_id) = hit.npc {
+        return world
+            .npcs
+            .iter()
+            .any(|npc| npc.id == npc_id && map::in_view(x, y, npc.x, npc.y));
+    }
+    if let Some(player_id) = hit.player {
+        if player_id == viewer {
+            return true;
+        }
+        return world
+            .players
+            .get(&player_id)
+            .map(|player| map::in_view(x, y, player.x, player.y))
+            .unwrap_or(false);
+    }
+    false
+}
+
+fn reach_of(player: &Player) -> i32 {
+    match player.weapon {
+        Some(Gear {
+            kind: ItemKind::Bow,
+            tier,
+            ..
+        }) => 4 + tier as i32,
+        _ => MELEE,
+    }
+}

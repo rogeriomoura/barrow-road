@@ -1,0 +1,181 @@
+pub(crate) mod combat;
+pub(crate) mod crafting;
+pub(crate) mod gathering;
+pub(crate) mod items;
+pub(crate) mod players;
+pub(crate) mod quests;
+pub(crate) mod saves;
+pub(crate) mod shop;
+
+use std::fs;
+
+
+use crate::proto::{
+    xp_for_level, ItemKind, QuestId,
+    ResourceKind, SideStage,
+};
+
+use crate::world::{World};
+use crate::world::gathering::{ResourceNode};
+use crate::world::items::{GroundItem, Stack};
+use crate::world::npcs::{ID_NED, NpcKind};
+use crate::world::quests::{quest_index};
+
+pub(crate) fn world(label: &str) -> World {
+    let dir = std::env::temp_dir().join(format!(
+        "barrow-{label}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    World::new(dir)
+}
+
+pub(crate) fn pos(world: &World, id: u64) -> (i32, i32) {
+    let player = &world.players[&id];
+    (player.x, player.y)
+}
+
+pub(crate) fn count(world: &World, id: u64, kind: ItemKind) -> u32 {
+    world.players[&id]
+        .slots
+        .iter()
+        .flatten()
+        .filter(|stack| stack.kind == kind)
+        .map(|stack| stack.count)
+        .sum()
+}
+
+pub(crate) fn dropped(world: &World, kind: ItemKind) -> Option<&GroundItem> {
+    world.ground.iter().find(|item| item.kind == kind)
+}
+
+pub(crate) fn take_all(world: &mut World, id: u64, kind: ItemKind) {
+    let item = dropped(world, kind).expect("on the ground").id;
+    world.take(id, item);
+    for _ in 0..40 {
+        if !world.ground.iter().any(|ground| ground.id == item) {
+            return;
+        }
+        world.step();
+    }
+    panic!("never picked up");
+}
+
+pub(crate) fn boost(world: &mut World, id: u64) {
+    let strong = xp_for_level(40);
+    let player = world.players.get_mut(&id).unwrap();
+    player.xp[0] = strong;
+    player.xp[1] = strong;
+}
+
+pub(crate) fn wolves_on(world: &World, id: u64) -> Vec<u64> {
+    world
+        .npcs
+        .iter()
+        .filter(|npc| npc.kind == NpcKind::Wolf && npc.alive && npc.target == Some(id))
+        .map(|npc| npc.id)
+        .collect()
+}
+
+pub(crate) fn stand(world: &mut World, id: u64, npc_id: u64) {
+    let (x, y) = {
+        let npc = world.npcs.iter().find(|npc| npc.id == npc_id).unwrap();
+        (npc.x, npc.y)
+    };
+    let player = world.players.get_mut(&id).unwrap();
+    player.x = x;
+    player.y = y;
+}
+
+pub(crate) fn side(world: &World, id: u64, quest: QuestId) -> SideStage {
+    world.players[&id].journal[quest_index(quest)]
+}
+
+pub(crate) fn open_ned(world: &mut World, id: u64) {
+    stand(world, id, ID_NED);
+    world.talk(id, ID_NED);
+    world.step();
+    world.choose(id, 0);
+    assert_eq!(
+        world.players[&id].dialogue.as_ref().map(|d| d.npc),
+        Some(ID_NED)
+    );
+    assert!(!world.players[&id]
+        .dialogue
+        .as_ref()
+        .unwrap()
+        .shop
+        .is_empty());
+}
+
+pub(crate) fn plant(world: &mut World, kind: ResourceKind, x: i32, y: i32) -> u64 {
+    let id = world
+        .resources
+        .iter()
+        .map(|node| node.id)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    world.resources.push(ResourceNode {
+        id,
+        kind,
+        tier: 0,
+        x,
+        y,
+        down: 0,
+    });
+    id
+}
+
+pub(crate) fn mark(world: &mut World, id: u64, quest: QuestId, stage: SideStage) {
+    let index = quest_index(quest);
+    world.players.get_mut(&id).unwrap().journal[index] = stage;
+}
+
+pub(crate) fn place(world: &mut World, id: u64, x: i32, y: i32) {
+    let player = world.players.get_mut(&id).unwrap();
+    player.x = x;
+    player.y = y;
+}
+
+pub(crate) fn speak(world: &mut World, id: u64, npc: u64) {
+    world.talk(id, npc);
+    world.step();
+}
+
+pub(crate) fn give(
+    world: &mut World,
+    id: u64,
+    slot: usize,
+    kind: ItemKind,
+    count: u32,
+    tier: u8,
+    grade: u8,
+) {
+    world.players.get_mut(&id).unwrap().slots[slot] = Some(Stack {
+        kind,
+        count,
+        tier,
+        grade,
+    });
+}
+
+pub(crate) fn heard(world: &World, id: u64, text: &str) -> bool {
+    world.players[&id]
+        .inbox
+        .iter()
+        .any(|line| line.text.contains(text))
+}
+
+pub(crate) fn node_at(world: &World, x: i32, y: i32) -> u64 {
+    world
+        .resources
+        .iter()
+        .find(|node| (node.x, node.y) == (x, y))
+        .unwrap()
+        .id
+}

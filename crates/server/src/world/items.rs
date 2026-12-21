@@ -1,0 +1,699 @@
+
+use serde::{Deserialize, Serialize};
+
+use crate::proto::{
+    Channel, Gear, ItemKind, SlotState, TICK_MS,
+};
+
+use crate::world::{Intent, World};
+use crate::world::crafting::{grade_name, metal_name, wood_name};
+
+pub(crate) const STARTING_COINS: u32 = 15;
+
+pub(crate) const LOOT_PRIVATE_TICKS: u32 = 30_000 / TICK_MS as u32 + 1;
+pub(crate) const LOOT_DESPAWN_TICKS: u32 = 60_000 / TICK_MS as u32 + 1;
+pub(crate) const SLOTS: usize = 20;
+
+const MEAL: i32 = 7;
+const COOKED: i32 = 14;
+
+pub(crate) struct GroundItem {
+    pub(crate) id: u64,
+    pub(crate) kind: ItemKind,
+    pub(crate) count: u32,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) owner: Option<u64>,
+    pub(crate) private_ticks: u32,
+    pub(crate) despawn_ticks: u32,
+}
+
+impl GroundItem {
+    pub(crate) fn visible_to(&self, player: u64) -> bool {
+        self.owner.is_none_or(|owner| owner == player)
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct Stack {
+    pub(crate) kind: ItemKind,
+    pub(crate) count: u32,
+    pub(crate) tier: u8,
+    pub(crate) grade: u8,
+}
+
+impl World {
+    pub fn take(&mut self, id: u64, item: u64) {
+        self.clear_dialogue(id);
+        if !self.players.contains_key(&id) {
+            return;
+        }
+        if !self
+            .ground
+            .iter()
+            .any(|ground| ground.id == item && ground.visible_to(id))
+        {
+            self.log(id, Channel::System, "Nothing there.");
+            return;
+        }
+        let player = self.players.get_mut(&id).unwrap();
+        player.intent = Intent::Take(item);
+        player.path.clear();
+    }
+
+    pub(crate) fn pursue_take(&mut self, id: u64, pos: (i32, i32), item: u64) {
+        let Some(tile) = self
+            .ground
+            .iter()
+            .find(|ground| ground.id == item && ground.visible_to(id))
+            .map(|ground| (ground.x, ground.y))
+        else {
+            self.log(id, Channel::System, "It's gone.");
+            self.clear_intent(id);
+            return;
+        };
+        if pos != tile {
+            match self.first_step(pos, tile, 0) {
+                Some(step) => self.move_player(id, step),
+                None => {
+                    self.log(id, Channel::System, "You can't reach that.");
+                    self.clear_intent(id);
+                    return;
+                }
+            }
+        }
+        if self.players.get(&id).map(|player| (player.x, player.y)) == Some(tile) {
+            self.pick_up(id, item);
+        }
+    }
+
+    fn pick_up(&mut self, id: u64, item: u64) {
+        self.clear_intent(id);
+        let Some(index) = self.ground.iter().position(|ground| ground.id == item) else {
+            return;
+        };
+        let (kind, count) = (self.ground[index].kind, self.ground[index].count);
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if !can_hold(&player.slots, kind, count) {
+            self.log(id, Channel::System, "Your pack is full.");
+            return;
+        }
+        add_stack(&mut player.slots, kind, count);
+        self.ground.remove(index);
+        self.log(
+            id,
+            Channel::Loot,
+            format!("You pick up {}.", item_phrase(kind, count)),
+        );
+    }
+
+    pub(crate) fn drop_loot(&mut self, owner: u64, tile: (i32, i32), noun: &str, kind: ItemKind, count: u32) {
+        if count == 0 {
+            return;
+        }
+        let id = self.next_item_id;
+        self.next_item_id += 1;
+        self.ground.push(GroundItem {
+            id,
+            kind,
+            count,
+            x: tile.0,
+            y: tile.1,
+            owner: Some(owner),
+            private_ticks: LOOT_PRIVATE_TICKS,
+            despawn_ticks: LOOT_DESPAWN_TICKS,
+        });
+        self.log(
+            owner,
+            Channel::Loot,
+            format!("The {noun} drops {}.", item_phrase(kind, count)),
+        );
+    }
+
+    pub(crate) fn drop_coins(&mut self, owner: u64, tile: (i32, i32), noun: &str, low: u32, high: u32) {
+        let amount = low + self.roll_world(high - low + 1);
+        self.drop_loot(owner, tile, noun, ItemKind::Coin, amount);
+    }
+
+    pub(crate) fn age_ground(&mut self) {
+        for item in &mut self.ground {
+            item.despawn_ticks = item.despawn_ticks.saturating_sub(1);
+            if item.private_ticks > 0 {
+                item.private_ticks -= 1;
+                if item.private_ticks == 0 {
+                    item.owner = None;
+                }
+            }
+        }
+        self.ground.retain(|item| item.despawn_ticks > 0);
+    }
+
+    pub(crate) fn owns_on_ground(&self, id: u64, kind: ItemKind) -> bool {
+        self.ground
+            .iter()
+            .any(|item| item.kind == kind && item.owner == Some(id))
+    }
+
+    pub fn eat(&mut self, id: u64) {
+        let message = {
+            let Some(player) = self.players.get_mut(&id) else {
+                return;
+            };
+            if player.hp >= player.max_hp {
+                "You are not hurt.".to_string()
+            } else if let Some((index, kind)) = food_slot(&player.slots) {
+                let meal = meal_of(kind);
+                consume_at(&mut player.slots, index);
+                player.hp = (player.hp + meal).min(player.max_hp);
+                player.attack_cooldown = player.attack_cooldown.max(3);
+                format!("You eat the {}. HP is now {}.", food_name(kind), player.hp)
+            } else {
+                "You have nothing to eat.".to_string()
+            }
+        };
+        self.log(id, Channel::System, message);
+    }
+
+    pub(crate) fn give(&mut self, id: u64, item: ItemKind, count: u32) -> bool {
+        let Some(player) = self.players.get_mut(&id) else {
+            return false;
+        };
+        if add_stack(&mut player.slots, item, count) {
+            return true;
+        }
+        self.log(id, Channel::System, "Your inventory is full.");
+        false
+    }
+
+    pub fn shift(&mut self, id: u64, from: u8, to: u8) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        shift_slots(&mut player.slots, from as usize, to as usize);
+    }
+
+    pub fn split(&mut self, id: u64, slot: u8) {
+        let message = {
+            let Some(player) = self.players.get_mut(&id) else {
+                return;
+            };
+            split_slot(&mut player.slots, slot as usize).err()
+        };
+        if let Some(line) = message {
+            self.log(id, Channel::System, line);
+        }
+    }
+
+    pub fn use_slot(&mut self, id: u64, slot: u8) {
+        let index = slot as usize;
+        if index >= SLOTS {
+            return;
+        }
+        let kind = self
+            .players
+            .get(&id)
+            .and_then(|player| player.slots[index].as_ref().map(|stack| stack.kind));
+        match kind {
+            Some(ItemKind::Meat) | Some(ItemKind::CookedFish) => self.eat_at(id, index),
+            Some(ItemKind::Blade) | Some(ItemKind::Bow) => self.equip(id, index, true),
+            Some(ItemKind::Mail) => self.equip(id, index, false),
+            Some(ItemKind::Seal) => self.log(
+                id,
+                Channel::System,
+                "The marshal is the one who wants this seal.",
+            ),
+            Some(ItemKind::Coin) => self.log(id, Channel::System, "Coins are for spending."),
+            Some(ItemKind::Lantern) => self.log(id, Channel::System, "The lantern is already lit."),
+            Some(ItemKind::Axe) => self.log(id, Channel::System, "The axe cuts wood."),
+            Some(ItemKind::Pickaxe) => self.log(id, Channel::System, "The pickaxe breaks rock."),
+            Some(ItemKind::Rod) => self.log(id, Channel::System, "The rod catches fish."),
+            Some(ItemKind::Log) => self.log(id, Channel::System, "The log is already cut."),
+            Some(ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre | ItemKind::Coal) => self
+                .log(
+                id,
+                Channel::System,
+                "Smelt it at a furnace. Sela keeps one at the quarry, and the town has another.",
+            ),
+            Some(ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar) => self.log(
+                id,
+                Channel::System,
+                "Hammer it at an anvil beside a furnace.",
+            ),
+            Some(ItemKind::Fish) => self.log(id, Channel::System, "The fish is already caught."),
+            Some(_) => self.log(id, Channel::System, "Nothing happens."),
+            None => {}
+        }
+    }
+
+    fn eat_at(&mut self, id: u64, index: usize) {
+        let message = {
+            let Some(player) = self.players.get_mut(&id) else {
+                return;
+            };
+            if player.hp >= player.max_hp {
+                "You are not hurt.".to_string()
+            } else {
+                let kind = player
+                    .slots
+                    .get(index)
+                    .and_then(|slot| slot.as_ref())
+                    .map(|stack| stack.kind);
+                match kind {
+                    Some(kind) if meal_of(kind) > 0 => {
+                        let meal = meal_of(kind);
+                        consume_at(&mut player.slots, index);
+                        player.hp = (player.hp + meal).min(player.max_hp);
+                        player.attack_cooldown = player.attack_cooldown.max(3);
+                        format!("You eat the {}. HP is now {}.", food_name(kind), player.hp)
+                    }
+                    _ => "You have nothing to eat.".to_string(),
+                }
+            }
+        };
+        self.log(id, Channel::System, message);
+    }
+
+    pub(crate) fn items(&self, id: u64, kind: ItemKind) -> u32 {
+        self.players
+            .get(&id)
+            .map(|player| count_items(&player.slots, kind))
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn take_kind(&mut self, id: u64, kind: ItemKind, count: u32) {
+        if let Some(player) = self.players.get_mut(&id) {
+            take_items(&mut player.slots, kind, count);
+        }
+    }
+
+    pub fn unequip(&mut self, id: u64, weapon: bool) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let gear = if weapon { player.weapon } else { player.armor };
+        let Some(gear) = gear else {
+            return;
+        };
+        if !add_piece(&mut player.slots, gear.kind, 1, gear.tier, gear.grade) {
+            self.log(id, Channel::System, "Your pack is full.");
+            return;
+        }
+        let player = self.players.get_mut(&id).unwrap();
+        if weapon {
+            player.weapon = None;
+        } else {
+            player.armor = None;
+        }
+        self.log(
+            id,
+            Channel::System,
+            format!("You put away the {}.", gear_phrase(&gear)),
+        );
+    }
+
+    fn equip(&mut self, id: u64, index: usize, weapon: bool) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let Some(stack) = player.slots[index].take() else {
+            return;
+        };
+        let previous = if weapon { player.weapon } else { player.armor };
+        if let Some(previous) = previous {
+            if !add_piece(
+                &mut player.slots,
+                previous.kind,
+                1,
+                previous.tier,
+                previous.grade,
+            ) {
+                player.slots[index] = Some(stack);
+                self.log(id, Channel::System, "Your pack is full.");
+                return;
+            }
+        }
+        let gear = Gear {
+            kind: stack.kind,
+            tier: stack.tier,
+            grade: stack.grade,
+        };
+        let player = self.players.get_mut(&id).unwrap();
+        if weapon {
+            player.weapon = Some(gear);
+        } else {
+            player.armor = Some(gear);
+        }
+        let verb = if weapon { "wield" } else { "wear" };
+        self.log(
+            id,
+            Channel::System,
+            format!("You {verb} the {}.", gear_phrase(&gear)),
+        );
+    }
+
+    pub(crate) fn best_gear(&self, id: u64, kind: ItemKind, min_tier: u8) -> Option<(usize, u8, u8)> {
+        let player = self.players.get(&id)?;
+        player
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| {
+                let stack = slot.as_ref()?;
+                (stack.kind == kind && stack.count > 0 && stack.tier >= min_tier).then_some((
+                    index,
+                    stack.tier,
+                    stack.grade,
+                ))
+            })
+            .max_by_key(|(_, tier, grade)| (*tier, *grade))
+    }
+
+    pub(crate) fn pack_fits(&self, id: u64, goods: &[(ItemKind, u32)]) -> bool {
+        let Some(player) = self.players.get(&id) else {
+            return false;
+        };
+        let mut slots = player.slots;
+        goods
+            .iter()
+            .all(|(kind, count)| add_stack(&mut slots, *kind, *count))
+    }
+
+    pub(crate) fn grant_quiet(&mut self, id: u64, kind: ItemKind, count: u32, tier: u8, grade: u8) -> bool {
+        let Some(player) = self.players.get_mut(&id) else {
+            return false;
+        };
+        add_piece(&mut player.slots, kind, count, tier, grade)
+    }
+
+    pub(crate) fn can_fit(&self, id: u64, kind: ItemKind, count: u32, tier: u8, grade: u8) -> bool {
+        self.players
+            .get(&id)
+            .is_some_and(|player| can_hold_piece(&player.slots, kind, count, tier, grade))
+    }
+}
+
+pub(crate) fn empty_slots() -> [Option<Stack>; SLOTS] {
+    std::array::from_fn(|_| None)
+}
+
+pub(crate) fn item_name(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Seal => "seal",
+        ItemKind::Meat => "meat",
+        ItemKind::Coin => "coin",
+        ItemKind::Hide => "hide",
+        ItemKind::Herb => "herb",
+        ItemKind::Locket => "locket",
+        ItemKind::Lantern => "lantern",
+        ItemKind::Bone => "bone",
+        ItemKind::Axe => "axe",
+        ItemKind::Pickaxe => "pickaxe",
+        ItemKind::Rod => "rod",
+        ItemKind::Log => "log",
+        ItemKind::Ore => "copper ore",
+        ItemKind::TinOre => "tin ore",
+        ItemKind::IronOre => "iron ore",
+        ItemKind::Coal => "coal",
+        ItemKind::Fish => "fish",
+        ItemKind::CookedFish => "cooked fish",
+        ItemKind::Bar => "bronze bar",
+        ItemKind::IronBar => "iron bar",
+        ItemKind::SteelBar => "steel bar",
+        ItemKind::Blade => "blade",
+        ItemKind::Mail => "mail",
+        ItemKind::Bow => "bow",
+        ItemKind::Arrow => "arrow",
+    }
+}
+
+pub(crate) fn item_phrase(kind: ItemKind, count: u32) -> String {
+    match (kind, count) {
+        (ItemKind::Coin, 1) => "1 coin".into(),
+        (ItemKind::Coin, n) => format!("{n} coins"),
+        (ItemKind::Meat, 1) => "a piece of meat".into(),
+        (ItemKind::Seal, 1) => "the bandit's seal".into(),
+        (ItemKind::Axe, 1) => "an axe".into(),
+        (ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre, 1) => {
+            format!("a lump of {}", item_name(kind))
+        }
+        (ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre, n) => {
+            format!("{n} lumps of {}", item_name(kind))
+        }
+        (ItemKind::Coal, 1) => "a lump of coal".into(),
+        (ItemKind::Coal, n) => format!("{n} lumps of coal"),
+        (ItemKind::Fish, n) => format!("{n} fish"),
+        (ItemKind::CookedFish, 1) => "a cooked fish".into(),
+        (ItemKind::CookedFish, n) => format!("{n} cooked fish"),
+        (ItemKind::Arrow, 1) => "an arrow".into(),
+        (ItemKind::Arrow, n) => format!("{n} arrows"),
+        (kind, 1) => {
+            let name = item_name(kind);
+            let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                "an"
+            } else {
+                "a"
+            };
+            format!("{article} {name}")
+        }
+        (kind, n) => format!("{n} {}s", item_name(kind)),
+    }
+}
+
+fn stack_limit(kind: ItemKind) -> u32 {
+    match kind {
+        ItemKind::Seal
+        | ItemKind::Locket
+        | ItemKind::Lantern
+        | ItemKind::Axe
+        | ItemKind::Pickaxe
+        | ItemKind::Rod
+        | ItemKind::Blade
+        | ItemKind::Mail
+        | ItemKind::Bow => 1,
+        ItemKind::Coin => u32::MAX,
+        ItemKind::Meat
+        | ItemKind::Hide
+        | ItemKind::Herb
+        | ItemKind::Bone
+        | ItemKind::Log
+        | ItemKind::Ore
+        | ItemKind::TinOre
+        | ItemKind::IronOre
+        | ItemKind::Coal
+        | ItemKind::Fish
+        | ItemKind::CookedFish
+        | ItemKind::Bar
+        | ItemKind::IronBar
+        | ItemKind::SteelBar
+        | ItemKind::Arrow => 100,
+    }
+}
+
+pub(crate) fn shift_slots(slots: &mut [Option<Stack>; SLOTS], from: usize, to: usize) {
+    if from == to || from >= SLOTS || to >= SLOTS {
+        return;
+    }
+    let Some(source) = slots[from]
+        .as_ref()
+        .map(|stack| (stack.kind, stack.tier, stack.grade))
+    else {
+        return;
+    };
+    let Some(dest) = slots[to]
+        .as_ref()
+        .map(|stack| (stack.kind, stack.tier, stack.grade))
+    else {
+        slots[to] = slots[from].take();
+        return;
+    };
+    if source == dest {
+        let dest_count = slots[to].as_ref().unwrap().count;
+        let room = stack_limit(source.0).saturating_sub(dest_count);
+        if room > 0 {
+            let moved = slots[from].as_ref().unwrap().count.min(room);
+            slots[to].as_mut().unwrap().count += moved;
+            let clear = {
+                let source = slots[from].as_mut().unwrap();
+                source.count -= moved;
+                source.count == 0
+            };
+            if clear {
+                slots[from] = None;
+            }
+            return;
+        }
+    }
+    slots.swap(from, to);
+}
+
+pub(crate) fn split_slot(slots: &mut [Option<Stack>; SLOTS], index: usize) -> Result<(), &'static str> {
+    let (kind, count, tier, grade) = match slots.get(index).and_then(|slot| slot.as_ref()) {
+        Some(stack) if stack.count > 1 => (stack.kind, stack.count, stack.tier, stack.grade),
+        _ => return Ok(()),
+    };
+    let Some(empty) = slots.iter().position(|slot| slot.is_none()) else {
+        return Err("Your pack is full.");
+    };
+    let moved = count / 2;
+    slots[index].as_mut().unwrap().count -= moved;
+    slots[empty] = Some(Stack {
+        kind,
+        count: moved,
+        tier,
+        grade,
+    });
+    Ok(())
+}
+
+pub(crate) fn add_stack(slots: &mut [Option<Stack>; SLOTS], kind: ItemKind, count: u32) -> bool {
+    add_piece(slots, kind, count, 0, 0)
+}
+
+fn add_piece(
+    slots: &mut [Option<Stack>; SLOTS],
+    kind: ItemKind,
+    mut count: u32,
+    tier: u8,
+    grade: u8,
+) -> bool {
+    let limit = stack_limit(kind);
+    if let Some(stack) = slots
+        .iter_mut()
+        .flatten()
+        .find(|stack| stack.kind == kind && stack.tier == tier && stack.grade == grade)
+    {
+        let room = limit.saturating_sub(stack.count);
+        let added = count.min(room);
+        stack.count += added;
+        count -= added;
+    }
+    if count == 0 {
+        return true;
+    }
+    if let Some(slot) = slots.iter_mut().find(|slot| slot.is_none()) {
+        *slot = Some(Stack {
+            kind,
+            count: count.min(limit),
+            tier,
+            grade,
+        });
+        return true;
+    }
+    false
+}
+
+pub(crate) fn count_items(slots: &[Option<Stack>; SLOTS], kind: ItemKind) -> u32 {
+    slots
+        .iter()
+        .flatten()
+        .filter(|stack| stack.kind == kind)
+        .map(|stack| stack.count)
+        .sum()
+}
+
+pub(crate) fn can_hold(slots: &[Option<Stack>; SLOTS], kind: ItemKind, count: u32) -> bool {
+    can_hold_piece(slots, kind, count, 0, 0)
+}
+
+pub(crate) fn can_hold_piece(
+    slots: &[Option<Stack>; SLOTS],
+    kind: ItemKind,
+    mut count: u32,
+    tier: u8,
+    grade: u8,
+) -> bool {
+    let limit = stack_limit(kind);
+    if let Some(stack) = slots
+        .iter()
+        .flatten()
+        .find(|stack| stack.kind == kind && stack.tier == tier && stack.grade == grade)
+    {
+        let room = limit.saturating_sub(stack.count);
+        let added = count.min(room);
+        count -= added;
+    }
+    count == 0 || slots.iter().any(|slot| slot.is_none())
+}
+
+pub(crate) fn take_items(slots: &mut [Option<Stack>; SLOTS], kind: ItemKind, mut count: u32) -> bool {
+    if count_items(slots, kind) < count {
+        return false;
+    }
+    for slot in slots.iter_mut() {
+        let clear = match slot.as_mut() {
+            Some(stack) if stack.kind == kind => {
+                let used = stack.count.min(count);
+                stack.count -= used;
+                count -= used;
+                stack.count == 0
+            }
+            _ => false,
+        };
+        if clear {
+            *slot = None;
+        }
+        if count == 0 {
+            break;
+        }
+    }
+    true
+}
+
+fn food_slot(slots: &[Option<Stack>; SLOTS]) -> Option<(usize, ItemKind)> {
+    slots.iter().enumerate().find_map(|(index, slot)| {
+        let stack = slot.as_ref()?;
+        (meal_of(stack.kind) > 0 && stack.count > 0).then_some((index, stack.kind))
+    })
+}
+
+fn meal_of(kind: ItemKind) -> i32 {
+    match kind {
+        ItemKind::Meat => MEAL,
+        ItemKind::CookedFish => COOKED,
+        _ => 0,
+    }
+}
+
+fn food_name(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::CookedFish => "fish",
+        _ => "meat",
+    }
+}
+
+pub(crate) fn gear_phrase(gear: &Gear) -> String {
+    match gear.kind {
+        ItemKind::Blade => format!("{} {} blade", grade_name(gear.grade), metal_name(gear.tier)),
+        ItemKind::Mail => format!("{} {} mail", grade_name(gear.grade), metal_name(gear.tier)),
+        ItemKind::Bow => format!("{} {} bow", grade_name(gear.grade), wood_name(gear.tier)),
+        _ => item_name(gear.kind).into(),
+    }
+}
+
+pub(crate) fn consume_at(slots: &mut [Option<Stack>; SLOTS], index: usize) {
+    let Some(stack) = slots.get_mut(index).and_then(|slot| slot.as_mut()) else {
+        return;
+    };
+    stack.count = stack.count.saturating_sub(1);
+    if stack.count == 0 {
+        slots[index] = None;
+    }
+}
+
+pub(crate) fn slot_states(slots: &[Option<Stack>; SLOTS]) -> Vec<SlotState> {
+    slots
+        .iter()
+        .enumerate()
+        .filter_map(|(index, slot)| {
+            slot.as_ref().map(|stack| SlotState {
+                index: index as u8,
+                kind: stack.kind,
+                count: stack.count,
+                tier: stack.tier,
+                grade: stack.grade,
+            })
+        })
+        .collect()
+}
