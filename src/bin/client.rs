@@ -1636,19 +1636,14 @@ fn paint_vitals(buffer: &mut [u32], width: u32, height: u32, view: &View, layout
         .max()
         .unwrap_or(0)
         .max(text_w);
-    blend_rect(
-        buffer,
-        width,
-        height,
-        HitBox {
-            x: x - 4,
-            y: y - 4,
-            w: widest + 12,
-            h: LINE * 4 + 8,
-        },
-        0x141311,
-        0.62,
-    );
+    let backing = HitBox {
+        x: x - 4,
+        y: y - 4,
+        w: widest + 12,
+        h: LINE * 4 + 8,
+    };
+    hide_text_under(backing);
+    blend_rect(buffer, width, height, backing, 0x141311, 0.62);
     draw_text_bold(x, y, &name, YOU);
     if !level.is_empty() {
         draw_text(x + text_width_bold(&name), y, &level, DIM);
@@ -8824,6 +8819,7 @@ fn paint_hover(
         label.text_w(),
         layout,
     );
+    hide_text_under(frame);
     blend_rect(buffer, width, height, frame, 0x0d0c0a, 0.78);
     stroke_rect(
         buffer,
