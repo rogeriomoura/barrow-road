@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use crate::math::P3;
 use crate::render::raster::{run_parallel, Material};
 use crate::render::scenery::tree_shade;
@@ -441,6 +443,40 @@ pub(crate) fn mean_color(material: Material) -> u32 {
         .iter()
         .position(|&kind| kind == material)
         .map_or_else(|| average(material), |index| means[index])
+}
+
+/// The average colour of one tile of ground, patches and all, so land drawn
+/// without texture carries on the lights and darks of the textured ground
+/// beside it. Each tile is worked out once and kept.
+pub(crate) fn tile_mean(material: Material, x: i32, y: i32) -> u32 {
+    const SIDE: usize = 256;
+    static KEPT: std::sync::OnceLock<Vec<AtomicU32>> = std::sync::OnceLock::new();
+    let kind = match material {
+        Material::Grass => 1,
+        Material::Meadow => 2,
+        Material::Path => 3,
+        Material::Earth => 4,
+        Material::Ash => 5,
+        Material::Gravel => 6,
+        _ => return mean_color(material),
+    };
+    let kept = KEPT.get_or_init(|| (0..SIDE * SIDE).map(|_| AtomicU32::new(0)).collect());
+    let slot = &kept[(y as usize % SIDE) * SIDE + x as usize % SIDE];
+    let held = slot.load(Ordering::Relaxed);
+    if held >> 24 == kind {
+        return held & 0xff_ffff;
+    }
+    let mut sum = [0u32; 3];
+    for k in 0..16 {
+        let (u, v) = ((k % 4) as f32 * 0.25 + 0.125, (k / 4) as f32 * 0.25 + 0.125);
+        let color = sample(material, x as f32 + u, y as f32 + v, 0.0);
+        for (channel, total) in sum.iter_mut().enumerate() {
+            *total += (color >> (16 - 8 * channel)) & 0xff;
+        }
+    }
+    let mean = ((sum[0] / 16) << 16) | ((sum[1] / 16) << 8) | (sum[2] / 16);
+    slot.store((kind << 24) | mean, Ordering::Relaxed);
+    mean
 }
 
 fn average(material: Material) -> u32 {
