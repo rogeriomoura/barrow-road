@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use winit::dpi::PhysicalPosition;
 
+use crate::bench::{run_bench, BenchScene};
 use crate::camera::Camera;
 use crate::frame::paint;
 use crate::hud::inventory::{bag_cell, bag_menu};
@@ -31,6 +32,7 @@ pub(crate) struct ShotPlan {
     pub(crate) camera: Camera,
     pub(crate) wait: Duration,
     pub(crate) time: Option<f32>,
+    pub(crate) bench: usize,
 }
 
 pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
@@ -50,6 +52,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         camera: Camera::new(),
         wait: Duration::from_millis(2500),
         time: None,
+        bench: 0,
     };
     let mut found = false;
     let mut iter = args.iter();
@@ -95,6 +98,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
             "--distance" => plan.camera.distance = value().parse().unwrap_or(plan.camera.distance),
             "--wait" => plan.wait = Duration::from_millis(value().parse().unwrap_or(2500)),
             "--time" => plan.time = value().parse().ok(),
+            "--bench" => plan.bench = value().parse().unwrap_or(0),
             _ => {}
         }
     }
@@ -151,11 +155,27 @@ pub(crate) fn take_shot(name: String, addr: String, plan: ShotPlan) {
         screen_w: plan.screen_w,
         screen_h: plan.screen_h,
     };
+    let now = Instant::now();
+    view.settle_destination(now);
+    let time_secs = plan
+        .time
+        .unwrap_or_else(|| now.saturating_duration_since(epoch).as_secs_f32());
+    if plan.bench > 0 {
+        run_bench(
+            plan.bench,
+            BenchScene {
+                size,
+                camera: plan.camera,
+                sheet: plan.sheet,
+                now,
+                time_secs,
+                view: &mut view,
+            },
+        );
+    }
     let mut frame = vec![BG; (size.width * size.height) as usize];
     let mut scene = SceneBuffer::new();
     scene.scale = scene_scale(size);
-    let now = Instant::now();
-    view.settle_destination(now);
     let menu = plan.menu.zip(view.you.as_ref()).map(|(slot, you)| {
         let bag = bag_chrome(&layout(size.width, size.height));
         let cell = bag_cell(bag.grid_x, bag.grid_y, slot);
@@ -177,8 +197,7 @@ pub(crate) fn take_shot(name: String, addr: String, plan: ShotPlan) {
         "",
         cursor,
         now,
-        plan.time
-            .unwrap_or_else(|| now.saturating_duration_since(epoch).as_secs_f32()),
+        time_secs,
         plan.sheet,
         menu.as_ref(),
         None,

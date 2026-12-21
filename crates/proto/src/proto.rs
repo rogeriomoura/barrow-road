@@ -141,24 +141,35 @@ pub const SKILL_NAMES: [&str; 10] = [
     "Cooking",
 ];
 
-pub fn xp_for_level(level: u32) -> u32 {
-    if level <= 1 {
-        return 0;
-    }
-    let mut points = 0u32;
-    for step in 1..level {
+fn xp_steps(levels: std::ops::Range<u32>, mut points: u32) -> u32 {
+    for step in levels {
         let delta = (step as f64 + 300.0 * 2f64.powf(step as f64 / 7.0)).floor() as u32 / 4;
         points = points.saturating_add(delta);
     }
     points
 }
 
-pub fn level_for_xp(xp: u32) -> u32 {
-    let mut level = 1u32;
-    while level < 99 && xp_for_level(level + 1) <= xp {
-        level += 1;
+fn xp_table() -> &'static [u32; 100] {
+    static TABLE: std::sync::OnceLock<[u32; 100]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = [0u32; 100];
+        for level in 2..100 {
+            table[level] = xp_steps(level as u32 - 1..level as u32, table[level - 1]);
+        }
+        table
+    })
+}
+
+pub fn xp_for_level(level: u32) -> u32 {
+    match level {
+        0..=1 => 0,
+        2..=99 => xp_table()[level as usize],
+        _ => xp_steps(99..level, xp_table()[99]),
     }
-    level
+}
+
+pub fn level_for_xp(xp: u32) -> u32 {
+    1 + xp_table()[2..].partition_point(|&need| need <= xp) as u32
 }
 
 pub fn combat_level(attack: u32, strength: u32, defence: u32, hitpoints: u32) -> u32 {
@@ -423,6 +434,27 @@ pub struct ActorView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn summed_xp(level: u32) -> u32 {
+        (1..level).fold(0u32, |points, step| {
+            let delta = (step as f64 + 300.0 * 2f64.powf(step as f64 / 7.0)).floor() as u32 / 4;
+            points.saturating_add(delta)
+        })
+    }
+
+    #[test]
+    fn the_xp_table_matches_the_summed_curve() {
+        for level in 0..130 {
+            assert_eq!(xp_for_level(level), summed_xp(level), "level {level}");
+        }
+        for xp in (0..14_000_000).step_by(997).chain([u32::MAX]) {
+            let mut level = 1;
+            while level < 99 && summed_xp(level + 1) <= xp {
+                level += 1;
+            }
+            assert_eq!(level_for_xp(xp), level, "xp {xp}");
+        }
+    }
 
     #[test]
     fn walk_matches_the_server_line() {

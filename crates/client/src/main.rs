@@ -2,6 +2,7 @@
 //! Tiles are drawn under a high camera, and actors slide between ticks.
 
 mod app;
+mod bench;
 mod camera;
 mod frame;
 mod hud;

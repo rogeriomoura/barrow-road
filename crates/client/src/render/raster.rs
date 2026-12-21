@@ -1,14 +1,17 @@
 use barrow_proto::proto::ResourceView;
 
+use crate::bench::{note, Phase};
 use crate::layout::{layout, FrameSize, Viewport};
 use crate::math::{dot, sub, P3};
 use crate::render::horizon::{backdrop_at, sky_at, Backdrop};
 use crate::render::materials::{block_texel, cacheable, sample, tile_of, GroundCache};
+use crate::render::painter::Facet;
 use crate::theme::{mix_color, SUN};
 use crate::view::View;
 
 const SUN_DIR: P3 = (0.4212, 0.1605, 0.8926);
 pub(crate) const UP: P3 = (0.0, 0.0, 1.0);
+pub(crate) const MESH_CHUNK: usize = 32;
 const SKY_HORIZON: u32 = 0xdde3da;
 const HAZE: P3 = (206.0, 214.0, 210.0);
 const SCENE_STRIP: usize = 16;
@@ -98,12 +101,22 @@ pub(crate) struct SceneBuffer {
     pub(crate) base_depth: Vec<f32>,
     pub(crate) base_key: Option<StaticKey>,
     pub(crate) pending_key: Option<StaticKey>,
+    pub(crate) dirty: Vec<bool>,
+    pub(crate) mesh: Vec<Facet>,
+    pub(crate) mesh_bounds: Vec<(P3, P3)>,
+    pub(crate) mesh_key: Option<ShapeKey>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct StaticKey {
     pub(crate) lens: [f32; 15],
     pub(crate) size: (usize, usize),
+    pub(crate) shape: ShapeKey,
+}
+
+/// What the static mesh is built from; the camera is not part of it.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct ShapeKey {
     pub(crate) center: (i32, i32),
     pub(crate) radius: i32,
     pub(crate) map: (usize, usize),
@@ -132,10 +145,12 @@ impl StaticKey {
                 l.cy,
             ],
             size: (scene.width, scene.height),
-            center,
-            radius: view.view_radius,
-            map: (view.tiles.as_ptr() as usize, view.tiles.len()),
-            felled: felled_print(&view.resources),
+            shape: ShapeKey {
+                center,
+                radius: view.view_radius,
+                map: (view.tiles.as_ptr() as usize, view.tiles.len()),
+                felled: felled_print(&view.resources),
+            },
         }
     }
 }
@@ -169,6 +184,10 @@ impl SceneBuffer {
             base_depth: Vec::new(),
             base_key: None,
             pending_key: None,
+            dirty: Vec::new(),
+            mesh: Vec::new(),
+            mesh_bounds: Vec::new(),
+            mesh_key: None,
         }
     }
 
@@ -205,30 +224,91 @@ fn worker_count() -> usize {
         std::thread::available_parallelism()
             .map(|count| count.get())
             .unwrap_or(4)
-            .clamp(1, 8)
+            .clamp(1, 16)
     })
 }
 
+type Job = &'static (dyn Fn() + Sync);
+
+struct Pool {
+    workers: Vec<std::sync::mpsc::Sender<(Job, std::sync::mpsc::Sender<bool>)>>,
+}
+
+thread_local! {
+    static IN_POOL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn pool() -> &'static std::sync::Mutex<Pool> {
+    static POOL: std::sync::OnceLock<std::sync::Mutex<Pool>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let workers = (1..worker_count())
+            .map(|index| {
+                let (tx, rx) = std::sync::mpsc::channel::<(Job, std::sync::mpsc::Sender<bool>)>();
+                std::thread::Builder::new()
+                    .name(format!("raster{index}"))
+                    .spawn(move || {
+                        IN_POOL.with(|flag| flag.set(true));
+                        while let Ok((job, done)) = rx.recv() {
+                            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                            let _ = done.send(ok.is_ok());
+                        }
+                    })
+                    .expect("spawn raster worker");
+                tx
+            })
+            .collect();
+        std::sync::Mutex::new(Pool { workers })
+    })
+}
+
+/// Runs `work` over `items` on this thread and the long-lived raster workers,
+/// so a frame does not spawn threads. Returns once every item is done.
 pub(crate) fn run_parallel<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
     let threads = worker_count().min(items.len());
-    if threads <= 1 {
+    if threads <= 1 || IN_POOL.with(|flag| flag.get()) {
         items.into_iter().for_each(work);
         return;
     }
-    let queue = std::sync::Mutex::new(items.into_iter());
-    let next = || queue.lock().ok().and_then(|mut items| items.next());
-    std::thread::scope(|scope| {
-        for _ in 1..threads {
-            scope.spawn(|| {
-                while let Some(item) = next() {
-                    work(item);
-                }
-            });
-        }
+    let slots: Vec<std::sync::Mutex<Option<T>>> = items
+        .into_iter()
+        .map(|item| std::sync::Mutex::new(Some(item)))
+        .collect();
+    let cursor = std::sync::atomic::AtomicUsize::new(0);
+    let next = || {
+        let index = cursor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        slots.get(index)?.lock().ok()?.take()
+    };
+    let drain = || {
         while let Some(item) = next() {
             work(item);
         }
-    });
+    };
+    let job: &(dyn Fn() + Sync) = &drain;
+    // SAFETY: the job borrows from this frame. It is only reachable through
+    // the workers' channels, and every worker reports back on `done` before
+    // this function returns, panics included, so no worker can call it later.
+    let job: Job = unsafe { std::mem::transmute::<&(dyn Fn() + Sync), Job>(job) };
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let sent = {
+        let pool = pool()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        pool.workers
+            .iter()
+            .take(threads - 1)
+            .filter(|worker| worker.send((job, done_tx.clone())).is_ok())
+            .count()
+    };
+    drop(done_tx);
+    let mine = std::panic::catch_unwind(std::panic::AssertUnwindSafe(drain));
+    let mut ok = mine.is_ok();
+    for _ in 0..sent {
+        ok &= done_rx.recv().unwrap_or(false);
+    }
+    if let Err(panic) = mine {
+        std::panic::resume_unwind(panic);
+    }
+    assert!(ok, "a raster worker panicked");
 }
 
 #[derive(Clone, Copy)]
@@ -243,6 +323,36 @@ pub(crate) struct Lens {
 }
 
 impl Lens {
+    /// True when no triangle inside the box can reach a `width` x `height`
+    /// screen: the box is wholly behind the near plane, or wholly in front
+    /// of it and past one screen edge. Points that project past an edge form
+    /// a half-space, so checking the eight corners covers the box; the
+    /// margins absorb rounding.
+    pub(crate) fn misses(&self, (low, high): (P3, P3), width: f32, height: f32) -> bool {
+        let mut behind = true;
+        let mut ahead = true;
+        let mut sides = [true; 4];
+        for i in 0..8 {
+            let corner = (
+                if i & 1 == 0 { low.0 } else { high.0 },
+                if i & 2 == 0 { low.1 } else { high.1 },
+                if i & 4 == 0 { low.2 } else { high.2 },
+            );
+            let rel = sub(corner, self.eye);
+            let z = dot(rel, self.forward);
+            behind &= z < 0.49;
+            ahead &= z > 0.51;
+            let scale = self.focal / z.max(0.51);
+            let x = self.cx + dot(rel, self.right) * scale;
+            let y = self.cy - dot(rel, self.up) * scale;
+            sides[0] &= x < -2.0;
+            sides[1] &= x > width + 2.0;
+            sides[2] &= y < -2.0;
+            sides[3] &= y > height + 2.0;
+        }
+        behind || (ahead && sides.iter().any(|&side| side))
+    }
+
     pub(crate) fn project(&self, point: P3) -> Option<(f32, f32, f32)> {
         let rel = sub(point, self.eye);
         let z = dot(rel, self.forward);
@@ -486,8 +596,14 @@ pub(crate) struct Sky {
 }
 
 impl Sky {
-    pub(crate) fn fill(&self, color: &mut [u32], width: usize, row0: usize, height: usize) {
-        let ridges = self.backdrop.ridges(width);
+    pub(crate) fn fill(
+        &self,
+        ridges: &[(f32, f32)],
+        color: &mut [u32],
+        width: usize,
+        row0: usize,
+        height: usize,
+    ) {
         let horizon = self.backdrop.horizon;
         let tall = ridges.iter().fold(0.0f32, |high, ridge| high.max(ridge.0));
         let screen = height.max(1) as f32;
@@ -532,19 +648,63 @@ pub(crate) fn rasterize(
     ground: &GroundCache,
     layers: &[(&[Tri], &[Tri])],
 ) {
+    rasterize_strips(target, width, height, prefill, ground, layers, None);
+}
+
+/// With `dirty` (one flag per strip, true where the target may differ from
+/// the copied base), a Copy prefill skips strips that are clean and get no
+/// triangles, and the flags are updated for the next frame.
+fn rasterize_strips(
+    target: (&mut [u32], &mut [f32]),
+    width: usize,
+    height: usize,
+    prefill: Prefill,
+    ground: &GroundCache,
+    layers: &[(&[Tri], &[Tri])],
+    dirty: Option<&mut Vec<bool>>,
+) {
     let pixels = width * height;
     let strip = SCENE_STRIP * width;
-    let strips: Vec<(usize, &mut [u32], &mut [f32])> = target.0[..pixels]
+    let ridges = match &prefill {
+        Prefill::Sky(sky) => sky.backdrop.ridges(width),
+        Prefill::Copy(..) => Vec::new(),
+    };
+    let count = height.div_ceil(SCENE_STRIP);
+    let bins = bin_strips(count, layers);
+    let skip: Vec<bool> = match (&prefill, dirty) {
+        (Prefill::Copy(..), Some(dirty)) => {
+            dirty.resize(count, true);
+            let skip = (0..count)
+                .map(|i| !dirty[i] && bins[i].is_empty())
+                .collect();
+            for (flag, bin) in dirty.iter_mut().zip(&bins) {
+                *flag = !bin.is_empty();
+            }
+            skip
+        }
+        (_, dirty) => {
+            if let Some(dirty) = dirty {
+                dirty.clear();
+                dirty.resize(count, true);
+            }
+            vec![false; count]
+        }
+    };
+    let strips: Vec<(usize, &mut [u32], &mut [f32], &[&Tri])> = target.0[..pixels]
         .chunks_mut(strip)
         .zip(target.1[..pixels].chunks_mut(strip))
+        .zip(bins.iter())
         .enumerate()
-        .map(|(index, (color, depth))| (index * SCENE_STRIP, color, depth))
+        .filter(|(index, _)| !skip[*index])
+        .map(|(index, ((color, depth), bin))| (index * SCENE_STRIP, color, depth, &bin[..]))
         .collect();
-    run_parallel(strips, |(row0, color, depth)| {
+    run_parallel(strips, |(row0, color, depth, bin)| {
         let rows = color.len() / width;
         match &prefill {
             Prefill::Sky(sky) => {
-                sky.fill(color, width, row0, height);
+                let start = std::time::Instant::now();
+                sky.fill(&ridges, color, width, row0, height);
+                note(Phase::Sky, start);
                 depth.fill(f32::MAX);
             }
             Prefill::Copy(base_color, base_depth) => {
@@ -554,14 +714,26 @@ pub(crate) fn rasterize(
             }
         }
         let (top, bottom) = (row0 as i32, (row0 + rows) as i32);
-        for (solid, glazed) in layers {
-            for tri in solid.iter().chain(glazed.iter()) {
-                if tri.y1 > top && tri.y0 < bottom {
-                    raster_rows(tri, ground, color, depth, width, top, bottom);
-                }
-            }
+        for tri in bin {
+            raster_rows(tri, ground, color, depth, width, top, bottom);
         }
     });
+}
+
+/// Each strip's triangles, in drawing order: equal depths keep the first
+/// triangle drawn, so the order decides pixels.
+fn bin_strips<'a>(strips: usize, layers: &[(&'a [Tri], &'a [Tri])]) -> Vec<Vec<&'a Tri>> {
+    let mut bins: Vec<Vec<&Tri>> = (0..strips).map(|_| Vec::new()).collect();
+    for (solid, glazed) in layers {
+        for tri in solid.iter().chain(glazed.iter()) {
+            let first = tri.y0.max(0) as usize / SCENE_STRIP;
+            let last = ((tri.y1 - 1).max(0) as usize / SCENE_STRIP).min(strips.saturating_sub(1));
+            for bin in bins.iter_mut().take(last + 1).skip(first) {
+                bin.push(tri);
+            }
+        }
+    }
+    bins
 }
 
 pub(crate) fn split_layer(tris: Vec<Tri>) -> (Vec<Tri>, Vec<Tri>) {
@@ -589,16 +761,18 @@ pub(crate) fn present_scene(
         base_depth,
         base_key,
         pending_key,
+        dirty,
         ..
     } = scene;
     let Some(statics) = statics else {
-        rasterize(
+        rasterize_strips(
             (color, depth),
             width,
             height,
             Prefill::Copy(base_color, base_depth),
             ground,
             &[(&dynamic.0, &dynamic.1)],
+            Some(dirty),
         );
         return;
     };
@@ -606,13 +780,14 @@ pub(crate) fn present_scene(
     if *pending_key != Some(key) {
         *pending_key = Some(key);
         *base_key = None;
-        rasterize(
+        rasterize_strips(
             (color, depth),
             width,
             height,
             Prefill::Sky(sky),
             ground,
             &[(&statics.0, &statics.1), (&dynamic.0, &dynamic.1)],
+            Some(dirty),
         );
         return;
     }
@@ -629,12 +804,14 @@ pub(crate) fn present_scene(
         &[(&statics.0, &statics.1)],
     );
     *base_key = Some(key);
-    rasterize(
+    dirty.clear();
+    rasterize_strips(
         (color, depth),
         width,
         height,
         Prefill::Copy(base_color, base_depth),
         ground,
         &[(&dynamic.0, &dynamic.1)],
+        Some(dirty),
     );
 }

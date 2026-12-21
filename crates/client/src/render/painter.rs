@@ -9,10 +9,43 @@ pub(crate) struct Painter {
     pub(crate) tris: Vec<Tri>,
     pub(crate) dynamic: Vec<Tri>,
     pub(crate) live: bool,
+    pub(crate) record: Option<Vec<Facet>>,
+}
+
+/// A static triangle in world space, before culling and projection, so the
+/// static mesh can be kept while the camera moves.
+#[derive(Clone, Copy)]
+pub(crate) struct Facet {
+    pub(crate) points: [P3; 3],
+    pub(crate) light: [P3; 3],
+    pub(crate) paint: Paint,
+}
+
+pub(crate) fn bounds(facets: &[Facet]) -> (P3, P3) {
+    let mut low = (f32::MAX, f32::MAX, f32::MAX);
+    let mut high = (f32::MIN, f32::MIN, f32::MIN);
+    for point in facets.iter().flat_map(|facet| facet.points) {
+        low = (low.0.min(point.0), low.1.min(point.1), low.2.min(point.2));
+        high = (
+            high.0.max(point.0),
+            high.1.max(point.1),
+            high.2.max(point.2),
+        );
+    }
+    (low, high)
 }
 
 impl Painter {
     pub(crate) fn tri(&mut self, points: [P3; 3], light: [P3; 3], paint: Paint) {
+        if !self.live {
+            if let Some(record) = self.record.as_mut() {
+                record.push(Facet {
+                    points,
+                    light,
+                    paint,
+                });
+            }
+        }
         let light = if matches!(paint.material, Material::Glow(_)) {
             [(1.3, 1.18, 1.05); 3]
         } else {

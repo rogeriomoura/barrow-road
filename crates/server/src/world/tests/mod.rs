@@ -1,3 +1,4 @@
+pub(crate) mod bench;
 pub(crate) mod combat;
 pub(crate) mod crafting;
 pub(crate) mod forge;

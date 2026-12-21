@@ -2,9 +2,10 @@ use std::time::Instant;
 
 use barrow_proto::proto::{QuestId, QuestStage, SideStage};
 
-use crate::camera::Camera;
+use crate::camera::{focus_point, Camera};
 use crate::hud::menus::{tile_menu, MenuAct, MenuRow};
 use crate::layout::{FrameSize, Layout, Viewport};
+use crate::math::{add, scale, P3};
 use crate::render::composite::{blit_scene, composite, upscale};
 use crate::render::horizon::Backdrop;
 use crate::render::materials::{sample, tile_of, GroundCache, GROUND_TEXELS};
@@ -17,9 +18,11 @@ use crate::render::raster::{
     raster_rows, rasterize, setup_tri, split_layer, Corner, Material, Paint, Prefill, SceneBuffer,
     Sky,
 };
+use crate::render::render_world;
 use crate::render::terrain::surface_at;
 use crate::tests::{field_with_a_wall, render_tiny, shopper, side, tiny_world};
 use crate::theme::BG;
+use crate::view::View;
 
 #[test]
 fn upscale_repeats_pixels_and_clears_the_leftover_edge() {
@@ -93,6 +96,95 @@ fn a_still_camera_reuses_the_static_layer_without_changing_the_picture() {
     let mut fresh_turned = SceneBuffer::new();
     render_tiny(&mut fresh_turned, &mut view, &turned, now);
     assert_eq!(cached.color[..160 * 120], fresh_turned.color[..160 * 120]);
+}
+
+#[test]
+fn a_moving_camera_redraws_the_kept_static_mesh_exactly() {
+    let mut view = tiny_world();
+    let camera = Camera::new();
+    let now = Instant::now();
+    let mut kept = SceneBuffer::new();
+    render_tiny(&mut kept, &mut view, &camera, now);
+    let shape = kept.mesh_key;
+    assert!(shape.is_some() && !kept.mesh.is_empty());
+    for (yaw, pitch, distance) in [(0.9, 0.0, 0.0), (-2.0, 0.3, 6.0), (0.4, -0.2, -3.0)] {
+        let mut moved = camera;
+        moved.yaw += yaw;
+        moved.pitch += pitch;
+        moved.distance += distance;
+        render_tiny(&mut kept, &mut view, &moved, now);
+        assert!(kept.mesh_key == shape);
+        let mut fresh = SceneBuffer::new();
+        render_tiny(&mut fresh, &mut view, &moved, now);
+        assert_eq!(kept.color[..160 * 120], fresh.color[..160 * 120]);
+    }
+}
+
+#[test]
+fn only_boxes_wholly_off_screen_or_behind_the_eye_are_missed() {
+    let viewport = Viewport {
+        x: 0.0,
+        y: 0.0,
+        w: 160.0,
+        h: 120.0,
+    };
+    let focus = (10.0, 10.0, 0.0);
+    let lens = Camera::new().lens(focus, viewport);
+    let around = |at: P3, r: f32| {
+        (
+            (at.0 - r, at.1 - r, at.2 - r),
+            (at.0 + r, at.1 + r, at.2 + r),
+        )
+    };
+    assert!(!lens.misses(around(focus, 0.5), 160.0, 120.0));
+    assert!(!lens.misses(around(focus, 500.0), 160.0, 120.0));
+    let behind = add(lens.eye, scale(lens.forward, -5.0));
+    assert!(lens.misses(around(behind, 1.0), 160.0, 120.0));
+    let aside = add(focus, scale(lens.right, 60.0));
+    assert!(lens.misses(around(aside, 1.0), 160.0, 120.0));
+    let past = (1..200)
+        .map(|step| step as f32 * 0.25)
+        .find(|&t| lens.project(add(focus, scale(lens.right, t))).unwrap().0 > 165.0)
+        .unwrap();
+    assert!(lens.misses(
+        around(add(focus, scale(lens.right, past + 0.5)), 0.2),
+        160.0,
+        120.0
+    ));
+    assert!(!lens.misses(
+        around(add(focus, scale(lens.right, past)), 2.0),
+        160.0,
+        120.0
+    ));
+}
+
+#[test]
+fn a_still_frame_restores_strips_a_marker_has_left() {
+    let mut view = tiny_world();
+    let camera = Camera::new();
+    let now = Instant::now();
+    let draw = |scene: &mut SceneBuffer, view: &mut View, hover: Option<(i32, i32)>| {
+        scene.fit(160, 120);
+        let focus = focus_point(view, now);
+        render_world(scene, view, &camera, focus, hover, now, 0.0);
+    };
+    let mut kept = SceneBuffer::new();
+    for hover in [
+        Some((4, 1)),
+        Some((4, 1)),
+        Some((4, 1)),
+        Some((9, 6)),
+        None,
+        None,
+    ] {
+        draw(&mut kept, &mut view, hover);
+        let mut fresh = SceneBuffer::new();
+        draw(&mut fresh, &mut view, hover);
+        draw(&mut fresh, &mut view, hover);
+        draw(&mut fresh, &mut view, hover);
+        assert_eq!(kept.color[..160 * 120], fresh.color[..160 * 120]);
+        assert_eq!(kept.depth[..160 * 120], fresh.depth[..160 * 120]);
+    }
 }
 
 #[test]
@@ -217,6 +309,7 @@ fn a_face_turned_away_from_the_eye_is_skipped() {
         tris: Vec::new(),
         dynamic: Vec::new(),
         live: false,
+        record: None,
     };
     let up = [
         (9.0, 9.0, 0.0),
@@ -338,6 +431,7 @@ fn a_finished_lantern_quest_hangs_a_lit_lamp() {
         tris: Vec::new(),
         dynamic: Vec::new(),
         live: true,
+        record: None,
     };
     draw_lamp_post(&mut painter, LAMP_AT.0, LAMP_AT.1);
     assert!(!painter.dynamic.is_empty());

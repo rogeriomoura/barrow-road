@@ -11,6 +11,7 @@ use crate::world::items::{add_stack, empty_slots, Stack, SLOTS};
 use crate::world::skills::starting_xp;
 use crate::world::World;
 
+const AUTOSAVE_TICKS: u64 = 100;
 const RESERVED_NAMES: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -55,6 +56,21 @@ impl World {
     pub fn save_all(&mut self) {
         let ids: Vec<u64> = self.players.keys().copied().collect();
         for id in ids {
+            self.save_player(id);
+        }
+    }
+
+    /// Each player is saved once every `AUTOSAVE_TICKS`, on a tick set by
+    /// their id, so a full server does not write every file on the same tick.
+    pub(crate) fn autosave(&mut self) {
+        let tick = self.tick;
+        let due: Vec<u64> = self
+            .players
+            .keys()
+            .copied()
+            .filter(|id| (tick + id).is_multiple_of(AUTOSAVE_TICKS))
+            .collect();
+        for id in due {
             self.save_player(id);
         }
     }
