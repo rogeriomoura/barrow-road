@@ -29,16 +29,22 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
-    level_for_xp, ActorView, Channel, Dialogue, FireView, Gear,
-    GroundItemView, Hitsplat, ItemKind, Message, QuestStage, Recipe, ResourceView, SelfView, SideStage, Snapshot,
-    XpGain,
+    level_for_xp, ActorView, Channel, Dialogue, FireView, Gear, GroundItemView, Hitsplat, ItemKind,
+    Message, QuestStage, Recipe, ResourceView, SelfView, SideStage, Snapshot, XpGain,
 };
 
-use crate::world::combat::{PLAYER_HP, hit_visible};
-use crate::world::crafting::{Campfire};
-use crate::world::gathering::{ResourceNode, resource_nodes};
-use crate::world::items::{GroundItem, SLOTS, STARTING_COINS, Stack, add_stack, empty_slots, slot_states};
-use crate::world::npcs::{ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM, ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT, ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH, ID_WOLF_SOUTH, ID_WREN, Npc, NpcKind, captain_shown, npc};
+use crate::world::combat::{hit_visible, PLAYER_HP};
+use crate::world::crafting::Campfire;
+use crate::world::gathering::{resource_nodes, ResourceNode};
+use crate::world::items::{
+    add_stack, empty_slots, slot_states, GroundItem, Stack, SLOTS, STARTING_COINS,
+};
+use crate::world::npcs::{
+    captain_shown, npc, Npc, NpcKind, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM, ID_CAPTAIN,
+    ID_DORR, ID_HOB, ID_HOLT, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN, ID_RAT, ID_RAT_TWO,
+    ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_WILLA, ID_WOLF_NORTH,
+    ID_WOLF_SOUTH, ID_WREN,
+};
 use crate::world::quests::{journal_from_save, shown_journal};
 use crate::world::saves::{read_save, skills_from_save, slots_from_save, valid_name};
 use crate::world::skills::{player_level, skill_states, starting_xp};

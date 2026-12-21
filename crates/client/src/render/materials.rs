@@ -1,12 +1,11 @@
-
 use barrow_proto::ground;
 
-use crate::hud::menus::{is_station};
-use crate::math::{P3};
-use crate::render::raster::{Material, run_parallel};
-use crate::render::terrain::{ground_material};
+use crate::hud::menus::is_station;
+use crate::math::P3;
+use crate::render::raster::{run_parallel, Material};
+use crate::render::terrain::ground_material;
 use crate::theme::{hash2, lerp_rgb, mix_color, shift_color};
-use crate::view::{View, chebyshev};
+use crate::view::{chebyshev, View};
 
 pub(crate) const GROUND_TEXELS: usize = 64;
 

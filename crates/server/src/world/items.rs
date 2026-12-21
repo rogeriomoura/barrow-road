@@ -1,12 +1,9 @@
-
 use serde::{Deserialize, Serialize};
 
-use crate::proto::{
-    Channel, Gear, ItemKind, SlotState, TICK_MS,
-};
+use crate::proto::{Channel, Gear, ItemKind, SlotState, TICK_MS};
 
-use crate::world::{Intent, World};
 use crate::world::crafting::{grade_name, metal_name, wood_name};
+use crate::world::{Intent, World};
 
 pub(crate) const STARTING_COINS: u32 = 15;
 
@@ -109,7 +106,14 @@ impl World {
         );
     }
 
-    pub(crate) fn drop_loot(&mut self, owner: u64, tile: (i32, i32), noun: &str, kind: ItemKind, count: u32) {
+    pub(crate) fn drop_loot(
+        &mut self,
+        owner: u64,
+        tile: (i32, i32),
+        noun: &str,
+        kind: ItemKind,
+        count: u32,
+    ) {
         if count == 0 {
             return;
         }
@@ -132,7 +136,14 @@ impl World {
         );
     }
 
-    pub(crate) fn drop_coins(&mut self, owner: u64, tile: (i32, i32), noun: &str, low: u32, high: u32) {
+    pub(crate) fn drop_coins(
+        &mut self,
+        owner: u64,
+        tile: (i32, i32),
+        noun: &str,
+        low: u32,
+        high: u32,
+    ) {
         let amount = low + self.roll_world(high - low + 1);
         self.drop_loot(owner, tile, noun, ItemKind::Coin, amount);
     }
@@ -353,7 +364,12 @@ impl World {
         );
     }
 
-    pub(crate) fn best_gear(&self, id: u64, kind: ItemKind, min_tier: u8) -> Option<(usize, u8, u8)> {
+    pub(crate) fn best_gear(
+        &self,
+        id: u64,
+        kind: ItemKind,
+        min_tier: u8,
+    ) -> Option<(usize, u8, u8)> {
         let player = self.players.get(&id)?;
         player
             .slots
@@ -380,7 +396,14 @@ impl World {
             .all(|(kind, count)| add_stack(&mut slots, *kind, *count))
     }
 
-    pub(crate) fn grant_quiet(&mut self, id: u64, kind: ItemKind, count: u32, tier: u8, grade: u8) -> bool {
+    pub(crate) fn grant_quiet(
+        &mut self,
+        id: u64,
+        kind: ItemKind,
+        count: u32,
+        tier: u8,
+        grade: u8,
+    ) -> bool {
         let Some(player) = self.players.get_mut(&id) else {
             return false;
         };
@@ -528,7 +551,10 @@ pub(crate) fn shift_slots(slots: &mut [Option<Stack>; SLOTS], from: usize, to: u
     slots.swap(from, to);
 }
 
-pub(crate) fn split_slot(slots: &mut [Option<Stack>; SLOTS], index: usize) -> Result<(), &'static str> {
+pub(crate) fn split_slot(
+    slots: &mut [Option<Stack>; SLOTS],
+    index: usize,
+) -> Result<(), &'static str> {
     let (kind, count, tier, grade) = match slots.get(index).and_then(|slot| slot.as_ref()) {
         Some(stack) if stack.count > 1 => (stack.kind, stack.count, stack.tier, stack.grade),
         _ => return Ok(()),
@@ -617,7 +643,11 @@ pub(crate) fn can_hold_piece(
     count == 0 || slots.iter().any(|slot| slot.is_none())
 }
 
-pub(crate) fn take_items(slots: &mut [Option<Stack>; SLOTS], kind: ItemKind, mut count: u32) -> bool {
+pub(crate) fn take_items(
+    slots: &mut [Option<Stack>; SLOTS],
+    kind: ItemKind,
+    mut count: u32,
+) -> bool {
     if count_items(slots, kind) < count {
         return false;
     }

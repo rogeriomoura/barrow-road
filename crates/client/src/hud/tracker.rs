@@ -1,13 +1,9 @@
+use barrow_proto::proto::{QuestId, QuestProgress, QuestStage, SelfView, SideStage};
 
-use barrow_proto::proto::{
-    QuestId, QuestProgress, QuestStage,
-    SelfView, SideStage,
-};
-
-use crate::hud::quest_marks::{quest_objective};
+use crate::hud::quest_marks::quest_objective;
 use crate::layout::{INV_ROWS, SLOT_PX};
-use crate::text::{LINE, draw_text, draw_text_bold, wrap};
-use crate::theme::{DIM};
+use crate::text::{draw_text, draw_text_bold, wrap, LINE};
+use crate::theme::DIM;
 
 pub(crate) struct TrackerLine {
     pub(crate) text: String,

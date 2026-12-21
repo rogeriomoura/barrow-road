@@ -1,11 +1,12 @@
-
 use barrow_proto::proto::ItemKind;
 
-use crate::hud::quest_marks::{QuestMark};
-use crate::icons::{Picture, Shape, blit_icon, paint_item_icon, quad, rasterize_icon, rasterize_picture, tri};
-use crate::icons::items::{ALL_ITEMS};
+use crate::hud::quest_marks::QuestMark;
+use crate::icons::items::ALL_ITEMS;
+use crate::icons::{
+    blit_icon, paint_item_icon, quad, rasterize_icon, rasterize_picture, tri, Picture, Shape,
+};
 use crate::layout::{FrameSize, HitBox};
-use crate::shot::{encode_png};
+use crate::shot::encode_png;
 use crate::text::{clear_text, flush_text, hide_text_under};
 
 #[test]
@@ -37,7 +38,11 @@ fn icon_sheet() {
             blit_icon(&mut sheet, size, at, &icon);
         }
     }
-    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/icon_sheet.png"), encode_png(&sheet, w as u32, h as u32)).unwrap();
+    std::fs::write(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/icon_sheet.png"),
+        encode_png(&sheet, w as u32, h as u32),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -52,7 +57,11 @@ fn gear_takes_its_tier_color_and_plain_items_do_not() {
     ] {
         let plain = rasterize_icon(kind, 0, 32).pixels;
         for tier in 1..=2 {
-            assert_ne!(plain, rasterize_icon(kind, tier, 32).pixels, "{kind:?} {tier}");
+            assert_ne!(
+                plain,
+                rasterize_icon(kind, tier, 32).pixels,
+                "{kind:?} {tier}"
+            );
         }
     }
     for kind in [
@@ -78,7 +87,12 @@ fn gear_takes_its_tier_color_and_plain_items_do_not() {
 #[test]
 fn each_ore_and_bar_has_its_own_colors() {
     let groups = [
-        vec![ItemKind::Ore, ItemKind::TinOre, ItemKind::IronOre, ItemKind::Coal],
+        vec![
+            ItemKind::Ore,
+            ItemKind::TinOre,
+            ItemKind::IronOre,
+            ItemKind::Coal,
+        ],
         vec![ItemKind::Bar, ItemKind::IronBar, ItemKind::SteelBar],
     ];
     for group in groups {
@@ -102,7 +116,13 @@ fn polygon_and_arc_shapes_are_signed_distances() {
     let wedge = tri((0.1, 0.9), (0.9, 0.9), (0.5, 0.1));
     assert!(wedge.distance((0.5, 0.7)) < 0.0);
     assert!(wedge.distance((0.1, 0.1)) > 0.0);
-    let arc = Shape::Arc((0.5, 0.5), 0.3, 0.1, 180f32.to_radians(), 180f32.to_radians());
+    let arc = Shape::Arc(
+        (0.5, 0.5),
+        0.3,
+        0.1,
+        180f32.to_radians(),
+        180f32.to_radians(),
+    );
     assert!(arc.distance((0.5, 0.2)) < 0.0);
     assert!(arc.distance((0.5, 0.8)) > 0.2);
     assert!((arc.distance((0.2, 0.5)) + 0.05).abs() < 1e-4);

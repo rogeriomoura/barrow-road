@@ -1,8 +1,4 @@
-
-
-use crate::proto::{
-    Channel, ItemKind,
-};
+use crate::proto::{Channel, ItemKind};
 
 use crate::world::npcs::{ID_HOB, ID_NED};
 use crate::world::tests::{count, open_ned, stand, world};

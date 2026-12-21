@@ -1,14 +1,10 @@
 use std::collections::VecDeque;
 
-
 use crate::map::{self};
-use crate::proto::{
-    Channel,
-    ResourceKind,
-};
+use crate::proto::{Channel, ResourceKind};
 
+use crate::world::npcs::{in_zone, NpcKind};
 use crate::world::{Intent, World};
-use crate::world::npcs::{NpcKind, in_zone};
 
 impl World {
     pub fn walk(&mut self, id: u64, x: i32, y: i32) {
@@ -89,7 +85,12 @@ impl World {
         self.route(start, |tile| tile == goal)
     }
 
-    pub(crate) fn first_step(&self, start: (i32, i32), goal: (i32, i32), range: i32) -> Option<(i32, i32)> {
+    pub(crate) fn first_step(
+        &self,
+        start: (i32, i32),
+        goal: (i32, i32),
+        range: i32,
+    ) -> Option<(i32, i32)> {
         if !self.has_obstacles() {
             return map::first_step(start, goal, range);
         }

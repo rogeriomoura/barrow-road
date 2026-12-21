@@ -1,13 +1,9 @@
-
-
 use crate::map::{self};
-use crate::proto::{
-    xp_for_level, ItemKind, Recipe,
-};
+use crate::proto::{xp_for_level, ItemKind, Recipe};
 
-use crate::world::{step_rng};
-use crate::world::items::{Stack, empty_slots};
+use crate::world::items::{empty_slots, Stack};
 use crate::world::skills::{BLACKSMITHING, COOKING};
+use crate::world::step_rng;
 use crate::world::tests::{count, give, heard, place, pos, world};
 
 #[test]

@@ -1,8 +1,6 @@
-
-
-use crate::math::{P3, add, cross, dot, length, normalize, perpendicular, scale, sub};
-use crate::render::raster::{Corner, Lens, Material, Paint, Tri, UP, light_at, setup_tri};
-use crate::render::terrain::{lay};
+use crate::math::{add, cross, dot, length, normalize, perpendicular, scale, sub, P3};
+use crate::render::raster::{light_at, setup_tri, Corner, Lens, Material, Paint, Tri, UP};
+use crate::render::terrain::lay;
 
 pub(crate) struct Painter {
     pub(crate) lens: Lens,

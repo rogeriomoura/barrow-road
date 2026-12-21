@@ -2,27 +2,27 @@ use std::time::Instant;
 
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{Camera, focus_point};
+use crate::camera::{focus_point, Camera};
 use crate::hud::bars::{paint_bars, paint_vitals};
-use crate::hud::buttons::{paint_buttons};
-use crate::hud::chat::{paint_log};
-use crate::hud::dialogue::{paint_dialogue};
-use crate::hud::hover::{paint_hover};
-use crate::hud::menus::{ActionMenu, paint_menu};
-use crate::hud::minimap::{paint_map};
-use crate::hud::popups::{paint_popups};
-use crate::hud::quest_marks::{paint_quest_marks};
-use crate::hud::sheets::{Sheet, blocks_ground, paint_sheet};
-use crate::hud::widgets::{fill_rect};
-use crate::icons::{Picture, paint_icon};
-use crate::layout::{HitBox, MARGIN, SAY_BAND, SLOT_PX, layout, scene_mouse, scene_viewport};
-use crate::pick::{ground_tile};
-use crate::render::{render_world};
-use crate::render::composite::{blit_scene};
-use crate::render::raster::{SceneBuffer};
-use crate::text::{LINE, clear_text, draw_text, hide_text_under};
+use crate::hud::buttons::paint_buttons;
+use crate::hud::chat::paint_log;
+use crate::hud::dialogue::paint_dialogue;
+use crate::hud::hover::paint_hover;
+use crate::hud::menus::{paint_menu, ActionMenu};
+use crate::hud::minimap::paint_map;
+use crate::hud::popups::paint_popups;
+use crate::hud::quest_marks::paint_quest_marks;
+use crate::hud::sheets::{blocks_ground, paint_sheet, Sheet};
+use crate::hud::widgets::fill_rect;
+use crate::icons::{paint_icon, Picture};
+use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, MARGIN, SAY_BAND, SLOT_PX};
+use crate::pick::ground_tile;
+use crate::render::composite::blit_scene;
+use crate::render::raster::SceneBuffer;
+use crate::render::render_world;
+use crate::text::{clear_text, draw_text, hide_text_under, LINE};
 use crate::theme::{BG, DIM, INK, SAY_BG};
-use crate::view::{View};
+use crate::view::View;
 
 pub(crate) fn paint(
     buffer: &mut [u32],

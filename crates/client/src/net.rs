@@ -1,14 +1,10 @@
 use std::io;
 
-use barrow_proto::proto::{
-    ClientMsg,
-    ItemKind, Recipe, ServerMsg,
-};
+use barrow_proto::proto::{ClientMsg, ItemKind, Recipe, ServerMsg};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
-
 
 pub(crate) enum Cmd {
     Walk { x: i32, y: i32 },

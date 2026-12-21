@@ -2,17 +2,14 @@ use std::time::{Duration, Instant};
 
 use barrow_proto::anim::{self, Limb};
 use barrow_proto::ground;
-use barrow_proto::proto::{
-    Gear,
-    ItemKind,
-};
+use barrow_proto::proto::{Gear, ItemKind};
 
-use crate::math::{P3, add, lerp3, round, scale, sub};
-use crate::render::effects::{draw_ring};
-use crate::render::painter::{Painter, draw_block, draw_ellipsoid, draw_prism, soft_shadow};
-use crate::render::raster::{FULL_TURN, Material, Paint, UP};
-use crate::theme::{BOOT, FUR, SKIN, mix_color};
-use crate::view::{Motion, Sprite, View, chebyshev};
+use crate::math::{add, lerp3, round, scale, sub, P3};
+use crate::render::effects::draw_ring;
+use crate::render::painter::{draw_block, draw_ellipsoid, draw_prism, soft_shadow, Painter};
+use crate::render::raster::{Material, Paint, FULL_TURN, UP};
+use crate::theme::{mix_color, BOOT, FUR, SKIN};
+use crate::view::{chebyshev, Motion, Sprite, View};
 
 #[derive(Clone, Copy)]
 struct Body {

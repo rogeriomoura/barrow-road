@@ -1,13 +1,9 @@
-
-
 use crate::proto::{
-    combat_level, level_for_xp, xp_for_level, Channel,
-    ResourceKind, Skill, SkillState,
-    XpGain,
+    combat_level, level_for_xp, xp_for_level, Channel, ResourceKind, Skill, SkillState, XpGain,
 };
 
-use crate::world::{World};
-use crate::world::combat::{PLAYER_HP};
+use crate::world::combat::PLAYER_HP;
+use crate::world::World;
 
 pub(crate) const WOODWORKING: usize = 7;
 pub(crate) const BLACKSMITHING: usize = 8;

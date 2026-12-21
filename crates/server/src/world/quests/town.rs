@@ -1,10 +1,6 @@
+use crate::proto::{ItemKind, QuestId, SideStage};
 
-
-use crate::proto::{
-    ItemKind, QuestId, SideStage,
-};
-
-use crate::world::{World};
+use crate::world::World;
 
 impl World {
     pub(crate) fn talk_hob(&mut self, id: u64, npc_id: u64) {

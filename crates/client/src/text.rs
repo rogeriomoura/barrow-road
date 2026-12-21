@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
-
-use crate::icons::{ICON_RUNS, OVERLAYS, flush_icons, flush_overlays, overlaps};
+use crate::icons::{flush_icons, flush_overlays, overlaps, ICON_RUNS, OVERLAYS};
 use crate::layout::{FrameSize, HitBox};
 
 const TEXT_PX: f32 = 11.0;

@@ -2,14 +2,10 @@ pub(crate) mod marshal;
 pub(crate) mod town;
 pub(crate) mod trades;
 
+use crate::proto::{ItemKind, QuestId, QuestProgress, SideStage};
 
-
-use crate::proto::{
-    ItemKind, QuestId, QuestProgress, SideStage,
-};
-
-use crate::world::{World};
-use crate::world::saves::{SaveFile};
+use crate::world::saves::SaveFile;
+use crate::world::World;
 
 pub(crate) const WAYSTONE: (i32, i32) = (58, 24);
 

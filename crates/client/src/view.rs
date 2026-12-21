@@ -3,14 +3,14 @@ use std::time::{Duration, Instant};
 
 use barrow_proto::ground;
 use barrow_proto::proto::{
-    ActorView, Channel, FireView, Gear, GroundItemView, Message, ResourceView,
-    SelfView, ServerMsg, Snapshot, XpGain,
+    ActorView, Channel, FireView, Gear, GroundItemView, Message, ResourceView, SelfView, ServerMsg,
+    Snapshot, XpGain,
 };
 
 use crate::hud::sheets::{skill_name, xp_color};
-use crate::net::{Incoming};
-use crate::pick::{peaceful};
-use crate::render::actors::{step_delta};
+use crate::net::Incoming;
+use crate::pick::peaceful;
+use crate::render::actors::step_delta;
 
 const COMBAT_HOLD: Duration = Duration::from_millis(3500);
 

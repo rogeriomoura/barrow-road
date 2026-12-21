@@ -1,6 +1,4 @@
-
-
-use crate::render::raster::{UP};
+use crate::render::raster::UP;
 
 pub(crate) type P3 = (f32, f32, f32);
 

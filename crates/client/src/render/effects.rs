@@ -1,9 +1,7 @@
-
-
-use crate::render::painter::{Painter, draw_box};
+use crate::render::painter::{draw_box, Painter};
 use crate::render::raster::{Material, Paint};
 use crate::render::terrain::{lay, surface_at};
-use crate::theme::{HOVER};
+use crate::theme::HOVER;
 
 pub(crate) fn draw_marker(p: &mut Painter, x: i32, y: i32) {
     let gold = Paint::of(Material::Flat(HOVER));

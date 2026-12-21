@@ -1,13 +1,9 @@
-
-
 use crate::map::{self, SPAWN_TILE};
-use crate::proto::{
-    Channel, Gear, Hitsplat, ItemKind, QuestId, QuestStage, SideStage,
-};
+use crate::proto::{Channel, Gear, Hitsplat, ItemKind, QuestId, QuestStage, SideStage};
 
-use crate::world::{Intent, Player, World};
-use crate::world::items::{consume_at};
+use crate::world::items::consume_at;
 use crate::world::npcs::{NpcKind, RESPAWN_TICKS};
+use crate::world::{Intent, Player, World};
 
 pub(crate) const PLAYER_HP: i32 = 15;
 

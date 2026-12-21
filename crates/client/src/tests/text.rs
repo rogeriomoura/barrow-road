@@ -1,14 +1,14 @@
-
-use barrow_proto::proto::{
-    Channel, Message,
-};
+use barrow_proto::proto::{Channel, Message};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::chat::{channel_color, log_lines};
-use crate::hud::sheets::{blocks_ground};
-use crate::layout::{FrameSize, HUD_INSET, HitBox, LOG_H, layout, message_panel};
-use crate::tests::{center};
-use crate::text::{LINE, TEXT_RUNS, clear_text, draw_text, flush_text, hide_text_under, text_width, text_width_bold, wrap};
+use crate::hud::sheets::blocks_ground;
+use crate::layout::{layout, message_panel, FrameSize, HitBox, HUD_INSET, LOG_H};
+use crate::tests::center;
+use crate::text::{
+    clear_text, draw_text, flush_text, hide_text_under, text_width, text_width_bold, wrap, LINE,
+    TEXT_RUNS,
+};
 use crate::theme::{CHROME, INK};
 
 #[test]
@@ -20,8 +20,7 @@ fn each_message_channel_has_its_own_color() {
         Channel::Dialogue,
         Channel::Chat,
     ];
-    let colors: std::collections::HashSet<u32> =
-        channels.into_iter().map(channel_color).collect();
+    let colors: std::collections::HashSet<u32> = channels.into_iter().map(channel_color).collect();
     assert_eq!(colors.len(), channels.len());
     assert!(!colors.contains(&CHROME));
 }

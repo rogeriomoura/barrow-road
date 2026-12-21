@@ -2,11 +2,11 @@ use std::time::{Duration, Instant};
 
 use winit::keyboard::{Key, NamedKey};
 
-use crate::app::{FRAME, HeldArrows, next_deadline};
+use crate::app::{next_deadline, HeldArrows, FRAME};
 use crate::camera::{Camera, KEY_YAW_PER_SEC, PITCH_MAX};
-use crate::layout::{Viewport, frame_size, settle_zoom, window_size};
-use crate::pick::{sprite_covers_tile};
-use crate::view::{Motion, Sprite, parse_tiles};
+use crate::layout::{frame_size, settle_zoom, window_size, Viewport};
+use crate::pick::sprite_covers_tile;
+use crate::view::{parse_tiles, Motion, Sprite};
 
 #[test]
 fn a_retina_window_draws_at_half_size_and_large_screens_scale_up() {

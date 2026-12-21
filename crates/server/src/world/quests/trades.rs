@@ -1,12 +1,8 @@
+use crate::proto::{ItemKind, QuestId, SideStage};
 
-
-use crate::proto::{
-    ItemKind, QuestId, SideStage,
-};
-
-use crate::world::{World};
 use crate::world::crafting::{grade_name, metal_name, wood_name};
-use crate::world::quests::{Lend};
+use crate::world::quests::Lend;
+use crate::world::World;
 
 pub(crate) const TIMBER_LOGS: u32 = 6;
 const QUARRY_ORE: u32 = 4;

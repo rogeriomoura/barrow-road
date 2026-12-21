@@ -2,15 +2,21 @@ use std::time::Instant;
 
 use barrow_proto::ground;
 
-use crate::camera::{Camera};
-use crate::hud::quest_marks::{quest_label};
+use crate::camera::Camera;
+use crate::hud::quest_marks::quest_label;
 use crate::hud::widgets::{blend_rect, fill_rect};
-use crate::layout::{HUD_INSET, HitBox, Layout, Viewport, scene_to_window};
-use crate::text::{LINE, draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold};
+use crate::layout::{scene_to_window, HitBox, Layout, Viewport, HUD_INSET};
+use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold, LINE};
 use crate::theme::{DIM, HP_BACK, HP_FILL, INK, YOU};
-use crate::view::{View};
+use crate::view::View;
 
-pub(crate) fn paint_vitals(buffer: &mut [u32], width: u32, height: u32, view: &View, layout: &Layout) {
+pub(crate) fn paint_vitals(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    view: &View,
+    layout: &Layout,
+) {
     let Some(you) = view.you.as_ref() else {
         return;
     };

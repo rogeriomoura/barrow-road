@@ -1,20 +1,24 @@
 use std::time::Instant;
 
-use barrow_proto::proto::{
-    QuestId, QuestStage, SideStage,
-};
+use barrow_proto::proto::{QuestId, QuestStage, SideStage};
 
-use crate::camera::{Camera};
-use crate::hud::menus::{MenuAct, MenuRow, tile_menu};
+use crate::camera::Camera;
+use crate::hud::menus::{tile_menu, MenuAct, MenuRow};
 use crate::layout::{FrameSize, Layout, Viewport};
 use crate::render::composite::{blit_scene, composite, upscale};
-use crate::render::materials::{GROUND_TEXELS, GroundCache, sample, tile_of};
-use crate::render::painter::{Painter};
-use crate::render::props::{DRAUGHT_AT, LAMP_AT, LOCKET_AT, MILL_WHEEL_AT, WAYSTONE_AT, WorldChange, draw_lamp_post, within_reach, world_changes};
-use crate::render::raster::{Corner, Material, Paint, Prefill, SceneBuffer, Sky, raster_rows, rasterize, setup_tri, split_layer};
-use crate::render::terrain::{surface_at};
+use crate::render::materials::{sample, tile_of, GroundCache, GROUND_TEXELS};
+use crate::render::painter::Painter;
+use crate::render::props::{
+    draw_lamp_post, within_reach, world_changes, WorldChange, DRAUGHT_AT, LAMP_AT, LOCKET_AT,
+    MILL_WHEEL_AT, WAYSTONE_AT,
+};
+use crate::render::raster::{
+    raster_rows, rasterize, setup_tri, split_layer, Corner, Material, Paint, Prefill, SceneBuffer,
+    Sky,
+};
+use crate::render::terrain::surface_at;
 use crate::tests::{field_with_a_wall, render_tiny, shopper, side, tiny_world};
-use crate::theme::{BG};
+use crate::theme::BG;
 
 #[test]
 fn upscale_repeats_pixels_and_clears_the_leftover_edge() {

@@ -1,15 +1,10 @@
-
-use barrow_proto::proto::{
-    Dialogue,
-    ItemKind,
-    SelfView,
-};
+use barrow_proto::proto::{Dialogue, ItemKind, SelfView};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::widgets::{fill_rect, inset, stroke_rect};
-use crate::icons::{paint_item_icon};
-use crate::layout::{HitBox, Layout, message_panel};
-use crate::text::{LINE, draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold};
+use crate::icons::paint_item_icon;
+use crate::layout::{message_panel, HitBox, Layout};
+use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold, LINE};
 use crate::theme::{CHROME, CHROME_EDGE, DIM, INK, MARSHAL};
 
 const SHOP_CELL: i32 = 36;
@@ -28,7 +23,10 @@ pub(crate) struct ShopWindow {
 }
 
 impl ShopWindow {
-    pub(crate) fn stock_at(&self, position: PhysicalPosition<f64>) -> Option<(HitBox, ItemKind, u32)> {
+    pub(crate) fn stock_at(
+        &self,
+        position: PhysicalPosition<f64>,
+    ) -> Option<(HitBox, ItemKind, u32)> {
         self.slots
             .iter()
             .copied()

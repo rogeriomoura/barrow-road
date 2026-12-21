@@ -1,8 +1,6 @@
-
-
 use crate::hud::hover::{hover_box, hover_label, level_color};
-use crate::hud::popups::{splat_lift};
-use crate::layout::{layout};
+use crate::hud::popups::splat_lift;
+use crate::layout::layout;
 
 #[test]
 fn stacked_hitsplats_climb_without_overlapping() {

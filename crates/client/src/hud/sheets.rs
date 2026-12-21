@@ -1,21 +1,18 @@
-
-use barrow_proto::proto::{
-    xp_until_next,
-    ItemKind,
-    SelfView, Skill, SkillState,
-};
+use barrow_proto::proto::{xp_until_next, ItemKind, SelfView, Skill, SkillState};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::buttons::{button_at};
-use crate::hud::dialogue::{dialogue_chrome};
-use crate::hud::inventory::{ItemHover, draw_inventory};
-use crate::hud::minimap::{map_chrome};
+use crate::hud::buttons::button_at;
+use crate::hud::dialogue::dialogue_chrome;
+use crate::hud::inventory::{draw_inventory, ItemHover};
+use crate::hud::minimap::map_chrome;
 use crate::hud::shop::{shop_window, shopping};
-use crate::hud::tracker::{draw_quest_tracker};
-use crate::hud::widgets::{paint_chrome};
+use crate::hud::tracker::draw_quest_tracker;
+use crate::hud::widgets::paint_chrome;
 use crate::items::{gear_label, piece_label};
-use crate::layout::{HUD_INSET, HitBox, INV_COLS, INV_ROWS, Layout, SLOT_PX, message_panel, place_popup};
-use crate::text::{LINE, draw_text, draw_text_bold, text_width, text_width_bold};
+use crate::layout::{
+    message_panel, place_popup, HitBox, Layout, HUD_INSET, INV_COLS, INV_ROWS, SLOT_PX,
+};
+use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, LINE};
 use crate::theme::{DIM, INK};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -323,7 +320,11 @@ pub(crate) fn worn_text(you: &SelfView) -> String {
     }
 }
 
-pub(crate) fn equipment_hover(layout: &Layout, you: &SelfView, position: PhysicalPosition<f64>) -> ItemHover {
+pub(crate) fn equipment_hover(
+    layout: &Layout,
+    you: &SelfView,
+    position: PhysicalPosition<f64>,
+) -> ItemHover {
     let gear = equipment_chrome(layout, Some(you));
     let label = |text: String, cell: HitBox| ItemHover::Label {
         parts: vec![(text, INK)],

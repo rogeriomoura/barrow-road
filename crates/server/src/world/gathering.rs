@@ -1,16 +1,11 @@
-
-
 use crate::ground;
 use crate::map::{self};
-use crate::proto::{
-    Channel, ItemKind,
-    ResourceKind, SKILL_NAMES,
-};
+use crate::proto::{Channel, ItemKind, ResourceKind, SKILL_NAMES};
 
-use crate::world::{Intent, World};
-use crate::world::crafting::{wood_name};
+use crate::world::crafting::wood_name;
 use crate::world::items::{add_stack, can_hold};
 use crate::world::skills::{skill_index, tier_level};
+use crate::world::{Intent, World};
 
 pub(crate) const GATHER_TICKS: u32 = 3;
 pub(crate) const NODE_DOWN: u32 = 25;

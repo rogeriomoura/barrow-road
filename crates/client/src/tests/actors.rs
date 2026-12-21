@@ -1,14 +1,10 @@
+use barrow_proto::proto::{Gear, ItemKind};
 
-use barrow_proto::proto::{
-    Gear,
-    ItemKind,
-};
-
-use crate::net::{Cmd};
+use crate::net::Cmd;
 use crate::pick::{interact, peaceful};
-use crate::render::actors::{Held, Look, gear_color, held, mail_color, npc_look};
-use crate::tests::{NPC_KINDS};
-use crate::theme::{INK, OTHER, SKIN, YOU, kind_color};
+use crate::render::actors::{gear_color, held, mail_color, npc_look, Held, Look};
+use crate::tests::NPC_KINDS;
+use crate::theme::{kind_color, INK, OTHER, SKIN, YOU};
 
 #[test]
 fn neighbors_talk_and_monsters_fight() {

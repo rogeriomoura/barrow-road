@@ -1,14 +1,9 @@
-
-
 use crate::ground;
 use crate::map::{self, SPAWN_TILE};
-use crate::proto::{
-    xp_for_level, Channel, ItemKind,
-    ResourceKind,
-};
+use crate::proto::{xp_for_level, Channel, ItemKind, ResourceKind};
 
 use crate::world::gathering::{GATHER_TICKS, GATHER_XP, NODE_DOWN};
-use crate::world::items::{Stack, empty_slots};
+use crate::world::items::{empty_slots, Stack};
 use crate::world::npcs::{ID_HOLT, ID_NIM, ID_SELA};
 use crate::world::tests::{count, heard, node_at, place, plant, pos, world};
 

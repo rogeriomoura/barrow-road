@@ -1,11 +1,10 @@
-
 use winit::dpi::PhysicalPosition;
 use winit::keyboard::{Key, NamedKey};
 
-use crate::hud::dialogue::{DialogueHit, DialogueKey, dialogue_chrome, dialogue_key};
-use crate::layout::{SAY_BAND, layout, message_panel};
+use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
+use crate::layout::{layout, message_panel, SAY_BAND};
 use crate::tests::{center, ned_dialogue};
-use crate::text::{LINE};
+use crate::text::LINE;
 
 #[test]
 fn the_dialogue_box_stays_low_and_only_closes() {
@@ -115,17 +114,35 @@ fn number_keys_pick_answers_and_never_reach_the_chat_line() {
     let mut talk = ned_dialogue();
     talk.shop.clear();
     talk.options = vec!["What happened?".into(), "Not now.".into(), "Bye.".into()];
-    assert_eq!(dialogue_key(&talk, &digit("1"), true), Some(DialogueKey::Choose(0)));
-    assert_eq!(dialogue_key(&talk, &digit("3"), true), Some(DialogueKey::Choose(2)));
-    assert_eq!(dialogue_key(&talk, &digit("2"), false), Some(DialogueKey::Choose(1)));
+    assert_eq!(
+        dialogue_key(&talk, &digit("1"), true),
+        Some(DialogueKey::Choose(0))
+    );
+    assert_eq!(
+        dialogue_key(&talk, &digit("3"), true),
+        Some(DialogueKey::Choose(2))
+    );
+    assert_eq!(
+        dialogue_key(&talk, &digit("2"), false),
+        Some(DialogueKey::Choose(1))
+    );
     for spare in ["4", "9", "0"] {
-        assert_eq!(dialogue_key(&talk, &digit(spare), true), Some(DialogueKey::Swallow));
+        assert_eq!(
+            dialogue_key(&talk, &digit(spare), true),
+            Some(DialogueKey::Swallow)
+        );
     }
     assert_eq!(dialogue_key(&talk, &digit("a"), true), None);
     assert_eq!(dialogue_key(&talk, &digit("12"), true), None);
     let space = Key::Named(NamedKey::Space);
-    assert_eq!(dialogue_key(&talk, &space, true), Some(DialogueKey::Swallow));
-    assert_eq!(dialogue_key(&talk, &Key::Named(NamedKey::Escape), true), None);
+    assert_eq!(
+        dialogue_key(&talk, &space, true),
+        Some(DialogueKey::Swallow)
+    );
+    assert_eq!(
+        dialogue_key(&talk, &Key::Named(NamedKey::Escape), true),
+        None
+    );
 }
 
 #[test]
@@ -150,8 +167,14 @@ fn space_and_enter_continue_a_single_answer_unless_chat_is_being_typed() {
         Some(DialogueKey::Close)
     );
     let shop = ned_dialogue();
-    assert_eq!(dialogue_key(&shop, &space, true), Some(DialogueKey::Swallow));
-    assert_eq!(dialogue_key(&shop, &enter, true), Some(DialogueKey::Swallow));
+    assert_eq!(
+        dialogue_key(&shop, &space, true),
+        Some(DialogueKey::Swallow)
+    );
+    assert_eq!(
+        dialogue_key(&shop, &enter, true),
+        Some(DialogueKey::Swallow)
+    );
     assert_eq!(
         dialogue_key(&shop, &Key::Character("1".into()), true),
         Some(DialogueKey::Swallow)

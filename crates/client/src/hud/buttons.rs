@@ -1,11 +1,10 @@
-
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::minimap::{BRASS};
-use crate::hud::sheets::{Sheet};
+use crate::hud::minimap::BRASS;
+use crate::hud::sheets::Sheet;
 use crate::hud::widgets::{fill_rect, paint_chrome};
-use crate::layout::{HUD_INSET, HitBox, Layout};
-use crate::text::{LINE, draw_text_bold, text_width_bold};
+use crate::layout::{HitBox, Layout, HUD_INSET};
+use crate::text::{draw_text_bold, text_width_bold, LINE};
 use crate::theme::{DIM, INK};
 
 pub(crate) struct HudButton {

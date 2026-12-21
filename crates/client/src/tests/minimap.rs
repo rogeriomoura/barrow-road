@@ -2,10 +2,13 @@ use std::time::Instant;
 
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{Camera};
-use crate::hud::minimap::{MapChrome, MapPick, NEEDLE, follow_map, map_chrome, map_ink, map_pick, paint_map, player_origin, screen_basis, screen_offset, world_offset};
-use crate::layout::{MARGIN, Viewport, layout};
-use crate::net::{Cmd};
+use crate::camera::Camera;
+use crate::hud::minimap::{
+    follow_map, map_chrome, map_ink, map_pick, paint_map, player_origin, screen_basis,
+    screen_offset, world_offset, MapChrome, MapPick, NEEDLE,
+};
+use crate::layout::{layout, Viewport, MARGIN};
+use crate::net::Cmd;
 use crate::tests::tiny_world;
 use crate::theme::{BG, YOU};
 

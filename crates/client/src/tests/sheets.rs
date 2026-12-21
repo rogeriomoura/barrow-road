@@ -1,17 +1,15 @@
-
-use barrow_proto::proto::{
-    Gear,
-    ItemKind, SlotState,
-};
+use barrow_proto::proto::{Gear, ItemKind, SlotState};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::{button_at, hud_buttons, toggle_sheet};
-use crate::hud::inventory::{UiAction, bag_cell, ui_action};
-use crate::hud::sheets::{Sheet, bag_chrome, equipment_chrome, quests_popup, sheet_frame, worn_line_box, worn_text};
+use crate::hud::inventory::{bag_cell, ui_action, UiAction};
+use crate::hud::sheets::{
+    bag_chrome, equipment_chrome, quests_popup, sheet_frame, worn_line_box, worn_text, Sheet,
+};
 use crate::hud::shop::shop_window;
-use crate::layout::{HUD_INSET, layout, message_panel};
+use crate::layout::{layout, message_panel, HUD_INSET};
 use crate::tests::{bag_slot, center, ned_dialogue, shopper};
-use crate::text::{LINE};
+use crate::text::LINE;
 
 #[test]
 fn the_inventory_skills_and_quest_buttons_sit_on_the_bottom_right() {

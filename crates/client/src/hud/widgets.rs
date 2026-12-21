@@ -1,8 +1,6 @@
-
-
-use crate::layout::{HitBox};
-use crate::text::{hide_text_under};
-use crate::theme::{CHROME, CHROME_EDGE, mix_color};
+use crate::layout::HitBox;
+use crate::text::hide_text_under;
+use crate::theme::{mix_color, CHROME, CHROME_EDGE};
 
 pub(crate) fn paint_chrome(buffer: &mut [u32], width: u32, height: u32, frame: HitBox) {
     hide_text_under(frame);
@@ -30,7 +28,14 @@ pub(crate) fn inset(rect: HitBox, by: i32) -> HitBox {
     }
 }
 
-pub(crate) fn blend_rect(buffer: &mut [u32], width: u32, height: u32, frame: HitBox, color: u32, alpha: f32) {
+pub(crate) fn blend_rect(
+    buffer: &mut [u32],
+    width: u32,
+    height: u32,
+    frame: HitBox,
+    color: u32,
+    alpha: f32,
+) {
     let x0 = frame.x.max(0);
     let y0 = frame.y.max(0);
     let x1 = (frame.x + frame.w).min(width as i32);

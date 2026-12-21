@@ -1,20 +1,18 @@
-
-use barrow_proto::proto::{
-    ItemKind, Recipe,
-    SelfView, Skill, SlotState,
-};
+use barrow_proto::proto::{ItemKind, Recipe, SelfView, Skill, SlotState};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::menus::{MenuAct, MenuRow, article, examine_item};
-use crate::hud::sheets::{Sheet, bag_chrome, equipment_chrome, equipment_hover, worn_line_box};
+use crate::hud::menus::{article, examine_item, MenuAct, MenuRow};
+use crate::hud::sheets::{bag_chrome, equipment_chrome, equipment_hover, worn_line_box, Sheet};
 use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::widgets::{fill_rect, inset};
-use crate::icons::{Overlay, Picture, overlay, paint_icon};
-use crate::items::{bar_of, item_title, metal_word, piece_label, skill_level_of, smelt_inputs, tier_need, wood_word};
-use crate::layout::{HitBox, INV_COLS, INV_ROWS, Layout, SAY_BAND, SLOT_PX};
-use crate::text::{LINE, TextRun, Weight, draw_text, text_width};
+use crate::icons::{overlay, paint_icon, Overlay, Picture};
+use crate::items::{
+    bar_of, item_title, metal_word, piece_label, skill_level_of, smelt_inputs, tier_need, wood_word,
+};
+use crate::layout::{HitBox, Layout, INV_COLS, INV_ROWS, SAY_BAND, SLOT_PX};
+use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
 use crate::theme::{CHROME_EDGE, DIM, HOVER, INK};
-use crate::view::{View};
+use crate::view::View;
 
 pub(crate) fn coin_total(slots: &[barrow_proto::proto::SlotState]) -> u32 {
     slots

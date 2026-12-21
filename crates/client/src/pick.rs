@@ -3,10 +3,10 @@ use std::time::{Duration, Instant};
 
 use barrow_proto::ground;
 
-use crate::camera::{Camera};
-use crate::layout::{Viewport};
-use crate::net::{Cmd};
-use crate::view::{Sprite};
+use crate::camera::Camera;
+use crate::layout::Viewport;
+use crate::net::Cmd;
+use crate::view::Sprite;
 
 pub(crate) fn interact(id: u64, kind: &str) -> Cmd {
     if peaceful(kind) {
@@ -105,7 +105,13 @@ pub(crate) fn npc_on_tile(
         .map(|sprite| (sprite.id, sprite.kind.clone()))
 }
 
-pub(crate) fn sprite_covers_tile(sprite: &Sprite, x: i32, y: i32, now: Instant, tick: Duration) -> bool {
+pub(crate) fn sprite_covers_tile(
+    sprite: &Sprite,
+    x: i32,
+    y: i32,
+    now: Instant,
+    tick: Duration,
+) -> bool {
     if sprite.tile_x == x && sprite.tile_y == y {
         return true;
     }

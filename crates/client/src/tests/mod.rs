@@ -15,22 +15,21 @@ pub(crate) mod view;
 use std::time::Instant;
 
 use barrow_proto::proto::{
-    ActorView, Dialogue, GroundItemView,
-    ItemKind, QuestId, QuestProgress, QuestStage,
-    SelfView, ServerMsg, SideStage, Skill, SkillState, SlotState, Snapshot,
+    ActorView, Dialogue, GroundItemView, ItemKind, QuestId, QuestProgress, QuestStage, SelfView,
+    ServerMsg, SideStage, Skill, SkillState, SlotState, Snapshot,
 };
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{Camera, focus_point};
-use crate::hud::inventory::{ItemHover, bag_cell, bag_menu};
-use crate::hud::menus::{MenuAct};
-use crate::hud::quest_marks::{QuestMark, quest_mark};
-use crate::hud::sheets::{bag_chrome};
-use crate::icons::{ICON_RUNS, Picture};
+use crate::camera::{focus_point, Camera};
+use crate::hud::inventory::{bag_cell, bag_menu, ItemHover};
+use crate::hud::menus::MenuAct;
+use crate::hud::quest_marks::{quest_mark, QuestMark};
+use crate::hud::sheets::bag_chrome;
+use crate::icons::{Picture, ICON_RUNS};
 use crate::layout::{HitBox, Layout};
-use crate::net::{Incoming};
-use crate::render::{render_world};
-use crate::render::raster::{SceneBuffer};
+use crate::net::Incoming;
+use crate::render::raster::SceneBuffer;
+use crate::render::render_world;
 use crate::view::{Motion, Sprite, View};
 
 pub(crate) fn offers_quest(you: &SelfView, kind: &str) -> bool {
@@ -130,8 +129,7 @@ pub(crate) fn ned_dialogue() -> Dialogue {
     Dialogue {
         npc: 13,
         name: "Ned".into(),
-        text: "Hey there! Got some good goods to sell, and I'll buy what you're carrying."
-            .into(),
+        text: "Hey there! Got some good goods to sell, and I'll buy what you're carrying.".into(),
         shop: vec![offer(ItemKind::Meat, 5), offer(ItemKind::Lantern, 30)],
         buys: vec![
             offer(ItemKind::Hide, 3),
@@ -207,7 +205,11 @@ pub(crate) fn hover_text(hover: ItemHover) -> String {
     }
 }
 
-pub(crate) fn traveler(quest: QuestStage, journal: Vec<QuestProgress>, slots: Vec<SlotState>) -> SelfView {
+pub(crate) fn traveler(
+    quest: QuestStage,
+    journal: Vec<QuestProgress>,
+    slots: Vec<SlotState>,
+) -> SelfView {
     SelfView {
         id: 1,
         name: "Ada".into(),

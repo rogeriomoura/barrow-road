@@ -1,10 +1,4 @@
-
-use barrow_proto::proto::{
-    Gear,
-    ItemKind,
-    SelfView, Skill, SlotState,
-};
-
+use barrow_proto::proto::{Gear, ItemKind, SelfView, Skill, SlotState};
 
 pub(crate) fn item_title(kind: ItemKind) -> &'static str {
     match kind {

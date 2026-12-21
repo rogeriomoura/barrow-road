@@ -1,16 +1,14 @@
+use barrow_proto::proto::{GroundItemView, ItemKind};
 
-use barrow_proto::proto::{
-    GroundItemView,
-    ItemKind,
-};
-
-use crate::camera::{Camera};
+use crate::camera::Camera;
 use crate::icons::items::{bar_tones, ore_tones};
-use crate::layout::{Viewport};
-use crate::math::{P3, add, round, scale};
-use crate::render::painter::{Painter, draw_block, draw_box, draw_ellipsoid, draw_prism, soft_shadow};
-use crate::render::raster::{FULL_TURN, Material, Paint, UP};
-use crate::render::terrain::{surface_at};
+use crate::layout::Viewport;
+use crate::math::{add, round, scale, P3};
+use crate::render::painter::{
+    draw_block, draw_box, draw_ellipsoid, draw_prism, soft_shadow, Painter,
+};
+use crate::render::raster::{Material, Paint, FULL_TURN, UP};
+use crate::render::terrain::surface_at;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LootSpot {

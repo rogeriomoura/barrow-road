@@ -2,11 +2,11 @@ use std::time::Instant;
 
 use barrow_proto::ground;
 
-use crate::app::{HeldArrows};
-use crate::layout::{Viewport};
+use crate::app::HeldArrows;
+use crate::layout::Viewport;
 use crate::math::{cross, normalize, sub};
 use crate::render::raster::{Lens, Vert};
-use crate::view::{View};
+use crate::view::View;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Camera {

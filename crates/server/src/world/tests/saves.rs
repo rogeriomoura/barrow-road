@@ -1,16 +1,13 @@
 use std::fs;
 
-
 use crate::map::SPAWN_TILE;
-use crate::proto::{
-    xp_for_level, ItemKind, QuestId, QuestStage, SideStage,
-};
+use crate::proto::{xp_for_level, ItemKind, QuestId, QuestStage, SideStage};
 
-use crate::world::{World};
 use crate::world::items::{add_stack, count_items, gear_phrase, item_name};
 use crate::world::quests::{quest_index, shown_journal};
-use crate::world::saves::{SaveFile};
+use crate::world::saves::SaveFile;
 use crate::world::tests::{count, pos, world};
+use crate::world::World;
 
 #[test]
 fn saves_round_trip_quest_and_position() {

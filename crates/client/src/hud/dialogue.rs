@@ -1,13 +1,12 @@
-
 use barrow_proto::proto::Dialogue;
 use winit::dpi::PhysicalPosition;
 use winit::keyboard::{Key, NamedKey};
 
-use crate::hud::minimap::{BRASS};
+use crate::hud::minimap::BRASS;
 use crate::hud::shop::{paint_shop_window, shop_window};
 use crate::hud::widgets::{fill_rect, paint_chrome, stroke_rect};
-use crate::layout::{HitBox, Layout, message_panel};
-use crate::text::{LINE, draw_text, draw_text_bold, text_width, text_width_bold, wrap};
+use crate::layout::{message_panel, HitBox, Layout};
+use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, wrap, LINE};
 use crate::theme::{CHROME_EDGE, DIM, HOVER, INK, MARSHAL};
 
 const DIALOGUE_PAD: i32 = 8;
@@ -173,7 +172,16 @@ pub(crate) fn paint_dialogue(
     let chrome = dialogue_chrome(layout, dialogue);
     let frame = chrome.frame;
     paint_chrome(buffer, width, height, frame);
-    fill_rect(buffer, width, height, frame.x + 1, frame.y + 1, frame.w - 2, 2, BRASS);
+    fill_rect(
+        buffer,
+        width,
+        height,
+        frame.x + 1,
+        frame.y + 1,
+        frame.w - 2,
+        2,
+        BRASS,
+    );
     draw_text_bold(chrome.name_at.0, chrome.name_at.1, &dialogue.name, MARSHAL);
     draw_text(chrome.hint_at.0, chrome.hint_at.1, &chrome.hint, DIM);
     fill_rect(
@@ -206,7 +214,16 @@ pub(crate) fn paint_dialogue(
         fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, fill);
         stroke_rect(buffer, width, height, row.x, row.y, row.w, row.h, edge);
         if lit {
-            fill_rect(buffer, width, height, row.x + 1, row.y + 1, 3, row.h - 2, HOVER);
+            fill_rect(
+                buffer,
+                width,
+                height,
+                row.x + 1,
+                row.y + 1,
+                3,
+                row.h - 2,
+                HOVER,
+            );
         }
         let text_y = row.y + (row.h - 8) / 2;
         if chrome.closes {
@@ -217,7 +234,12 @@ pub(crate) fn paint_dialogue(
         }
         let number = format!("{}.", index + 1);
         let label_x = row.x + 10 + text_width_bold("9.") + 6;
-        draw_text_bold(row.x + 10, text_y, &number, if lit { HOVER } else { MARSHAL });
+        draw_text_bold(
+            row.x + 10,
+            text_y,
+            &number,
+            if lit { HOVER } else { MARSHAL },
+        );
         draw_text(label_x, text_y, label, if lit { 0xfff4d6 } else { INK });
         if chrome.continue_row {
             let cue = "Click here to continue";

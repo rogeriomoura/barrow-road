@@ -4,12 +4,12 @@ use std::collections::HashMap;
 
 use barrow_proto::proto::ItemKind;
 
-use crate::hud::quest_marks::{QuestMark};
+use crate::hud::quest_marks::QuestMark;
 use crate::hud::widgets::{blend_rect, stroke_rect};
-use crate::icons::items::{ICON_OUTLINE, icon_layers, tint};
+use crate::icons::items::{icon_layers, tint, ICON_OUTLINE};
 use crate::layout::{FrameSize, HitBox};
-use crate::text::{TextRun, draw_runs};
-use crate::theme::{mix_color};
+use crate::text::{draw_runs, TextRun};
+use crate::theme::mix_color;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Shape {
@@ -102,7 +102,6 @@ pub(crate) fn quad(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -
 }
 
 fn shade_by_height(color: u32, v: f32) -> u32 {
-
     if v < 0.45 {
         mix_color(color, 0xffffff, (0.45 - v) * 0.4)
     } else {
@@ -164,7 +163,13 @@ fn mark_layers(mark: QuestMark) -> Vec<(Shape, u32)> {
         ],
         QuestMark::TurnIn => vec![
             (
-                Arc((0.5, 0.36), 0.155, 0.175, 160f32.to_radians(), 285f32.to_radians()),
+                Arc(
+                    (0.5, 0.36),
+                    0.155,
+                    0.175,
+                    160f32.to_radians(),
+                    285f32.to_radians(),
+                ),
                 MARK_GOLD,
             ),
             (Capsule((0.525, 0.52), (0.5, 0.6), 0.088), MARK_GOLD),
@@ -318,7 +323,12 @@ pub(crate) fn flush_icons(screen: &mut [u32], size: FrameSize) {
     });
 }
 
-pub(crate) fn blit_icon(screen: &mut [u32], size: FrameSize, (x0, y0): (i32, i32), bitmap: &IconBitmap) {
+pub(crate) fn blit_icon(
+    screen: &mut [u32],
+    size: FrameSize,
+    (x0, y0): (i32, i32),
+    bitmap: &IconBitmap,
+) {
     let (sw, sh) = (size.screen_w as i32, size.screen_h as i32);
     for row in 0..bitmap.side {
         let y = y0 + row as i32;

@@ -2,24 +2,24 @@ use std::time::Instant;
 
 use barrow_proto::ground;
 use barrow_proto::proto::{
-    GroundItemView,
-    ItemKind, Recipe, ResourceKind, ResourceView,
-    SelfView, Skill,
+    GroundItemView, ItemKind, Recipe, ResourceKind, ResourceView, SelfView, Skill,
 };
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{Camera};
-use crate::hud::hover::{HoverLabel, loot_name};
-use crate::hud::minimap::{BRASS};
-use crate::hud::quest_marks::{carried};
+use crate::camera::Camera;
+use crate::hud::hover::{loot_name, HoverLabel};
+use crate::hud::minimap::BRASS;
+use crate::hud::quest_marks::carried;
 use crate::hud::widgets::{fill_rect, stroke_rect};
-use crate::items::{bar_of, item_title, metal_word, skill_level_of, smelt_inputs, tier_need, wood_word};
-use crate::layout::{HitBox, SAY_BAND, Viewport};
+use crate::items::{
+    bar_of, item_title, metal_word, skill_level_of, smelt_inputs, tier_need, wood_word,
+};
+use crate::layout::{HitBox, Viewport, SAY_BAND};
 use crate::pick::{peaceful, sprite_covers_tile};
-use crate::render::props::{WorldChange, change_tile_f, world_changes};
-use crate::render::terrain::{surface_at};
-use crate::text::{LINE, draw_text, hide_text_under, text_width};
-use crate::theme::{CHROME, CHROME_EDGE, DIM, INK, kind_color};
+use crate::render::props::{change_tile_f, world_changes, WorldChange};
+use crate::render::terrain::surface_at;
+use crate::text::{draw_text, hide_text_under, text_width, LINE};
+use crate::theme::{kind_color, CHROME, CHROME_EDGE, DIM, INK};
 use crate::view::{Sprite, View};
 
 #[derive(Clone)]

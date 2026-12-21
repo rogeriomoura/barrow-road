@@ -1,10 +1,8 @@
-
-
 use crate::map::{self};
 use crate::proto::QuestStage;
 
-use crate::world::{World};
-use crate::world::combat::{MELEE};
+use crate::world::combat::MELEE;
+use crate::world::World;
 
 pub const ID_MARSHAL: u64 = 1;
 pub const ID_WOLF: u64 = 2;

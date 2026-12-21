@@ -9,17 +9,13 @@ pub(crate) mod shop;
 
 use std::fs;
 
+use crate::proto::{xp_for_level, ItemKind, QuestId, ResourceKind, SideStage};
 
-use crate::proto::{
-    xp_for_level, ItemKind, QuestId,
-    ResourceKind, SideStage,
-};
-
-use crate::world::{World};
-use crate::world::gathering::{ResourceNode};
+use crate::world::gathering::ResourceNode;
 use crate::world::items::{GroundItem, Stack};
-use crate::world::npcs::{ID_NED, NpcKind};
-use crate::world::quests::{quest_index};
+use crate::world::npcs::{NpcKind, ID_NED};
+use crate::world::quests::quest_index;
+use crate::world::World;
 
 pub(crate) fn world(label: &str) -> World {
     let dir = std::env::temp_dir().join(format!(

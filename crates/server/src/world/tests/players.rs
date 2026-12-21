@@ -1,12 +1,8 @@
-
-
 use crate::map::{BANDIT_TILE, MARSHAL_TILE, SPAWN_TILE};
-use crate::proto::{
-    Channel, Gear, ItemKind,
-};
+use crate::proto::{Channel, Gear, ItemKind};
 
-use crate::world::items::{add_stack};
-use crate::world::npcs::{ID_BANDIT, ID_MARSHAL, NpcKind};
+use crate::world::items::add_stack;
+use crate::world::npcs::{NpcKind, ID_BANDIT, ID_MARSHAL};
 use crate::world::tests::{boost, pos, world};
 
 #[test]

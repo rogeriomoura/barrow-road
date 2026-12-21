@@ -1,6 +1,3 @@
-
-
-
 pub(crate) const BG: u32 = 0x141311;
 pub(crate) const YOU: u32 = 0x4aa3ff;
 pub(crate) const OTHER: u32 = 0x6fd0c4;

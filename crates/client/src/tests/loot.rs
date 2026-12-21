@@ -1,17 +1,14 @@
 use std::time::Instant;
 
-use barrow_proto::proto::{
-    GroundItemView,
-    ItemKind,
-};
+use barrow_proto::proto::{GroundItemView, ItemKind};
 
-use crate::camera::{Camera};
-use crate::hud::hover::{HoverLabel, loot_label};
-use crate::layout::{Viewport};
-use crate::render::loot::{LootSpot, draw_loot, loot_at, loot_on_tile, loot_spots};
-use crate::render::painter::{Painter};
-use crate::render::raster::{SceneBuffer};
-use crate::render::terrain::{surface_at};
+use crate::camera::Camera;
+use crate::hud::hover::{loot_label, HoverLabel};
+use crate::layout::Viewport;
+use crate::render::loot::{draw_loot, loot_at, loot_on_tile, loot_spots, LootSpot};
+use crate::render::painter::Painter;
+use crate::render::raster::SceneBuffer;
+use crate::render::terrain::surface_at;
 use crate::tests::{render_tiny, tiny_world};
 
 #[test]

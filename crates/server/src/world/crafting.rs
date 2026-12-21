@@ -1,15 +1,13 @@
-
-
 use crate::ground;
 use crate::map::{self};
-use crate::proto::{
-    Channel, ItemKind, QuestId, Recipe, SideStage,
-};
+use crate::proto::{Channel, ItemKind, QuestId, Recipe, SideStage};
 
+use crate::world::items::{
+    add_stack, can_hold, can_hold_piece, item_name, item_phrase, take_items,
+};
+use crate::world::movement::STEP_DIRS;
+use crate::world::skills::{grade_for, tier_level, BLACKSMITHING, COOKING, WOODWORKING};
 use crate::world::{Intent, World};
-use crate::world::items::{add_stack, can_hold, can_hold_piece, item_name, item_phrase, take_items};
-use crate::world::movement::{STEP_DIRS};
-use crate::world::skills::{BLACKSMITHING, COOKING, WOODWORKING, grade_for, tier_level};
 
 const FIRE_LIFE: u32 = 50;
 

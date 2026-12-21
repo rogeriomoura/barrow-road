@@ -2,16 +2,16 @@ use std::time::{Duration, Instant};
 
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{Camera};
-use crate::frame::{paint};
-use crate::hud::sheets::{Sheet};
-use crate::layout::{FrameSize, layout};
-use crate::net::{Cmd, spawn_net};
+use crate::camera::Camera;
+use crate::frame::paint;
+use crate::hud::sheets::Sheet;
+use crate::layout::{layout, FrameSize};
+use crate::net::{spawn_net, Cmd};
 use crate::render::composite::{composite, upscale};
-use crate::render::raster::{SceneBuffer, scene_scale};
-use crate::text::{flush_text};
-use crate::theme::{BG};
-use crate::view::{View};
+use crate::render::raster::{scene_scale, SceneBuffer};
+use crate::text::flush_text;
+use crate::theme::BG;
+use crate::view::View;
 
 pub(crate) struct ShotPlan {
     pub(crate) path: String,
@@ -83,9 +83,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
             }
             "--yaw" => plan.camera.yaw = value().parse().unwrap_or(plan.camera.yaw),
             "--pitch" => plan.camera.pitch = value().parse().unwrap_or(plan.camera.pitch),
-            "--distance" => {
-                plan.camera.distance = value().parse().unwrap_or(plan.camera.distance)
-            }
+            "--distance" => plan.camera.distance = value().parse().unwrap_or(plan.camera.distance),
             "--wait" => plan.wait = Duration::from_millis(value().parse().unwrap_or(2500)),
             "--time" => plan.time = value().parse().ok(),
             _ => {}
@@ -170,7 +168,10 @@ pub(crate) fn take_shot(name: String, addr: String, plan: ShotPlan) {
         upscale(&frame, size, &mut screen);
     }
     flush_text(&mut screen, size);
-    if let Err(err) = std::fs::write(&plan.path, encode_png(&screen, size.screen_w, size.screen_h)) {
+    if let Err(err) = std::fs::write(
+        &plan.path,
+        encode_png(&screen, size.screen_w, size.screen_h),
+    ) {
         eprintln!("cannot write {}: {err}", plan.path);
         std::process::exit(1);
     }
@@ -183,7 +184,11 @@ pub(crate) fn encode_png(pixels: &[u32], width: u32, height: u32) -> Vec<u8> {
         for &byte in bytes {
             crc ^= byte as u32;
             for _ in 0..8 {
-                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
             }
         }
         !crc

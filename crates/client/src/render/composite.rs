@@ -1,8 +1,6 @@
-
-
 use crate::layout::{FrameSize, Layout};
-use crate::render::raster::{SceneBuffer, run_parallel};
-use crate::theme::{BG, mix_color};
+use crate::render::raster::{run_parallel, SceneBuffer};
+use crate::theme::{mix_color, BG};
 
 pub(crate) fn blit_scene(buffer: &mut [u32], width: u32, layout: &Layout, scene: &SceneBuffer) {
     let (vw, vh) = (layout.view_w.max(1) as usize, layout.view_h.max(1) as usize);

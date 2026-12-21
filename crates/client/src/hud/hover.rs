@@ -3,17 +3,17 @@ use std::time::Instant;
 use barrow_proto::proto::ItemKind;
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{Camera};
-use crate::hud::inventory::{paint_item_hover};
+use crate::camera::Camera;
+use crate::hud::inventory::paint_item_hover;
 use crate::hud::menus::{resource_label, station_at, station_label};
-use crate::hud::sheets::{Sheet, blocks_ground};
+use crate::hud::sheets::{blocks_ground, Sheet};
 use crate::hud::widgets::{blend_rect, stroke_rect};
-use crate::layout::{HitBox, Layout, Viewport, scene_mouse};
+use crate::layout::{scene_mouse, HitBox, Layout, Viewport};
 use crate::pick::{actor_at, ground_tile, npc_on_tile, peaceful};
-use crate::render::loot::{LootSpot, loot_at, loot_on_tile, loot_spots};
-use crate::render::scenery::{resource_at};
-use crate::text::{LINE, draw_text, hide_text_under, text_width};
-use crate::theme::{CHROME_EDGE, INK, kind_color};
+use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
+use crate::render::scenery::resource_at;
+use crate::text::{draw_text, hide_text_under, text_width, LINE};
+use crate::theme::{kind_color, CHROME_EDGE, INK};
 use crate::view::{Sprite, View};
 
 fn hovered_loot(

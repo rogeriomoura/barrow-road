@@ -13,19 +13,23 @@ use std::time::Instant;
 
 use barrow_proto::ground;
 
-use crate::camera::{Camera};
-use crate::hud::quest_marks::{quest_marks};
-use crate::math::{P3, add, normalize, scale};
-use crate::render::actors::{draw_figure, draw_npc, monster_aim, player_aim, pose_for, pose_sprite};
-use crate::render::effects::{draw_fire, draw_marker, draw_path_mark, draw_tile_fill, draw_tile_outline};
+use crate::camera::Camera;
+use crate::hud::quest_marks::quest_marks;
+use crate::math::{add, normalize, scale, P3};
+use crate::render::actors::{
+    draw_figure, draw_npc, monster_aim, player_aim, pose_for, pose_sprite,
+};
+use crate::render::effects::{
+    draw_fire, draw_marker, draw_path_mark, draw_tile_fill, draw_tile_outline,
+};
 use crate::render::loot::{draw_loot, loot_spots};
-use crate::render::painter::{Painter};
-use crate::render::props::{WAYSTONE_AT, draw_quest_changes, draw_waystone, within_reach};
-use crate::render::raster::{SceneBuffer, Sky, StaticKey, present_scene};
+use crate::render::painter::Painter;
+use crate::render::props::{draw_quest_changes, draw_waystone, within_reach, WAYSTONE_AT};
+use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey};
 use crate::render::scenery::{draw_furnace_fire, draw_resource};
-use crate::render::terrain::{draw_tile};
+use crate::render::terrain::draw_tile;
 use crate::theme::{OTHER, SKIN, YOU};
-use crate::view::{View, chebyshev, occupied, walk_path};
+use crate::view::{chebyshev, occupied, walk_path, View};
 
 pub(crate) fn render_world(
     scene: &mut SceneBuffer,

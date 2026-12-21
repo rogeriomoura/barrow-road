@@ -1,15 +1,13 @@
-
-
 use crate::map::{self, BANDIT_TILE, MARSHAL_TILE, SPAWN_TILE};
-use crate::proto::{
-    xp_for_level, Gear, ItemKind, Recipe,
-};
+use crate::proto::{xp_for_level, Gear, ItemKind, Recipe};
 
-use crate::world::{Intent};
-use crate::world::items::{Stack};
-use crate::world::npcs::{AGGRO_TICKS, ID_BANDIT, ID_MARSHAL, ID_RAT, ID_WOLF, ID_WOLF_SOUTH, NpcKind, in_zone};
-use crate::world::skills::{BLACKSMITHING, WOODWORKING, grade_for};
+use crate::world::items::Stack;
+use crate::world::npcs::{
+    in_zone, NpcKind, AGGRO_TICKS, ID_BANDIT, ID_MARSHAL, ID_RAT, ID_WOLF, ID_WOLF_SOUTH,
+};
+use crate::world::skills::{grade_for, BLACKSMITHING, WOODWORKING};
 use crate::world::tests::{boost, count, give, heard, place, pos, wolves_on, world};
+use crate::world::Intent;
 
 #[test]
 fn a_far_attack_moves_one_tile_and_does_not_hit() {

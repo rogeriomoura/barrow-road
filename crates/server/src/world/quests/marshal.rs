@@ -1,11 +1,7 @@
+use crate::proto::{ItemKind, QuestStage};
 
-
-use crate::proto::{
-    ItemKind, QuestStage,
-};
-
-use crate::world::{World};
-use crate::world::npcs::{ID_MARSHAL};
+use crate::world::npcs::ID_MARSHAL;
+use crate::world::World;
 
 impl World {
     pub(crate) fn talk_marshal(&mut self, id: u64) {

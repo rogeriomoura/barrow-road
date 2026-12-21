@@ -1,12 +1,14 @@
-
 use barrow_proto::ground;
 
-use crate::math::{P3};
-use crate::render::painter::{Painter};
+use crate::math::P3;
+use crate::render::painter::Painter;
 use crate::render::raster::{Material, Paint};
-use crate::render::scenery::{draw_anvil, draw_furnace, draw_house, draw_ore_rock, draw_stump, draw_tree, felled, station_front};
-use crate::theme::{hash2};
-use crate::view::{View};
+use crate::render::scenery::{
+    draw_anvil, draw_furnace, draw_house, draw_ore_rock, draw_stump, draw_tree, felled,
+    station_front,
+};
+use crate::theme::hash2;
+use crate::view::View;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Side {
@@ -28,7 +30,14 @@ impl Side {
         }
     }
 
-    pub(crate) fn rect(self, x: f32, y: f32, along: (f32, f32), height: (f32, f32), out: f32) -> [P3; 4] {
+    pub(crate) fn rect(
+        self,
+        x: f32,
+        y: f32,
+        along: (f32, f32),
+        height: (f32, f32),
+        out: f32,
+    ) -> [P3; 4] {
         let (a0, a1) = along;
         let (h0, h1) = height;
         match self {

@@ -1,14 +1,11 @@
-
-use barrow_proto::proto::{
-    ItemKind, SlotState,
-};
+use barrow_proto::proto::{ItemKind, SlotState};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::dialogue::{dialogue_chrome};
-use crate::hud::inventory::{UiAction, coin_total, item_hover, ui_action};
-use crate::hud::sheets::{Sheet};
+use crate::hud::dialogue::dialogue_chrome;
+use crate::hud::inventory::{coin_total, item_hover, ui_action, UiAction};
+use crate::hud::sheets::Sheet;
 use crate::hud::shop::shop_window;
-use crate::icons::items::{ALL_ITEMS};
+use crate::icons::items::ALL_ITEMS;
 use crate::layout::{frame_size, layout};
 use crate::tests::{bag_slot, center, hover_text, ned_dialogue, shopper};
 

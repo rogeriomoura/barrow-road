@@ -1,12 +1,8 @@
+use crate::proto::{Channel, Dialogue, ItemKind, Offer, QuestId, SideStage};
 
-
-use crate::proto::{
-    Channel, Dialogue, ItemKind, Offer, QuestId, SideStage,
-};
-
-use crate::world::{World};
 use crate::world::items::{add_stack, can_hold, count_items, item_name, take_items};
 use crate::world::npcs::ID_NED;
+use crate::world::World;
 
 impl World {
     pub(crate) fn talk_ned(&mut self, id: u64, npc_id: u64) {

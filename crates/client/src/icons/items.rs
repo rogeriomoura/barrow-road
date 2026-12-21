@@ -1,7 +1,6 @@
-
 use barrow_proto::proto::ItemKind;
 
-use crate::icons::{Shape, quad, tri};
+use crate::icons::{quad, tri, Shape};
 use crate::theme::mix_color;
 
 pub(crate) fn ore_tones(kind: ItemKind) -> Option<(u32, u32)> {
@@ -42,10 +41,22 @@ fn ore_icon(kind: ItemKind) -> Vec<(Shape, u32)> {
 fn bar_icon(kind: ItemKind) -> Vec<(Shape, u32)> {
     let (face, light, shade) = bar_tones(kind).unwrap_or((0xc8c0b0, 0xe8e0d0, 0x6a645c));
     vec![
-        (quad((0.1, 0.56), (0.62, 0.78), (0.62, 0.88), (0.1, 0.66)), shade),
-        (quad((0.62, 0.78), (0.9, 0.56), (0.9, 0.64), (0.62, 0.88)), shade),
-        (quad((0.1, 0.56), (0.38, 0.34), (0.9, 0.56), (0.62, 0.78)), face),
-        (quad((0.24, 0.55), (0.4, 0.42), (0.76, 0.57), (0.6, 0.7)), light),
+        (
+            quad((0.1, 0.56), (0.62, 0.78), (0.62, 0.88), (0.1, 0.66)),
+            shade,
+        ),
+        (
+            quad((0.62, 0.78), (0.9, 0.56), (0.9, 0.64), (0.62, 0.88)),
+            shade,
+        ),
+        (
+            quad((0.1, 0.56), (0.38, 0.34), (0.9, 0.56), (0.62, 0.78)),
+            face,
+        ),
+        (
+            quad((0.24, 0.55), (0.4, 0.42), (0.76, 0.57), (0.6, 0.7)),
+            light,
+        ),
     ]
 }
 
@@ -175,7 +186,10 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
         ],
         ItemKind::Lantern => vec![
             (Ring((0.5, 0.17), 0.1, 0.04), 0x3a3530),
-            (quad((0.3, 0.36), (0.7, 0.36), (0.6, 0.26), (0.4, 0.26)), 0x4a443d),
+            (
+                quad((0.3, 0.36), (0.7, 0.36), (0.6, 0.26), (0.4, 0.26)),
+                0x4a443d,
+            ),
             (Rect((0.5, 0.6), (0.18, 0.23), 0.04), 0xffc54a),
             (Ellipse((0.5, 0.64), (0.07, 0.12), 0.0), 0xfff6d0),
             (Rect((0.33, 0.6), (0.03, 0.23), 0.0), 0x4a443d),
@@ -202,13 +216,28 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
                 METAL,
             ),
             (Ellipse((0.23, 0.36), (0.19, 0.075), 1.03), METAL),
-            (Arc((0.33, 0.3), 0.165, 0.035, 115f32.to_radians(), 110f32.to_radians()), METAL_LIGHT),
+            (
+                Arc(
+                    (0.33, 0.3),
+                    0.165,
+                    0.035,
+                    115f32.to_radians(),
+                    110f32.to_radians(),
+                ),
+                METAL_LIGHT,
+            ),
         ],
         ItemKind::Pickaxe => vec![
             (Capsule((0.22, 0.88), (0.66, 0.27), 0.048), HANDLE),
             (Capsule((0.24, 0.85), (0.31, 0.75), 0.054), HANDLE_DARK),
             (
-                Arc((0.4, 0.64), 0.43, 0.11, 240f32.to_radians(), 130f32.to_radians()),
+                Arc(
+                    (0.4, 0.64),
+                    0.43,
+                    0.11,
+                    240f32.to_radians(),
+                    130f32.to_radians(),
+                ),
                 METAL,
             ),
             (tri((0.14, 0.32), (0.27, 0.2), (0.07, 0.12)), METAL),
@@ -240,7 +269,16 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (tri((0.36, 0.36), (0.56, 0.34), (0.48, 0.22)), 0x4e7480),
             (Circle((0.24, 0.46), 0.04), 0x1c2428),
             (Circle((0.23, 0.45), 0.014), 0xf4f7f8),
-            (Arc((0.33, 0.5), 0.1, 0.02, -50f32.to_radians(), 100f32.to_radians()), 0x4e7480),
+            (
+                Arc(
+                    (0.33, 0.5),
+                    0.1,
+                    0.02,
+                    -50f32.to_radians(),
+                    100f32.to_radians(),
+                ),
+                0x4e7480,
+            ),
         ],
         ItemKind::CookedFish => vec![
             (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x7a3212),
@@ -257,7 +295,10 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
                 quad((0.36, 0.56), (0.78, 0.14), (0.9, 0.1), (0.86, 0.22)),
                 METAL,
             ),
-            (quad((0.36, 0.56), (0.78, 0.14), (0.86, 0.22), (0.44, 0.64)), METAL),
+            (
+                quad((0.36, 0.56), (0.78, 0.14), (0.86, 0.22), (0.44, 0.64)),
+                METAL,
+            ),
             (Capsule((0.42, 0.58), (0.8, 0.2), 0.014), METAL_DARK),
             (Capsule((0.26, 0.46), (0.54, 0.74), 0.042), BRASS_FITTING),
             (Capsule((0.2, 0.8), (0.38, 0.62), 0.045), 0x5a3420),
@@ -279,7 +320,13 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
         ItemKind::Bow => vec![
             (Capsule((0.16, 0.16), (0.84, 0.84), 0.013), 0xeee6d0),
             (
-                Arc((0.163, 0.837), 0.677, 0.09, 269.7f32.to_radians(), 90.6f32.to_radians()),
+                Arc(
+                    (0.163, 0.837),
+                    0.677,
+                    0.09,
+                    269.7f32.to_radians(),
+                    90.6f32.to_radians(),
+                ),
                 WOOD,
             ),
             (Capsule((0.6, 0.32), (0.68, 0.4), 0.055), WOOD_DARK),
@@ -289,10 +336,16 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
         ItemKind::Arrow => vec![
             (Capsule((0.14, 0.7), (0.66, 0.18), 0.024), WOOD),
             (tri((0.62, 0.14), (0.86, 0.06), (0.74, 0.3)), STEEL),
-            (quad((0.08, 0.62), (0.2, 0.6), (0.24, 0.66), (0.12, 0.74)), 0xd84a3a),
+            (
+                quad((0.08, 0.62), (0.2, 0.6), (0.24, 0.66), (0.12, 0.74)),
+                0xd84a3a,
+            ),
             (Capsule((0.32, 0.86), (0.82, 0.36), 0.024), WOOD),
             (tri((0.78, 0.32), (0.96, 0.26), (0.88, 0.46)), STEEL),
-            (quad((0.24, 0.8), (0.36, 0.78), (0.42, 0.84), (0.3, 0.92)), 0xf0ead8),
+            (
+                quad((0.24, 0.8), (0.36, 0.78), (0.42, 0.84), (0.3, 0.92)),
+                0xf0ead8,
+            ),
         ],
     }
 }

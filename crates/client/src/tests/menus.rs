@@ -1,14 +1,14 @@
 use std::time::Instant;
 
-use barrow_proto::proto::{
-    ItemKind, Recipe, Skill, SkillState, SlotState,
-};
+use barrow_proto::proto::{ItemKind, Recipe, Skill, SkillState, SlotState};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::inventory::{bag_menu};
-use crate::hud::menus::{MenuAct, MenuRow, open_menu, tile_menu};
-use crate::layout::{SAY_BAND};
-use crate::tests::{field_with_a_wall, ned_dialogue, pile, shopper, shopping_hides_craft, standing};
+use crate::hud::inventory::bag_menu;
+use crate::hud::menus::{open_menu, tile_menu, MenuAct, MenuRow};
+use crate::layout::SAY_BAND;
+use crate::tests::{
+    field_with_a_wall, ned_dialogue, pile, shopper, shopping_hides_craft, standing,
+};
 use crate::theme::{DIM, INK};
 
 #[test]

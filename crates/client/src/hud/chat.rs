@@ -1,13 +1,10 @@
+use barrow_proto::proto::{Channel, Message};
 
-use barrow_proto::proto::{
-    Channel, Message,
-};
-
-use crate::hud::widgets::{paint_chrome};
-use crate::layout::{Layout, message_panel};
-use crate::text::{LINE, draw_text, wrap};
-use crate::theme::{INK};
-use crate::view::{View};
+use crate::hud::widgets::paint_chrome;
+use crate::layout::{message_panel, Layout};
+use crate::text::{draw_text, wrap, LINE};
+use crate::theme::INK;
+use crate::view::View;
 
 pub(crate) fn log_lines(log: &[Message], text_w: i32) -> Vec<(String, u32)> {
     let mut lines = Vec::new();

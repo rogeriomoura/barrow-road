@@ -2,13 +2,13 @@ use std::time::Instant;
 
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{Camera};
-use crate::hud::quest_marks::{quest_marks};
+use crate::camera::Camera;
+use crate::hud::quest_marks::quest_marks;
 use crate::layout::{HitBox, Layout, MARGIN};
-use crate::net::{Cmd};
-use crate::text::{hide_text_under};
-use crate::theme::{CHROME_EDGE, DIM, HOVER, OTHER, SUN, YOU, kind_color};
-use crate::view::{View, occupied, walk_path};
+use crate::net::Cmd;
+use crate::text::hide_text_under;
+use crate::theme::{kind_color, CHROME_EDGE, DIM, HOVER, OTHER, SUN, YOU};
+use crate::view::{occupied, walk_path, View};
 
 const COMPASS_R: i32 = 18;
 const MAP_R: i32 = 54;

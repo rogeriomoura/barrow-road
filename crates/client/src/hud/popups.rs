@@ -2,11 +2,11 @@ use std::time::Instant;
 
 use barrow_proto::ground;
 
-use crate::camera::{Camera};
+use crate::camera::Camera;
 use crate::hud::widgets::{fill_rect, stroke_rect};
-use crate::layout::{Layout, Viewport, scene_to_window, scene_viewport};
-use crate::text::{LINE, draw_text_bold, text_width_bold};
-use crate::theme::{CHROME, CHROME_EDGE, scale_color};
+use crate::layout::{scene_to_window, scene_viewport, Layout, Viewport};
+use crate::text::{draw_text_bold, text_width_bold, LINE};
+use crate::theme::{scale_color, CHROME, CHROME_EDGE};
 use crate::view::{Popup, View};
 
 pub(crate) fn paint_popups(

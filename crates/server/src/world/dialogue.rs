@@ -1,12 +1,8 @@
-
-
 use crate::map::{self};
-use crate::proto::{
-    Channel, Dialogue, Offer,
-};
+use crate::proto::{Channel, Dialogue, Offer};
 
-use crate::world::{Intent, World};
 use crate::world::npcs::NpcKind;
+use crate::world::{Intent, World};
 
 const TALK_RANGE: i32 = 2;
 

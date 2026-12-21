@@ -1,18 +1,16 @@
 use std::time::Instant;
 
 use barrow_proto::ground;
-use barrow_proto::proto::{
-    ItemKind, QuestId, QuestProgress, QuestStage, SideStage, SlotState,
-};
+use barrow_proto::proto::{ItemKind, QuestId, QuestProgress, QuestStage, SideStage, SlotState};
 
-use crate::camera::{Camera};
-use crate::hud::quest_marks::{QuestMark, paint_quest_marks, quest_mark_box};
-use crate::hud::sheets::{quests_popup};
+use crate::camera::Camera;
+use crate::hud::quest_marks::{paint_quest_marks, quest_mark_box, QuestMark};
+use crate::hud::sheets::quests_popup;
 use crate::hud::tracker::{quest_tracker, tracker_lines_that_fit};
-use crate::layout::{INV_ROWS, SLOT_PX, layout, scene_to_window, scene_viewport};
+use crate::layout::{layout, scene_to_window, scene_viewport, INV_ROWS, SLOT_PX};
 use crate::tests::{actor, offers_quest, queued_marks, shopper, side, stack, traveler};
-use crate::text::{LINE, clear_text, hide_text_under};
-use crate::theme::{DIM};
+use crate::text::{clear_text, hide_text_under, LINE};
+use crate::theme::DIM;
 use crate::view::{Sprite, View};
 
 #[test]
@@ -182,7 +180,11 @@ fn quest_npcs_get_a_big_bobbing_mark_over_their_heads() {
     assert_eq!(marks.len(), 1);
     let (mark, rect) = marks[0];
     assert_eq!(mark, QuestMark::Available);
-    assert!(rect.h >= 18, "a mark this close is at least 18px, got {}", rect.h);
+    assert!(
+        rect.h >= 18,
+        "a mark this close is at least 18px, got {}",
+        rect.h
+    );
     let head = camera
         .project((8.5, 8.5, ground::foot_z(8.0, 8.0) + 1.0), focus, viewport)
         .unwrap();

@@ -1,11 +1,10 @@
-
 use barrow_proto::proto::ResourceView;
 
-use crate::layout::{FrameSize, Viewport, layout};
-use crate::math::{P3, dot, sub};
-use crate::render::materials::{GroundCache, block_texel, cacheable, sample, tile_of};
-use crate::theme::{SUN, mix_color};
-use crate::view::{View};
+use crate::layout::{layout, FrameSize, Viewport};
+use crate::math::{dot, sub, P3};
+use crate::render::materials::{block_texel, cacheable, sample, tile_of, GroundCache};
+use crate::theme::{mix_color, SUN};
+use crate::view::View;
 
 const SUN_DIR: P3 = (0.4212, 0.1605, 0.8926);
 pub(crate) const UP: P3 = (0.0, 0.0, 1.0);
@@ -15,7 +14,8 @@ const HAZE: P3 = (206.0, 214.0, 210.0);
 const SCENE_STRIP: usize = 16;
 const SCENE_PIXEL_BUDGET: f32 = 4_000_000.0;
 pub(crate) const WALL_TOP: f32 = 1.15;
-pub(crate) const FULL_TURN: (f32, f32) = (-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
+pub(crate) const FULL_TURN: (f32, f32) =
+    (-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Vert {

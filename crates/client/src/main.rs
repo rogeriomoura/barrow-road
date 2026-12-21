@@ -24,11 +24,11 @@ use std::time::Instant;
 use winit::event_loop::EventLoop;
 
 use crate::app::{App, HeldArrows};
-use crate::camera::{Camera};
-use crate::net::{spawn_net};
-use crate::render::raster::{SceneBuffer};
+use crate::camera::Camera;
+use crate::net::spawn_net;
+use crate::render::raster::SceneBuffer;
 use crate::shot::{shot_plan, take_shot};
-use crate::view::{View};
+use crate::view::View;
 
 fn main() {
     let all: Vec<String> = std::env::args().skip(1).collect();

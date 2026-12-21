@@ -1,7 +1,6 @@
-
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::buttons::{hud_buttons};
+use crate::hud::buttons::hud_buttons;
 
 pub(crate) const MARGIN: i32 = 16;
 pub(crate) const HUD_INSET: i32 = 8;

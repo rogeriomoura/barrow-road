@@ -1,17 +1,16 @@
-
-
 use crate::map::{BANDIT_TILE, MARSHAL_TILE};
-use crate::proto::{
-    xp_for_level, Channel, ItemKind, QuestId, QuestStage, Recipe, SideStage,
-};
+use crate::proto::{xp_for_level, Channel, ItemKind, QuestId, QuestStage, Recipe, SideStage};
 
-use crate::world::{World};
-use crate::world::items::{Stack, add_stack, empty_slots};
-use crate::world::npcs::{ID_BANDIT, ID_CAPTAIN, ID_HOB, ID_HOLT, ID_MARSHAL, ID_NIM, ID_OSS, ID_PELLIN, ID_SELA, ID_SKELETON, NpcKind};
-use crate::world::quests::{WAYSTONE};
+use crate::world::items::{add_stack, empty_slots, Stack};
+use crate::world::npcs::{
+    NpcKind, ID_BANDIT, ID_CAPTAIN, ID_HOB, ID_HOLT, ID_MARSHAL, ID_NIM, ID_OSS, ID_PELLIN,
+    ID_SELA, ID_SKELETON,
+};
 use crate::world::quests::trades::{TIMBER_COINS, TIMBER_LOGS};
-use crate::world::skills::{COOKING};
+use crate::world::quests::WAYSTONE;
+use crate::world::skills::COOKING;
 use crate::world::tests::{boost, count, dropped, give, mark, side, speak, stand, take_all, world};
+use crate::world::World;
 
 #[test]
 fn quest_requires_the_seal_from_the_bandit() {

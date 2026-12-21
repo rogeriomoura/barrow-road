@@ -1,18 +1,17 @@
-
 use barrow_proto::ground;
-use barrow_proto::proto::{
-    ItemKind, ResourceKind, ResourceView,
-};
+use barrow_proto::proto::{ItemKind, ResourceKind, ResourceView};
 
-use crate::camera::{Camera};
-use crate::icons::items::{ore_tones};
-use crate::layout::{Viewport};
-use crate::math::{P3, add, round, scale};
-use crate::render::painter::{Painter, draw_block, draw_box, draw_ellipsoid, draw_prism, soft_shadow};
-use crate::render::raster::{FULL_TURN, Material, Paint, UP, WALL_TOP};
-use crate::render::terrain::{Side, corner_z, lay, surface_at};
+use crate::camera::Camera;
+use crate::icons::items::ore_tones;
+use crate::layout::Viewport;
+use crate::math::{add, round, scale, P3};
+use crate::render::painter::{
+    draw_block, draw_box, draw_ellipsoid, draw_prism, soft_shadow, Painter,
+};
+use crate::render::raster::{Material, Paint, FULL_TURN, UP, WALL_TOP};
+use crate::render::terrain::{corner_z, lay, surface_at, Side};
 use crate::theme::{hash2, mix_color};
-use crate::view::{View};
+use crate::view::View;
 
 fn house_bounds(view: &View, x: i32, y: i32) -> (i32, i32, i32, i32) {
     let mut seen = vec![(x, y)];
@@ -498,7 +497,8 @@ pub(crate) fn station_front(view: &View, x: i32, y: i32) -> (f32, f32) {
         .filter(|&(dx, dy)| !view.wall_at(x + dx, y + dy))
         .collect();
     let by_anvil = |&(dx, dy): &(i32, i32)| {
-        (-1..=1).any(|ay| (-1..=1).any(|ax| view.tile_at(x + dx + ax, y + dy + ay) == ground::ANVIL))
+        (-1..=1)
+            .any(|ay| (-1..=1).any(|ax| view.tile_at(x + dx + ax, y + dy + ay) == ground::ANVIL))
     };
     open.iter()
         .find(|step| by_anvil(step))

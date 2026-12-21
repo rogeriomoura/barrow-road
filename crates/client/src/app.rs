@@ -2,9 +2,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use barrow_proto::proto::{
-    Channel, Message,
-};
+use barrow_proto::proto::{Channel, Message};
 use softbuffer::{Context, Surface};
 use tokio::sync::mpsc::UnboundedSender;
 use winit::application::ApplicationHandler;
@@ -14,26 +12,32 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
-use crate::camera::{Camera, focus_point};
-use crate::frame::{paint};
+use crate::camera::{focus_point, Camera};
+use crate::frame::paint;
 use crate::hud::buttons::{button_at, toggle_sheet};
-use crate::hud::dialogue::{DialogueHit, DialogueKey, dialogue_chrome, dialogue_key};
-use crate::hud::inventory::{BagDrag, UiAction, bag_action, bag_menu, filled_bag_slot, slot_under, ui_action};
-use crate::hud::menus::{ActionMenu, MenuAct, is_station, open_menu, station_at, station_rows, tile_menu};
-use crate::hud::minimap::{MapPick, follow_map, map_chrome, map_pick};
-use crate::hud::sheets::{Sheet, bag_chrome, blocks_ground, sheet_frame};
+use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
+use crate::hud::inventory::{
+    bag_action, bag_menu, filled_bag_slot, slot_under, ui_action, BagDrag, UiAction,
+};
+use crate::hud::menus::{
+    is_station, open_menu, station_at, station_rows, tile_menu, ActionMenu, MenuAct,
+};
+use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
+use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
 use crate::hud::shop::{shop_window, shopping};
-use crate::items::{item_title};
-use crate::layout::{FrameSize, frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size};
+use crate::items::item_title;
+use crate::layout::{
+    frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
+};
 use crate::net::{Cmd, Incoming};
 use crate::pick::{actor_at, ground_tile, interact, npc_on_tile};
 use crate::render::composite::{composite, upscale};
-use crate::render::loot::{LootSpot, loot_at, loot_on_tile, loot_spots};
-use crate::render::raster::{SceneBuffer, scene_scale};
+use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
+use crate::render::raster::{scene_scale, SceneBuffer};
 use crate::render::scenery::{resource_at, resource_on_tile};
-use crate::text::{flush_text};
-use crate::theme::{BG};
-use crate::view::{View};
+use crate::text::flush_text;
+use crate::theme::BG;
+use crate::view::View;
 
 pub(crate) const FRAME: Duration = Duration::from_micros(16_667);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(50);

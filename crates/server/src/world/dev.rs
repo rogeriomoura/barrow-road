@@ -1,12 +1,7 @@
+use crate::proto::{xp_for_level, Channel, ItemKind, ResourceKind, SKILL_NAMES};
 
-
-use crate::proto::{
-    xp_for_level, Channel, ItemKind,
-    ResourceKind, SKILL_NAMES,
-};
-
+use crate::world::gathering::NODE_DOWN;
 use crate::world::{Intent, World};
-use crate::world::gathering::{NODE_DOWN};
 
 impl World {
     pub(crate) fn dev_command(&mut self, id: u64, line: &str) {
@@ -32,7 +27,9 @@ impl World {
                     rest.get(at).and_then(|n| n.parse().ok()).unwrap_or(default)
                 };
                 let (count, tier, grade) = (number(0, 1), number(1, 0) as u8, number(2, 0) as u8);
-                match serde_json::from_value::<ItemKind>(serde_json::Value::String(kind.to_string())) {
+                match serde_json::from_value::<ItemKind>(serde_json::Value::String(
+                    kind.to_string(),
+                )) {
                     Ok(kind) => {
                         if !self.grant_quiet(id, kind, count, tier, grade) {
                             self.log(id, Channel::System, "Your inventory is full.");

@@ -1,15 +1,12 @@
 use std::time::Instant;
 
 use barrow_proto::ground;
-use barrow_proto::proto::{
-    ItemKind, QuestId, QuestStage,
-    SelfView, SideStage,
-};
+use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage};
 
-use crate::camera::{Camera};
-use crate::icons::{Picture, paint_icon};
-use crate::layout::{HitBox, Layout, Viewport, scene_to_window};
-use crate::view::{View};
+use crate::camera::Camera;
+use crate::icons::{paint_icon, Picture};
+use crate::layout::{scene_to_window, HitBox, Layout, Viewport};
+use crate::view::View;
 
 pub(crate) fn paint_quest_marks(
     layout: &Layout,

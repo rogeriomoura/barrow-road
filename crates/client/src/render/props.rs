@@ -1,15 +1,11 @@
+use barrow_proto::proto::{QuestId, QuestStage, SelfView, SideStage};
 
-use barrow_proto::proto::{
-    QuestId, QuestStage,
-    SelfView, SideStage,
-};
-
-use crate::hud::tracker::{side_stage};
-use crate::math::{P3, round};
-use crate::render::painter::{Painter, draw_box, draw_prism};
+use crate::hud::tracker::side_stage;
+use crate::math::{round, P3};
+use crate::render::painter::{draw_box, draw_prism, Painter};
 use crate::render::raster::{Material, Paint, UP};
-use crate::render::terrain::{surface_at};
-use crate::view::{chebyshev};
+use crate::render::terrain::surface_at;
+use crate::view::chebyshev;
 
 pub(crate) const LAMP_AT: (f32, f32) = (30.86, 6.82);
 pub(crate) const MILL_WHEEL_AT: (f32, f32) = (16.48, 42.55);

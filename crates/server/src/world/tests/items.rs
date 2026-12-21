@@ -1,14 +1,13 @@
-
-
 use crate::command::Command;
-use crate::proto::{
-    Channel, ItemKind,
-};
+use crate::proto::{Channel, ItemKind};
 
-use crate::world::{Intent, World};
-use crate::world::items::{LOOT_DESPAWN_TICKS, LOOT_PRIVATE_TICKS, Stack, add_stack, can_hold, count_items, empty_slots, shift_slots, split_slot};
-use crate::world::npcs::{NpcKind};
+use crate::world::items::{
+    add_stack, can_hold, count_items, empty_slots, shift_slots, split_slot, Stack,
+    LOOT_DESPAWN_TICKS, LOOT_PRIVATE_TICKS,
+};
+use crate::world::npcs::NpcKind;
 use crate::world::tests::{count, dropped, pos, world};
+use crate::world::{Intent, World};
 
 #[test]
 fn a_kill_drops_loot_on_the_death_tile() {
