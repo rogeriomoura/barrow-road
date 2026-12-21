@@ -1,16 +1,19 @@
-use barrow_proto::gear::{slot_of, worn_stats, GearSlot, GearStats};
-use barrow_proto::proto::{ItemKind, SelfView};
+use barrow_proto::gear::{
+    class_of, gear_stats, requirement, slot_of, worn_stats, GearSlot, GearStats,
+};
+use barrow_proto::proto::{Gear, ItemKind, SelfView, SlotState};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::inventory::wear_verb;
 use crate::hud::inventory::ItemHover;
+use crate::hud::sheets::skill_name;
 use crate::hud::sheets::{sheet_box, SHEET_PAD};
 use crate::hud::widgets::{
-    engrave, fill_rect, inset, paint_chrome, paint_title, paint_well, TITLE_H,
+    engrave, fill_rect, inset, paint_chrome, paint_title, paint_well, stroke_rect, TITLE_H,
 };
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
-use crate::items::{gear_label, piece_label, worn_gear, worn_in};
+use crate::items::{gear_label, needs_met, piece_label, worn_gear, worn_in};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, LINE};
 use crate::theme::{DIM, GOLD_DIM, INK, QUEST_DONE, QUEST_TODO};
@@ -194,6 +197,11 @@ pub(crate) fn paint_equipment(
         paint_well(buffer, width, height, *hit);
         if let Some(item) = you.slots.iter().find(|item| item.index == *slot) {
             paint_icon(Picture::Item(item.kind, item.tier), inset(*hit, 3));
+            if !needs_met(you, item.kind, item.tier) {
+                stroke_rect(
+                    buffer, width, height, hit.x, hit.y, hit.w, hit.h, QUEST_TODO,
+                );
+            }
         }
     }
 }
@@ -204,30 +212,76 @@ pub(crate) fn equipment_hover(
     position: PhysicalPosition<f64>,
 ) -> ItemHover {
     let gear = equipment_chrome(layout, Some(you));
-    let label = |text: String, color: u32, cell: HitBox| ItemHover::Label {
-        parts: vec![(text, color)],
-        cell,
-    };
     for (slot, hit) in gear.slots() {
         if hit.contains(position) {
-            return match worn_in(you, slot) {
-                Some(piece) => label(format!("Unequip {}", gear_label(&piece)), INK, hit),
-                None => label(format!("{} slot", slot.name()), DIM, hit),
+            let parts = match worn_in(you, slot) {
+                Some(piece) => gear_parts(you, "Unequip", piece, true),
+                None => vec![(format!("{} slot", slot.name()), DIM)],
             };
+            return ItemHover::Label { parts, cell: hit };
         }
     }
     if let Some((slot, hit, _)) = gear.pack.iter().find(|(_, hit, _)| hit.contains(position)) {
-        let text = match you.slots.iter().find(|item| item.index == *slot) {
-            Some(item) => format!("{} {}", wear_verb(item.kind), piece_label(item)),
-            None => "Empty".into(),
+        let parts = match you.slots.iter().find(|item| item.index == *slot) {
+            Some(item) => gear_parts(you, wear_verb(item.kind), slot_gear(item), false),
+            None => vec![("Empty".into(), DIM)],
         };
-        return label(text, INK, *hit);
+        return ItemHover::Label { parts, cell: *hit };
     }
     if gear.frame.contains(position) {
         ItemHover::Blocked
     } else {
         ItemHover::Nothing
     }
+}
+
+pub(crate) fn slot_gear(item: &SlotState) -> Gear {
+    Gear {
+        kind: item.kind,
+        tier: item.tier,
+        grade: item.grade,
+    }
+}
+
+/// Nonzero bonuses in sheet order, led by the armour class if it has one.
+pub(crate) fn stat_summary(gear: Gear) -> String {
+    let short = |label: &str| {
+        label
+            .to_lowercase()
+            .replace("accuracy", "acc")
+            .replace("strength", "str")
+            .replace("defence", "def")
+    };
+    let bonuses: Vec<String> = gear_stats(gear)
+        .rows()
+        .into_iter()
+        .filter(|(_, value)| *value != 0)
+        .map(|(label, value)| format!("{} {}", signed(value), short(label)))
+        .collect();
+    match class_of(gear.kind) {
+        Some(class) => format!("{}: {}", class.name(), bonuses.join(", ")),
+        None => bonuses.join(", "),
+    }
+}
+
+/// "Wield plain iron blade", its bonuses, and the level it needs (red when unmet).
+pub(crate) fn gear_parts(you: &SelfView, verb: &str, gear: Gear, worn: bool) -> Vec<(String, u32)> {
+    let met = needs_met(you, gear.kind, gear.tier);
+    let lead = if met || worn { INK } else { DIM };
+    let mut parts = vec![(format!("{verb} {}", gear_label(&gear)), lead)];
+    let summary = stat_summary(gear);
+    if !summary.is_empty() {
+        parts.push((format!(" \u{2014} {summary}"), DIM));
+    }
+    if let Some((skill, level)) = requirement(gear.kind, gear.tier).filter(|(_, level)| *level > 1)
+    {
+        let color = if met { DIM } else { QUEST_TODO };
+        parts.push((
+            format!(" \u{2014} needs {level} {}", skill_name(skill)),
+            color,
+        ));
+    }
+    parts
 }
 
 const STAT_LINES: i32 = 4;

@@ -6,7 +6,7 @@ use std::ops::Add;
 
 use serde::{Deserialize, Serialize};
 
-use crate::proto::{Gear, ItemKind};
+use crate::proto::{Gear, ItemKind, Skill};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -208,6 +208,22 @@ pub fn gear_stats(gear: Gear) -> GearStats {
     }
 }
 
+/// The level a piece asks for before it can be wielded or worn: Attack for
+/// blades, Ranged for bows, Defence for armour; 1, 10 and 20 by tier.
+pub fn requirement(kind: ItemKind, tier: u8) -> Option<(Skill, u32)> {
+    let skill = match slot_of(kind)? {
+        GearSlot::Weapon if kind == ItemKind::Bow => Skill::Ranged,
+        GearSlot::Weapon => Skill::Attack,
+        GearSlot::Head | GearSlot::Body | GearSlot::Shield | GearSlot::Legs => Skill::Defence,
+    };
+    let level = match tier {
+        0 => 1,
+        1 => 10,
+        _ => 20,
+    };
+    Some((skill, level))
+}
+
 pub fn worn_stats(pieces: impl IntoIterator<Item = Gear>) -> GearStats {
     pieces
         .into_iter()
@@ -336,5 +352,19 @@ mod tests {
         assert!(hide.ranged_defence > mail.ranged_defence);
         assert_eq!(class_of(ItemKind::Blade), None);
         assert_eq!(class_of(ItemKind::Bow), None);
+    }
+
+    #[test]
+    fn requirements_climb_by_tier_and_follow_the_piece() {
+        assert_eq!(requirement(ItemKind::Blade, 0), Some((Skill::Attack, 1)));
+        assert_eq!(requirement(ItemKind::Blade, 1), Some((Skill::Attack, 10)));
+        assert_eq!(requirement(ItemKind::Bow, 2), Some((Skill::Ranged, 20)));
+        assert_eq!(requirement(ItemKind::Mail, 2), Some((Skill::Defence, 20)));
+        assert_eq!(
+            requirement(ItemKind::HideChaps, 1),
+            Some((Skill::Defence, 10))
+        );
+        assert_eq!(requirement(ItemKind::Shield, 0), Some((Skill::Defence, 1)));
+        assert_eq!(requirement(ItemKind::Axe, 2), None);
     }
 }

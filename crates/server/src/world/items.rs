@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::gear::{all_worn, slot_of, GearSlot};
-use crate::proto::{Channel, Gear, ItemKind, SlotState, TICK_MS};
+use crate::gear::{all_worn, requirement, slot_of, GearSlot};
+use crate::proto::{Channel, Gear, ItemKind, SlotState, SKILL_NAMES, TICK_MS};
 
 use crate::world::crafting::{grade_name, hide_name, metal_name, wood_name};
 use crate::world::{Intent, Player, World};
@@ -396,6 +396,33 @@ impl World {
     }
 
     fn equip(&mut self, id: u64, index: usize, slot: GearSlot) {
+        let Some(stack) = self.players.get(&id).and_then(|player| player.slots[index]) else {
+            return;
+        };
+        if let Some((skill, level)) = requirement(stack.kind, stack.tier) {
+            if self.skill_level(id, skill as usize) < level as i32 {
+                let verb = if slot == GearSlot::Weapon {
+                    "wield"
+                } else {
+                    "wear"
+                };
+                let gear = Gear {
+                    kind: stack.kind,
+                    tier: stack.tier,
+                    grade: stack.grade,
+                };
+                self.log(
+                    id,
+                    Channel::System,
+                    format!(
+                        "You need level {level} {} to {verb} the {}.",
+                        SKILL_NAMES[skill as usize],
+                        gear_phrase(&gear)
+                    ),
+                );
+                return;
+            }
+        }
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };

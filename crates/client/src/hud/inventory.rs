@@ -1,26 +1,26 @@
-use barrow_proto::gear::{slot_of, GearSlot};
+use barrow_proto::gear::{requirement, slot_of, GearSlot};
 use barrow_proto::proto::{ItemKind, Recipe, SelfView, Skill, SlotState};
 use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::hud_buttons;
-use crate::hud::equipment::{equipment_chrome, equipment_hover};
+use crate::hud::equipment::{equipment_chrome, equipment_hover, gear_parts, slot_gear};
 use crate::hud::journal::journal_hover;
 use crate::hud::menus::{article, examine_item, MenuAct, MenuRow};
 use crate::hud::settings::{settings_action, settings_hover};
-use crate::hud::sheets::{bag_chrome, worn_line_box, worn_text, Sheet};
+use crate::hud::sheets::{bag_chrome, skill_name, worn_line_box, worn_text, Sheet};
 use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::skills::skills_hover;
 use crate::hud::status::status_hover;
 use crate::hud::widgets::{inset, paint_well};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
-    bar_of, hide_word, item_title, metal_word, piece_label, skill_level_of, smelt_inputs,
-    tier_need, wood_word, worn_gear, worn_in,
+    bar_of, hide_word, item_title, metal_word, needs_met, piece_label, skill_level_of,
+    smelt_inputs, tier_need, wood_word, worn_gear, worn_in,
 };
 use crate::layout::{HitBox, Layout, INV_COLS, INV_ROWS, SAY_BAND, SLOT_PX};
 use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
-use crate::theme::{DIM, HOVER, INK, PARCHMENT, TIP_BG, TIP_EDGE};
+use crate::theme::{DIM, HOVER, INK, PARCHMENT, QUEST_TODO, TIP_BG, TIP_EDGE};
 use crate::view::View;
 
 pub(crate) fn coin_total(slots: &[barrow_proto::proto::SlotState]) -> u32 {
@@ -244,16 +244,27 @@ fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
             act: MenuAct::UseSlot(slot),
         },
         _ if slot_of(item.kind).is_some() => MenuRow {
-            parts: vec![(
-                format!("{} {}", wear_verb(item.kind), piece_label(item)),
-                INK,
-            )],
+            parts: wear_row(you, item),
             act: MenuAct::UseSlot(slot),
         },
         _ => MenuRow {
             parts: vec![(format!("Use {name}"), INK)],
             act: MenuAct::UseSlot(slot),
         },
+    }
+}
+
+fn wear_row(you: &SelfView, item: &SlotState) -> Vec<(String, u32)> {
+    let label = format!("{} {}", wear_verb(item.kind), piece_label(item));
+    match requirement(item.kind, item.tier) {
+        Some((skill, level)) if !needs_met(you, item.kind, item.tier) => vec![
+            (label, DIM),
+            (
+                format!(" (needs {level} {})", skill_name(skill)),
+                QUEST_TODO,
+            ),
+        ],
+        _ => vec![(label, INK)],
     }
 }
 
@@ -449,10 +460,7 @@ pub(crate) fn item_hover(
             vec![(format!("Eat {}", piece_label(item)), INK)]
         }
         None if slot_of(item.kind).is_some() => {
-            vec![(
-                format!("{} {}", wear_verb(item.kind), piece_label(item)),
-                INK,
-            )]
+            gear_parts(you, wear_verb(item.kind), slot_gear(item), false)
         }
         None => vec![(name.to_string(), INK)],
     };

@@ -1,8 +1,9 @@
 use std::time::Instant;
 
-use barrow_proto::proto::{ItemKind, Recipe, Skill, SkillState, SlotState};
+use barrow_proto::proto::{Gear, ItemKind, Recipe, Skill, SkillState, SlotState};
 use winit::dpi::PhysicalPosition;
 
+use crate::hud::equipment::{gear_parts, stat_summary};
 use crate::hud::inventory::{bag_menu, release_action, UiAction};
 use crate::hud::menus::{open_menu, tile_menu, MenuAct, MenuRow};
 use crate::layout::SAY_BAND;
@@ -316,4 +317,55 @@ fn a_hide_offers_cap_chaps_and_body_up_to_the_crafting_tier() {
             tier: 1
         }
     )));
+}
+
+#[test]
+fn gear_above_your_level_is_greyed_with_its_need_in_the_menu_and_hover() {
+    let mut you = shopper(None);
+    you.slots.push(SlotState {
+        index: 6,
+        kind: ItemKind::Blade,
+        count: 1,
+        tier: 1,
+        grade: 0,
+    });
+    let row = &bag_menu(&you, 6)[0];
+    assert_eq!(row.plain(), "Wield crude iron blade (needs 10 Attack)");
+    assert_eq!(row.parts[0].1, DIM);
+    assert_eq!(row.parts[1].1, crate::theme::QUEST_TODO);
+    assert!(matches!(row.act, MenuAct::UseSlot(6)));
+    you.skills.push(SkillState {
+        skill: Skill::Attack,
+        level: 10,
+        xp: 0,
+    });
+    let row = &bag_menu(&you, 6)[0];
+    assert_eq!(row.plain(), "Wield crude iron blade");
+    assert_eq!(row.parts[0].1, INK);
+}
+
+#[test]
+fn gear_hover_lists_its_bonuses_class_and_need() {
+    let you = shopper(None);
+    let mail = Gear {
+        kind: ItemKind::Mail,
+        tier: 1,
+        grade: 0,
+    };
+    let text: String = gear_parts(&you, "Wear", mail, false)
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect();
+    assert_eq!(
+        text,
+        "Wear crude iron mail \u{2014} Heavy armour: -3 ranged acc, +4 melee def, +3 ranged def \u{2014} needs 10 Defence"
+    );
+    assert_eq!(
+        stat_summary(Gear {
+            kind: ItemKind::Blade,
+            tier: 0,
+            grade: 0
+        }),
+        "+1 melee acc, +2 melee str"
+    );
 }

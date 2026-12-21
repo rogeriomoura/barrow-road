@@ -1,4 +1,4 @@
-use barrow_proto::gear::{all_worn, slot_of, GearSlot};
+use barrow_proto::gear::{all_worn, requirement, slot_of, GearSlot};
 use barrow_proto::proto::{Gear, ItemKind, SelfView, Skill, SlotState};
 
 pub(crate) fn item_title(kind: ItemKind) -> &'static str {
@@ -146,6 +146,10 @@ pub(crate) fn tier_need(tier: u8) -> u32 {
         2 => 30,
         _ => u32::MAX,
     }
+}
+
+pub(crate) fn needs_met(you: &SelfView, kind: ItemKind, tier: u8) -> bool {
+    requirement(kind, tier).is_none_or(|(skill, level)| skill_level_of(you, skill) >= level)
 }
 
 pub(crate) fn skill_level_of(you: &SelfView, skill: Skill) -> u32 {

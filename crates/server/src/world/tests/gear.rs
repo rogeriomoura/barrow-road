@@ -204,3 +204,78 @@ fn heavy_armour_lowers_bow_accuracy_and_light_armour_lowers_blade_accuracy() {
     world.players.get_mut(&id).unwrap().weapon = Some(piece(ItemKind::Blade, 0, 0));
     assert_eq!(world.gear_stats_of(id).melee_accuracy, 1 - 2 - 1);
 }
+
+#[test]
+fn gear_above_your_level_is_refused_with_the_level_it_needs() {
+    let mut world = world("gear_reqs");
+    let id = world.connect("Ada").unwrap().id;
+    give(&mut world, id, 1, ItemKind::Blade, 1, 1, 0);
+    give(&mut world, id, 2, ItemKind::Bow, 1, 2, 1);
+    give(&mut world, id, 3, ItemKind::HideBody, 1, 1, 0);
+    give(&mut world, id, 4, ItemKind::Helm, 1, 0, 0);
+    for slot in 1..=4 {
+        world.use_slot(id, slot);
+    }
+    let player = &world.players[&id];
+    assert!(player.weapon.is_none() && player.armor.is_none());
+    assert_eq!(player.worn.head, Some(piece(ItemKind::Helm, 0, 0)));
+    assert!(heard(
+        &world,
+        id,
+        "You need level 10 Attack to wield the crude iron blade."
+    ));
+    assert!(heard(
+        &world,
+        id,
+        "You need level 20 Ranged to wield the plain ironwood bow."
+    ));
+    assert!(heard(
+        &world,
+        id,
+        "You need level 10 Defence to wear the crude studded body."
+    ));
+    world.players.get_mut(&id).unwrap().xp[2] = xp_for_level(10);
+    world.use_slot(id, 3);
+    assert_eq!(
+        world.players[&id].armor,
+        Some(piece(ItemKind::HideBody, 1, 0))
+    );
+}
+
+#[test]
+fn an_old_save_wearing_gear_above_its_level_keeps_it_on() {
+    let mut world = world("gear_reqs_save");
+    fs::write(
+        world.saves_dir.join("Ada.json"),
+        r#"{"v":2,"x":5,"y":5,"hp":10,"quest":"not_started",
+            "weapon":{"kind":"blade","tier":2,"grade":0},
+            "armor":{"kind":"mail","tier":2,"grade":0}}"#,
+    )
+    .unwrap();
+    let id = world.connect("Ada").unwrap().id;
+    let player = &world.players[&id];
+    assert_eq!(player.weapon, Some(piece(ItemKind::Blade, 2, 0)));
+    assert_eq!(player.armor, Some(piece(ItemKind::Mail, 2, 0)));
+    assert_eq!(world.gear_stats_of(id).melee_strength, 6);
+}
+
+#[test]
+fn a_quest_blade_above_your_level_waits_in_the_bag() {
+    let mut world = world("gear_reqs_quest");
+    let id = world.connect("Ada").unwrap().id;
+    assert!(world.grant_quiet(id, ItemKind::Blade, 1, crate::quests::WARDEN_TIER, 2));
+    let player = &world.players[&id];
+    assert!(player.weapon.is_none());
+    let slot = player
+        .slots
+        .iter()
+        .position(|slot| slot.is_some_and(|stack| stack.kind == ItemKind::Blade))
+        .unwrap();
+    world.use_slot(id, slot as u8);
+    assert!(world.players[&id].weapon.is_none());
+    assert!(heard(
+        &world,
+        id,
+        "You need level 20 Attack to wield the sound steel blade."
+    ));
+}
