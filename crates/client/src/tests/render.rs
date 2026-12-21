@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use barrow_proto::proto::{QuestId, QuestStage, SideStage};
+use barrow_proto::proto::{QuestId, QuestStage, ResourceKind, ResourceView, SideStage};
 
 use crate::camera::{focus_point, Camera};
 use crate::hud::menus::{tile_menu, MenuAct, MenuRow};
@@ -656,4 +656,44 @@ fn a_far_house_wears_the_roof_of_its_near_model() {
     assert_ne!(looks[0], looks[1]);
     assert_ne!(looks[1], looks[2]);
     assert_ne!(looks[0], looks[2]);
+}
+
+#[test]
+fn felling_a_tree_lifts_its_shade_from_the_ground() {
+    let mut view = open_ground(|x, y| if (x, y) == (5, 5) { '^' } else { '.' });
+    let mut ground = GroundCache::default();
+    let mut bright = |view: &View| {
+        ground.prepare(view, (5, 5), 4);
+        let texel = ground.lookup(Material::Grass, 5.1, 5.3).expect("baked");
+        let open = sample(Material::Grass, 5.1, 5.3, 0.0);
+        ((texel >> 8) & 0xff) as f32 / ((open >> 8) & 0xff) as f32
+    };
+    assert!(bright(&view) < 0.8);
+    view.resources = vec![ResourceView {
+        id: 1,
+        x: 5,
+        y: 5,
+        kind: ResourceKind::Tree,
+        tier: 0,
+        down: true,
+    }];
+    assert!(bright(&view) > 0.95);
+    view.resources.clear();
+    assert!(bright(&view) < 0.8);
+}
+
+#[test]
+fn trees_differ_by_place_but_stay_cheap() {
+    for (tree, most) in [('^', 300), ('T', 360), ('Y', 120)] {
+        let view = open_ground(|_, _| tree);
+        let facets = [(3, 3), (4, 3), (5, 6)].map(|(x, y)| tile_facets(&view, x, y));
+        for tile in &facets {
+            assert!(tile.len() <= most, "{tree} takes {}", tile.len());
+        }
+        let local = |tile: usize, (x, y): (f32, f32)| {
+            let first = facets[tile].last().expect("a tree").points[0];
+            (first.0 - x, first.1 - y)
+        };
+        assert_ne!(local(0, (3.0, 3.0)), local(1, (4.0, 3.0)));
+    }
 }

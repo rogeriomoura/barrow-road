@@ -4,11 +4,12 @@ use barrow_proto::proto::{ItemKind, ResourceKind, ResourceView};
 use crate::camera::Camera;
 use crate::icons::items::ore_tones;
 use crate::layout::Viewport;
-use crate::math::{add, round, scale, P3};
+use crate::math::{add, cross, normalize, round, scale, sub, P3};
+use crate::render::materials::{Shade, LEAF_TINT, SHADOW_DRIFT};
 use crate::render::painter::{
     draw_block, draw_box, draw_ellipsoid, draw_prism, soft_shadow, Painter,
 };
-use crate::render::raster::{Material, Paint, FULL_TURN, UP, WALL_TOP};
+use crate::render::raster::{light_at, Material, Paint, FULL_TURN, UP, WALL_TOP};
 use crate::render::terrain::{corner_z, face_out, lay, surface_at, Side};
 use crate::theme::{hash2, mix_color, shift_color};
 use crate::view::View;
@@ -750,135 +751,281 @@ pub(crate) fn felled(view: &View, x: i32, y: i32) -> bool {
 
 fn tree_bark(tier: u8, dim: bool) -> Paint {
     match tier {
-        0 => Paint::dim(Material::Bark, dim),
+        0 => Paint::dim(Material::Cloth(0x8f806a), dim),
         1 => Paint::dim(Material::Cloth(0x4a3626), dim),
         _ => Paint::dim(Material::Cloth(0x2e2a28), dim),
     }
 }
 
-pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: bool) {
-    let seed = hash2(x * 31 + 7, y * 17 + 3);
-    let s = 0.86 + (seed % 30) as f32 / 100.0;
-    let lean = ((seed >> 8) % 20) as f32 / 100.0 - 0.1;
+/// What every part of a tree is grown from, the same wherever it is asked.
+struct Growth {
+    seed: u32,
+    size: f32,
+}
+
+impl Growth {
+    fn of(x: i32, y: i32, tier: u8) -> Self {
+        let seed = hash2(x * 31 + 7, y * 17 + 3);
+        let size = match tier {
+            0 => 1.0,
+            1 => 1.05,
+            _ => 1.1,
+        };
+        let mut growth = Self { seed, size };
+        growth.size *= 0.84 + growth.roll(1) * 0.32;
+        growth
+    }
+
+    fn roll(&self, salt: i32) -> f32 {
+        (hash2(self.seed as i32 & 0xffff, salt * 91 + 5) % 1000) as f32 / 1000.0
+    }
+
+    fn lumps(&self, salt: i32) -> i32 {
+        (self.seed as i32 & 0xfff) + salt * 37
+    }
+}
+
+/// The shade a standing tree lays on the ground: its crown's, thrown away
+/// from the sun, and a small dark one round its foot.
+pub(crate) fn tree_shade(view: &View, x: i32, y: i32) -> Option<[Shade; 2]> {
+    let tier = ground::tree_tier(view.tile_at(x, y))?;
+    if felled(view, x, y) {
+        return None;
+    }
+    let size = Growth::of(x, y, tier).size;
+    let (radius, height) = match tier {
+        0 => (0.78, 0.8),
+        1 => (0.95, 0.75),
+        _ => (0.72, 0.6),
+    };
     let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-    let world = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
-    let leaves = Paint::dim(Material::Leaves(tier), dim);
+    let drift = height * size;
+    Some([
+        Shade {
+            at: (cx - SHADOW_DRIFT.0 * drift, cy - SHADOW_DRIFT.1 * drift),
+            radius: radius * size,
+            depth: 0.5,
+        },
+        Shade {
+            at: (cx, cy),
+            radius: 0.34 * size,
+            depth: 0.55,
+        },
+    ])
+}
+
+/// How high a crown spans, for shading its leaves darker toward the foot.
+struct Crown {
+    foot: f32,
+    high: f32,
+    leaves: Paint,
+}
+
+/// One lumpy mass of leaves: a faceted ball with its corners pushed in and
+/// out, lit less the lower it hangs.
+fn draw_clump(p: &mut Painter, at: P3, radii: P3, crown: &Crown, seed: i32) {
+    const SIDES: usize = 8;
+    const RINGS: usize = 3;
+    let low = -0.95f32;
+    let mut rows = [[(at, at); SIDES]; RINGS + 1];
+    for (j, row) in rows.iter_mut().enumerate() {
+        let phi = low + (std::f32::consts::FRAC_PI_2 - low) * j as f32 / RINGS as f32;
+        let (sp, cp) = phi.sin_cos();
+        for (i, slot) in row.iter_mut().enumerate() {
+            let turn = i as f32 + if j % 2 == 0 { 0.0 } else { 0.5 };
+            let (st, ct) = (turn / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+            let roll = if j == RINGS { 0 } else { i as i32 };
+            let bump = 0.86 + (hash2(seed + roll * 13, j as i32 * 7 + seed) % 30) as f32 / 100.0;
+            let point = add(
+                at,
+                (
+                    radii.0 * cp * ct * bump,
+                    radii.1 * cp * st * bump,
+                    radii.2 * sp * bump,
+                ),
+            );
+            let normal = normalize((cp * ct / radii.0, cp * st / radii.1, sp / radii.2));
+            let rise = ((point.2 - crown.foot) / (crown.high - crown.foot)).clamp(0.0, 1.0);
+            let under = 0.72 + 0.28 * (j as f32 / 2.0).min(1.0);
+            *slot = (point, scale(light_at(normal), (0.7 + 0.42 * rise) * under));
+        }
+    }
+    for j in 0..RINGS {
+        for i in 0..SIDES {
+            let k = (i + 1) % SIDES;
+            let (a, b, c, d) = (rows[j][i], rows[j][k], rows[j + 1][k], rows[j + 1][i]);
+            let halves = if j + 1 == RINGS {
+                [[a, b, c]; 2]
+            } else if j % 2 == 0 {
+                [[a, b, d], [b, c, d]]
+            } else {
+                [[a, b, c], [a, c, d]]
+            };
+            let faces = if j + 1 == RINGS { 1 } else { 2 };
+            for half in &halves[..faces] {
+                let [a, b, c] = half.map(|v| v.0);
+                let flat = light_at(normalize(cross(sub(b, a), sub(c, a))));
+                let lights = half.map(|v| {
+                    let mean = (v.1 .0 + v.1 .1 + v.1 .2) / 3.0;
+                    let own = (flat.0 + flat.1 + flat.2) / 3.0;
+                    scale(v.1, 0.45 + 0.55 * own / mean.max(0.1))
+                });
+                p.tri([a, b, c], lights, crown.leaves);
+            }
+        }
+    }
+}
+
+pub(crate) fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: bool) {
+    let tree = Growth::of(x, y, tier);
+    let s = tree.size;
+    let centre = (x as f32 + 0.5, y as f32 + 0.5);
+    let foot = (centre.0, centre.1, z - 0.05);
+    let tint = 1 + (tree.roll(2) * 3.0) as u8;
+    let leaves = Paint::dim(Material::Leaves(tier + LEAF_TINT * tint), dim);
+    let bark = tree_bark(tier, dim);
+    let bough = |p: &mut Painter, a: P3, b: P3, (ra, rb): (f32, f32), sides: usize| {
+        let across = (1.0, 0.0, 0.0);
+        draw_prism(
+            p,
+            (a, b),
+            (round(ra * s), round(rb * s)),
+            across,
+            sides,
+            bark,
+            false,
+        );
+    };
+    let turn = tree.roll(3) * std::f32::consts::TAU;
+    let around = |k: i32, n: i32| (turn + k as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
     match tier {
         0 => {
-            soft_shadow(p, cx + 0.12, cy + 0.06, 0.5 * s, 0.42 * s);
-            draw_prism(
-                p,
-                ((cx, cy, z - 0.05), (cx + lean * 0.3, cy, z + 0.82 * s)),
-                (round(0.09 * s), round(0.055 * s)),
-                (1.0, 0.0, 0.0),
-                7,
-                tree_bark(0, dim),
-                false,
+            let slim = 0.84 + tree.roll(4) * 0.26;
+            let tall = 1.16 - (slim - 0.84) * 0.9;
+            let h = |v: f32| z + v * s * tall;
+            let crown = Crown {
+                foot: h(0.7),
+                high: h(1.9),
+                leaves,
+            };
+            let heart = (
+                centre.0 + (tree.roll(5) - 0.5) * 0.2,
+                centre.1 + (tree.roll(6) - 0.5) * 0.2,
             );
-            let crown = cx + lean * 0.3;
-            let lobes = [
-                ((0.0, 0.0, 1.05), (0.46, 0.46, 0.36)),
-                ((0.14, -0.1, 1.38), (0.34, 0.34, 0.3)),
-                ((-0.12, 0.12, 1.3), (0.32, 0.3, 0.28)),
-                ((0.0, 0.02, 1.62), (0.22, 0.22, 0.2)),
-            ];
-            for (offset, radii) in lobes {
-                draw_ellipsoid(
-                    p,
-                    (crown + offset.0 * s, cy + offset.1 * s, z + offset.2 * s),
-                    world,
-                    scale(radii, s),
-                    (9, 5),
-                    FULL_TURN,
-                    leaves,
+            bough(p, foot, (heart.0, heart.1, h(0.95)), (0.085, 0.05), 6);
+            let r = 0.36 * slim * s;
+            draw_clump(
+                p,
+                (heart.0, heart.1, h(1.2)),
+                (r, r, 0.42 * tall * s),
+                &crown,
+                tree.lumps(0),
+            );
+            for k in 0..3 {
+                let (sin, cos) = around(k, 3);
+                let reach = (0.3 + tree.roll(10 + k) * 0.08) * s * slim;
+                let r = (0.27 + tree.roll(30 + k) * 0.06) * s;
+                let at = (
+                    heart.0 + cos * reach,
+                    heart.1 + sin * reach,
+                    h(1.0 + ((k + turn as i32) % 3) as f32 * 0.14 + tree.roll(20 + k) * 0.08),
                 );
+                draw_clump(p, at, (r, r, r * 0.88), &crown, tree.lumps(k + 1));
             }
+            let r = 0.27 * s;
+            draw_clump(
+                p,
+                (heart.0 + 0.05, heart.1 + 0.03, h(1.56)),
+                (r, r, r),
+                &crown,
+                tree.lumps(5),
+            );
         }
         1 => {
-            let s = s * 1.05;
-            soft_shadow(p, cx + 0.12, cy + 0.06, 0.62 * s, 0.52 * s);
-            let bark = tree_bark(1, dim);
-            let top = (cx + lean * 0.2, cy, z + 0.7 * s);
-            draw_prism(
-                p,
-                ((cx, cy, z - 0.05), top),
-                (round(0.15 * s), round(0.1 * s)),
-                (1.0, 0.0, 0.0),
-                8,
-                bark,
-                false,
+            let h = |v: f32| z + v * s;
+            let crown = Crown {
+                foot: h(0.78),
+                high: h(1.5),
+                leaves,
+            };
+            let fork = (
+                centre.0 + (tree.roll(5) - 0.5) * 0.3,
+                centre.1 + (tree.roll(6) - 0.5) * 0.3,
+                h(0.6),
             );
-            for (dx, dy) in [(0.3, -0.12), (-0.26, 0.16), (0.04, 0.3)] {
-                draw_prism(
+            bough(p, foot, fork, (0.16, 0.11), 6);
+            let arms = 3 + (tree.roll(7) * 2.0) as i32;
+            for k in 0..arms {
+                let (sin, cos) = around(k, arms);
+                let reach = (0.36 + tree.roll(10 + k) * 0.16) * s;
+                let at = (
+                    fork.0 + cos * reach,
+                    fork.1 + sin * reach,
+                    h(1.0 + tree.roll(20 + k) * 0.22),
+                );
+                bough(p, fork, at, (0.08, 0.035), 4);
+                let r = (0.33 + tree.roll(30 + k) * 0.08) * s;
+                draw_clump(
                     p,
-                    (top, (top.0 + dx * s, top.1 + dy * s, top.2 + 0.28 * s)),
-                    (round(0.07 * s), round(0.04 * s)),
-                    UP,
-                    6,
-                    bark,
-                    false,
+                    (at.0, at.1, at.2 + 0.05),
+                    (r, r, r * 0.5),
+                    &crown,
+                    tree.lumps(k + 1),
                 );
             }
-            let lobes = [
-                ((0.0, 0.0, 1.02), (0.6, 0.56, 0.3)),
-                ((0.3, -0.16, 1.1), (0.36, 0.34, 0.26)),
-                ((-0.3, 0.18, 1.08), (0.36, 0.34, 0.25)),
-                ((0.06, 0.32, 1.0), (0.32, 0.3, 0.22)),
-                ((-0.1, -0.26, 1.2), (0.32, 0.3, 0.24)),
-                ((0.02, 0.0, 1.32), (0.34, 0.32, 0.2)),
-            ];
-            for (offset, radii) in lobes {
-                draw_ellipsoid(
-                    p,
-                    (top.0 + offset.0 * s, cy + offset.1 * s, z + offset.2 * s),
-                    world,
-                    scale(radii, s),
-                    (9, 4),
-                    FULL_TURN,
-                    leaves,
-                );
-            }
+            let r = 0.4 * s;
+            draw_clump(
+                p,
+                (fork.0, fork.1, h(1.24)),
+                (r, r, r * 0.52),
+                &crown,
+                tree.lumps(0),
+            );
         }
         _ => {
-            let s = s * 1.08;
-            soft_shadow(p, cx + 0.1, cy + 0.06, 0.44 * s, 0.38 * s);
-            draw_prism(
-                p,
-                ((cx, cy, z - 0.05), (cx, cy, z + 0.6 * s)),
-                (round(0.1 * s), round(0.08 * s)),
-                (1.0, 0.0, 0.0),
-                7,
-                tree_bark(2, dim),
-                false,
-            );
-            let tiers = [
-                (0.42, 0.5, 0.62),
-                (0.88, 0.4, 0.55),
-                (1.28, 0.3, 0.5),
-                (1.62, 0.19, 0.42),
-            ];
-            for (index, (base, radius, height)) in tiers.into_iter().enumerate() {
-                let twist = (seed >> (index * 3)) as f32 * 0.37;
-                draw_prism(
+            bough(p, foot, (centre.0, centre.1, z + 0.7 * s), (0.11, 0.07), 6);
+            let tiers = 4 + (tree.roll(7) * 2.0) as i32;
+            for k in 0..tiers {
+                let t = k as f32 / tiers as f32;
+                let radius = (0.56 - 0.42 * t) * (0.92 + tree.roll(10 + k) * 0.16) * s;
+                let base = z + (0.36 + 1.55 * t) * s;
+                draw_skirt(
                     p,
-                    ((cx, cy, z + base * s), (cx, cy, z + (base + height) * s)),
-                    (round(radius * s), round(0.015)),
-                    (twist.cos(), twist.sin(), 0.0),
-                    9,
+                    (centre.0, centre.1, base),
+                    (radius, (0.7 - 0.16 * t) * s),
+                    (turn + k as f32 * 0.7, 0.76 + 0.34 * t),
                     leaves,
-                    false,
-                );
-                draw_prism(
-                    p,
-                    ((cx, cy, z + base * s - 0.06), (cx, cy, z + base * s)),
-                    (round(radius * s * 0.7), round(radius * s)),
-                    (twist.cos(), twist.sin(), 0.0),
-                    9,
-                    leaves,
-                    false,
                 );
             }
         }
+    }
+}
+
+/// One storey of a fir: a cone whose hem hangs in points.
+fn draw_skirt(
+    p: &mut Painter,
+    at: P3,
+    (radius, height): (f32, f32),
+    (turn, light): (f32, f32),
+    leaves: Paint,
+) {
+    const POINTS: usize = 14;
+    let apex = (at.0, at.1, at.2 + height);
+    let mut hem = [apex; POINTS];
+    for (i, corner) in hem.iter_mut().enumerate() {
+        let (sin, cos) = (turn + i as f32 / POINTS as f32 * std::f32::consts::TAU).sin_cos();
+        let (reach, drop) = if i % 2 == 0 {
+            (1.0, -0.07)
+        } else {
+            (0.74, 0.05)
+        };
+        let reach = radius * reach;
+        *corner = (at.0 + cos * reach, at.1 + sin * reach, at.2 + drop);
+    }
+    for i in 0..POINTS {
+        let (a, b) = (hem[i], hem[(i + 1) % POINTS]);
+        let normal = normalize(cross(sub(b, a), sub(apex, a)));
+        p.tri([a, b, apex], [scale(light_at(normal), light); 3], leaves);
     }
 }
 
