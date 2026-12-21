@@ -5,7 +5,7 @@ use crate::proto::{xp_for_level, Channel, ItemKind, ResourceKind};
 use crate::world::gathering::{GATHER_TICKS, GATHER_XP, NODE_DOWN};
 use crate::world::items::{empty_slots, Stack};
 use crate::world::npcs::{ID_HOLT, ID_NIM, ID_SELA};
-use crate::world::tests::{count, heard, node_at, place, plant, pos, world};
+use crate::world::tests::{count, heard, node_at, place, plant, pos, quiet_mobs, world};
 
 #[test]
 fn chopping_needs_an_axe_then_yields_a_log() {
@@ -254,19 +254,20 @@ fn higher_trees_and_rocks_wait_for_the_level() {
     }
     assert_eq!(count(&world, id, ItemKind::Log), 1);
 
-    place(&mut world, id, 98, 34);
-    world.gather(id, node_at(&world, 98, 35));
+    quiet_mobs(&mut world);
+    place(&mut world, id, 51, 10);
+    world.gather(id, node_at(&world, 52, 10));
     world.step();
     assert_eq!(count(&world, id, ItemKind::IronOre), 0);
     assert!(heard(&world, id, "You need level 15 Mining to mine iron."));
     world.players.get_mut(&id).unwrap().xp[5] = xp_for_level(30);
-    world.gather(id, node_at(&world, 98, 35));
+    world.gather(id, node_at(&world, 52, 10));
     for _ in 0..GATHER_TICKS {
         world.step();
     }
     assert_eq!(count(&world, id, ItemKind::IronOre), 1);
-    place(&mut world, id, 99, 33);
-    world.gather(id, node_at(&world, 99, 32));
+    place(&mut world, id, 49, 37);
+    world.gather(id, node_at(&world, 50, 37));
     for _ in 0..GATHER_TICKS {
         world.step();
     }
@@ -278,4 +279,40 @@ fn higher_trees_and_rocks_wait_for_the_level() {
     }
     assert_eq!(count(&world, id, ItemKind::TinOre), 1);
     assert_eq!(count(&world, id, ItemKind::Ore), 0);
+}
+
+#[test]
+fn starter_ore_sits_by_town_and_better_ore_under_guard() {
+    let world = world("orespread");
+    let rocks: Vec<(i32, i32, u8)> = world
+        .resources
+        .iter()
+        .filter(|node| node.kind == ResourceKind::Rock)
+        .map(|node| (node.x, node.y, node.tier))
+        .collect();
+    let near_town = |tier| {
+        rocks
+            .iter()
+            .any(|&(x, y, ore)| ore == tier && map::chebyshev(SPAWN_TILE, (x, y)) <= 12)
+    };
+    assert!(near_town(0) && near_town(1));
+    for &(x, y, tier) in rocks.iter().filter(|rock| rock.2 >= 2) {
+        assert!(map::chebyshev(SPAWN_TILE, (x, y)) > 30, "{x},{y}");
+        let guard = world
+            .npcs
+            .iter()
+            .filter(|npc| {
+                npc.kind.aggressive() && map::chebyshev((npc.home_x, npc.home_y), (x, y)) <= 6
+            })
+            .map(|npc| npc.kind.level())
+            .max()
+            .unwrap_or(0);
+        let want = if tier == 2 { 12 } else { 25 };
+        assert!(guard >= want, "{x},{y} tier {tier} kept by level {guard}");
+    }
+    assert!(rocks.iter().any(|rock| rock.2 == 2));
+    assert!(rocks.iter().any(|rock| rock.2 == 3));
+    let quarry: Vec<_> = rocks.iter().filter(|rock| rock.0 >= 86).collect();
+    assert!(quarry.iter().any(|rock| rock.2 == 0) && quarry.iter().any(|rock| rock.2 == 1));
+    assert!(quarry.iter().all(|rock| rock.2 <= 1));
 }

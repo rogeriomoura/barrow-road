@@ -60,7 +60,13 @@ impl World {
             | NpcKind::Captain
             | NpcKind::Boar
             | NpcKind::Skeleton
-            | NpcKind::Rat => {}
+            | NpcKind::Rat
+            | NpcKind::Fox
+            | NpcKind::DireWolf
+            | NpcKind::Brute
+            | NpcKind::Bear
+            | NpcKind::Spider
+            | NpcKind::Wight => {}
         }
     }
 
@@ -146,7 +152,13 @@ impl World {
             | NpcKind::Captain
             | NpcKind::Boar
             | NpcKind::Skeleton
-            | NpcKind::Rat => {}
+            | NpcKind::Rat
+            | NpcKind::Fox
+            | NpcKind::DireWolf
+            | NpcKind::Brute
+            | NpcKind::Bear
+            | NpcKind::Spider
+            | NpcKind::Wight => {}
         }
     }
 
@@ -286,7 +298,7 @@ impl World {
                 &["Goodbye."],
             ),
             ("Tam", "Where is the rock?") => (
-                "South of Sela, in the cut. Orange is copper, pale grey is tin, rust-dark is iron, and the black seams are coal.",
+                "Copper and tin are in the cut, and in the town pit south of the gate. Rust-dark iron is at the ruined tower, where the brutes camp. Black coal rings the old barrow, and the wights keep it.",
                 &["Goodbye."],
             ),
             ("Dorr", "Where do I fish?") => ("East, where the water slows.", &["Goodbye."]),

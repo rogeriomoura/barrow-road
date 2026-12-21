@@ -1,5 +1,5 @@
 use crate::map::{self};
-use crate::proto::QuestStage;
+use crate::proto::{ItemKind, QuestStage};
 
 use crate::world::combat::MELEE;
 use crate::world::World;
@@ -31,6 +31,17 @@ pub(crate) const ID_NIM: u64 = 24;
 pub(crate) const ID_WREN: u64 = 25;
 pub(crate) const ID_TAM: u64 = 26;
 pub(crate) const ID_DORR: u64 = 27;
+pub(crate) const ID_FOX: u64 = 100;
+pub(crate) const ID_FOX_TWO: u64 = 101;
+pub(crate) const ID_DIRE_WOLF: u64 = 102;
+pub(crate) const ID_DIRE_WOLF_TWO: u64 = 103;
+pub(crate) const ID_BRUTE: u64 = 104;
+pub(crate) const ID_BRUTE_TWO: u64 = 105;
+pub(crate) const ID_BEAR: u64 = 106;
+pub(crate) const ID_SPIDER: u64 = 107;
+pub(crate) const ID_SPIDER_TWO: u64 = 108;
+pub(crate) const ID_WIGHT: u64 = 109;
+pub(crate) const ID_WIGHT_TWO: u64 = 110;
 const WANDER_RADIUS: i32 = 3;
 
 const AGGRO: i32 = 4;
@@ -60,6 +71,74 @@ pub(crate) enum NpcKind {
     Grovehand,
     Quarryhand,
     Pondhand,
+    Fox,
+    DireWolf,
+    Brute,
+    Bear,
+    Spider,
+    Wight,
+}
+
+/// The wild mobs, apart from the town's first foes. Each kind keeps to the
+/// zone `zone` gives it.
+const WILDS: [(u64, NpcKind, (i32, i32), &str); 11] = [
+    (ID_FOX, NpcKind::Fox, (45, 56), "Fox"),
+    (ID_FOX_TWO, NpcKind::Fox, (66, 63), "Fox"),
+    (ID_DIRE_WOLF, NpcKind::DireWolf, (56, 7), "Dire wolf"),
+    (ID_DIRE_WOLF_TWO, NpcKind::DireWolf, (60, 11), "Dire wolf"),
+    (ID_BRUTE, NpcKind::Brute, (48, 10), "Bandit brute"),
+    (ID_BRUTE_TWO, NpcKind::Brute, (43, 13), "Bandit brute"),
+    (ID_BEAR, NpcKind::Bear, (93, 14), "Bear"),
+    (ID_SPIDER, NpcKind::Spider, (46, 43), "Barrow spider"),
+    (ID_SPIDER_TWO, NpcKind::Spider, (63, 45), "Barrow spider"),
+    (ID_WIGHT, NpcKind::Wight, (51, 40), "Barrow wight"),
+    (ID_WIGHT_TWO, NpcKind::Wight, (60, 40), "Barrow wight"),
+];
+
+pub(crate) fn wild_spawns() -> Vec<Npc> {
+    WILDS
+        .iter()
+        .map(|&(id, kind, tile, title)| npc(id, kind, tile, title))
+        .collect()
+}
+
+/// What a kill leaves: a coin range, then items as (kind, count, percent).
+pub(crate) struct Loot {
+    pub(crate) coins: (u32, u32),
+    pub(crate) items: &'static [(ItemKind, u32, u32)],
+}
+
+pub(crate) const fn loot_table(kind: NpcKind) -> Loot {
+    let (coins, items): ((u32, u32), &'static [(ItemKind, u32, u32)]) = match kind {
+        NpcKind::Fox => ((0, 2), &[(ItemKind::Hide, 1, 60)]),
+        NpcKind::DireWolf => (
+            (2, 6),
+            &[(ItemKind::Hide, 1, 100), (ItemKind::Bone, 1, 100)],
+        ),
+        NpcKind::Brute => (
+            (4, 10),
+            &[(ItemKind::IronOre, 1, 40), (ItemKind::Meat, 1, 50)],
+        ),
+        NpcKind::Bear => (
+            (0, 0),
+            &[
+                (ItemKind::Hide, 2, 100),
+                (ItemKind::Meat, 2, 100),
+                (ItemKind::Bone, 1, 100),
+            ],
+        ),
+        NpcKind::Spider => ((3, 8), &[(ItemKind::Coal, 1, 35)]),
+        NpcKind::Wight => (
+            (6, 14),
+            &[
+                (ItemKind::Bone, 1, 100),
+                (ItemKind::Coal, 2, 50),
+                (ItemKind::IronBar, 1, 25),
+            ],
+        ),
+        _ => ((0, 0), &[]),
+    };
+    Loot { coins, items }
 }
 
 impl NpcKind {
@@ -85,92 +164,34 @@ impl NpcKind {
             Self::Grovehand => "grovehand",
             Self::Quarryhand => "quarryhand",
             Self::Pondhand => "pondhand",
+            Self::Fox => "fox",
+            Self::DireWolf => "dire wolf",
+            Self::Brute => "bandit brute",
+            Self::Bear => "bear",
+            Self::Spider => "barrow spider",
+            Self::Wight => "barrow wight",
         }
     }
 
-    pub(crate) fn hostile(self) -> bool {
-        matches!(
-            self,
-            Self::Wolf | Self::Bandit | Self::Captain | Self::Boar | Self::Skeleton | Self::Rat
-        )
-    }
-
-    pub(crate) fn damage(self) -> i32 {
+    /// Every number a kind fights with, in one row per kind.
+    pub(crate) const fn stats(self) -> Stats {
         match self {
-            Self::Wolf | Self::Rat => 1,
-            Self::Bandit | Self::Boar | Self::Skeleton => 2,
-            Self::Captain => 3,
-            Self::Marshal
-            | Self::Townsfolk
-            | Self::Miller
-            | Self::Shop
-            | Self::Apothecary
-            | Self::Hermit
-            | Self::Scout
-            | Self::Priest
-            | Self::Woodcutter
-            | Self::Mason
-            | Self::Fisher
-            | Self::Grovehand
-            | Self::Quarryhand
-            | Self::Pondhand => 0,
-        }
-    }
-
-    pub(crate) fn defence(self) -> i32 {
-        match self {
-            Self::Wolf
-            | Self::Rat
-            | Self::Marshal
-            | Self::Townsfolk
-            | Self::Miller
-            | Self::Shop
-            | Self::Apothecary
-            | Self::Hermit
-            | Self::Scout
-            | Self::Priest
-            | Self::Woodcutter
-            | Self::Mason
-            | Self::Fisher
-            | Self::Grovehand
-            | Self::Quarryhand
-            | Self::Pondhand => 1,
-            Self::Boar => 2,
-            Self::Bandit | Self::Skeleton => 3,
-            Self::Captain => 5,
-        }
-    }
-
-    pub(crate) fn accuracy(self) -> i32 {
-        match self {
-            Self::Wolf
-            | Self::Rat
-            | Self::Marshal
-            | Self::Townsfolk
-            | Self::Miller
-            | Self::Shop
-            | Self::Apothecary
-            | Self::Hermit
-            | Self::Scout
-            | Self::Priest
-            | Self::Woodcutter
-            | Self::Mason
-            | Self::Fisher
-            | Self::Grovehand
-            | Self::Quarryhand
-            | Self::Pondhand => 1,
-            Self::Boar => 2,
-            Self::Skeleton => 3,
-            Self::Bandit => 4,
-            Self::Captain => 6,
-        }
-    }
-
-    pub(crate) fn max_hp(self) -> i32 {
-        match self {
-            Self::Marshal => 1,
-            Self::Rat => 5,
-            Self::Wolf => 8,
+            Self::Marshal => Stats {
+                max_hp: 1,
+                ..PERSON
+            },
+            Self::Rat => mob(2, 5, 1, 1, 1),
+            Self::Wolf => mob(3, 8, 1, 1, 1),
+            Self::Boar => mob(5, 10, 2, 2, 2),
+            Self::Bandit => mob(8, 12, 2, 4, 3),
+            Self::Skeleton => mob(11, 14, 2, 3, 3),
+            Self::Captain => mob(16, 20, 3, 6, 5),
+            Self::Fox => shy(mob(4, 7, 1, 2, 2)),
+            Self::Brute => mob(13, 22, 3, 5, 5),
+            Self::DireWolf => mob(14, 18, 2, 7, 5),
+            Self::Bear => shy(mob(18, 28, 3, 7, 5)),
+            Self::Spider => mob(21, 24, 3, 10, 6),
+            Self::Wight => mob(27, 34, 4, 12, 9),
             Self::Townsfolk
             | Self::Miller
             | Self::Shop
@@ -183,37 +204,38 @@ impl NpcKind {
             | Self::Fisher
             | Self::Grovehand
             | Self::Quarryhand
-            | Self::Pondhand
-            | Self::Boar => 10,
-            Self::Bandit => 12,
-            Self::Skeleton => 14,
-            Self::Captain => 20,
+            | Self::Pondhand => PERSON,
         }
     }
 
+    /// Can be attacked, and hits back.
+    pub(crate) fn hostile(self) -> bool {
+        self.stats().fights
+    }
+
+    /// Picks a fight with a player who lingers nearby.
+    pub(crate) fn aggressive(self) -> bool {
+        self.stats().aggressive
+    }
+
+    pub(crate) fn damage(self) -> i32 {
+        self.stats().damage
+    }
+
+    pub(crate) fn defence(self) -> i32 {
+        self.stats().defence
+    }
+
+    pub(crate) fn accuracy(self) -> i32 {
+        self.stats().accuracy
+    }
+
+    pub(crate) fn max_hp(self) -> i32 {
+        self.stats().max_hp
+    }
+
     pub(crate) fn level(self) -> u32 {
-        match self {
-            Self::Rat => 2,
-            Self::Wolf => 3,
-            Self::Boar => 5,
-            Self::Bandit => 8,
-            Self::Skeleton => 11,
-            Self::Captain => 16,
-            Self::Marshal
-            | Self::Townsfolk
-            | Self::Miller
-            | Self::Shop
-            | Self::Apothecary
-            | Self::Hermit
-            | Self::Scout
-            | Self::Priest
-            | Self::Woodcutter
-            | Self::Mason
-            | Self::Fisher
-            | Self::Grovehand
-            | Self::Quarryhand
-            | Self::Pondhand => 3,
-        }
+        self.stats().level
     }
 
     fn legacy_wander(self) -> bool {
@@ -221,6 +243,46 @@ impl NpcKind {
             self,
             Self::Marshal | Self::Wolf | Self::Bandit | Self::Captain | Self::Townsfolk
         )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stats {
+    pub(crate) level: u32,
+    pub(crate) max_hp: i32,
+    pub(crate) damage: i32,
+    pub(crate) accuracy: i32,
+    pub(crate) defence: i32,
+    pub(crate) fights: bool,
+    pub(crate) aggressive: bool,
+}
+
+const PERSON: Stats = Stats {
+    level: 3,
+    max_hp: 10,
+    damage: 0,
+    accuracy: 1,
+    defence: 1,
+    fights: false,
+    aggressive: false,
+};
+
+const fn mob(level: u32, max_hp: i32, damage: i32, accuracy: i32, defence: i32) -> Stats {
+    Stats {
+        level,
+        max_hp,
+        damage,
+        accuracy,
+        defence,
+        fights: true,
+        aggressive: true,
+    }
+}
+
+const fn shy(stats: Stats) -> Stats {
+    Stats {
+        aggressive: false,
+        ..stats
     }
 }
 
@@ -282,8 +344,8 @@ impl World {
                 target = None;
             }
         }
-        if target.is_none() {
-            let kind = self.npcs[index].kind;
+        let kind = self.npcs[index].kind;
+        if target.is_none() && kind.aggressive() {
             target = self.notice_player(index, pos, kind);
         }
         if target.is_some() {
@@ -481,6 +543,19 @@ impl World {
         npc.watch_ticks = 0;
     }
 
+    pub(crate) fn drop_mob_loot(&mut self, id: u64, kind: NpcKind, tile: (i32, i32)) {
+        let loot = loot_table(kind);
+        let noun = kind.noun();
+        if loot.coins.1 > 0 {
+            self.drop_coins(id, tile, noun, loot.coins.0, loot.coins.1);
+        }
+        for &(item, count, percent) in loot.items {
+            if percent >= 100 || self.world_chance(percent) {
+                self.drop_loot(id, tile, noun, item, count);
+            }
+        }
+    }
+
     pub(crate) fn npc_brief(&self, id: u64) -> Option<(NpcKind, bool, (i32, i32))> {
         self.npcs
             .iter()
@@ -521,6 +596,12 @@ fn zone(kind: NpcKind) -> (i32, i32, i32, i32) {
         NpcKind::Grovehand => (72, 14, 80, 18),
         NpcKind::Quarryhand => (86, 31, 90, 37),
         NpcKind::Pondhand => (26, 59, 34, 63),
+        NpcKind::Fox => (42, 52, 68, 70),
+        NpcKind::DireWolf => (52, 3, 63, 14),
+        NpcKind::Brute => (41, 4, 52, 15),
+        NpcKind::Bear => (86, 8, 98, 22),
+        NpcKind::Spider => (42, 39, 66, 48),
+        NpcKind::Wight => (47, 35, 63, 44),
     }
 }
 
