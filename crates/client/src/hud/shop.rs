@@ -1,17 +1,17 @@
 use barrow_proto::proto::{Dialogue, ItemKind, SelfView};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::widgets::{fill_rect, inset, stroke_rect};
+use crate::hud::widgets::{engrave, inset, paint_chrome, paint_raised, paint_well};
 use crate::icons::paint_item_icon;
 use crate::layout::{message_panel, HitBox, Layout};
-use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold, LINE};
-use crate::theme::{CHROME, CHROME_EDGE, DIM, INK, MARSHAL};
+use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, LINE};
+use crate::theme::{DIM, GOLD, PARCHMENT};
 
 const SHOP_CELL: i32 = 36;
 const SHOP_GAP: i32 = 6;
 const SHOP_COLS: i32 = 5;
 const SHOP_PAD: i32 = 10;
-const SHOP_HINT: &str = "Click to buy. Click your bag to sell.";
+const SHOP_HINT: &str = "Prices in coins. Click to buy, click your bag to sell.";
 
 pub(crate) struct ShopWindow {
     pub(crate) frame: HitBox,
@@ -112,41 +112,36 @@ pub(crate) fn sell_price(dialogue: &Dialogue, kind: ItemKind) -> Option<u32> {
 
 pub(crate) fn paint_shop_window(buffer: &mut [u32], width: u32, height: u32, window: &ShopWindow) {
     let frame = window.frame;
-    hide_text_under(frame);
-    fill_rect(
-        buffer, width, height, frame.x, frame.y, frame.w, frame.h, CHROME,
-    );
-    stroke_rect(
+    paint_chrome(buffer, width, height, frame);
+    draw_text_bold(window.title_at.0, window.title_at.1, &window.title, GOLD);
+    engrave(
         buffer,
         width,
         height,
-        frame.x,
-        frame.y,
-        frame.w,
-        frame.h,
-        CHROME_EDGE,
+        frame.x + 6,
+        frame.y + SHOP_PAD + LINE + 3,
+        frame.w - 12,
     );
-    draw_text_bold(window.title_at.0, window.title_at.1, &window.title, MARSHAL);
     let close = window.close;
-    fill_rect(
-        buffer, width, height, close.x, close.y, close.w, close.h, 0x2a261f,
+    paint_raised(buffer, width, height, close, false);
+    draw_text(
+        close.x + (close.w - text_width("Close")) / 2,
+        close.y + (close.h - 8) / 2 - 1,
+        "Close",
+        PARCHMENT,
     );
-    draw_text(close.x + 8, close.y + (close.h - 8) / 2, "Close", INK);
-    for &(cell, kind, _) in &window.slots {
-        fill_rect(
-            buffer, width, height, cell.x, cell.y, cell.w, cell.h, 0x2a261f,
+    for &(cell, kind, price) in &window.slots {
+        paint_well(buffer, width, height, cell);
+        let label = price.to_string();
+        paint_item_icon(
+            kind,
+            HitBox {
+                y: cell.y + 5,
+                h: cell.h - 6,
+                ..inset(cell, 3)
+            },
         );
-        stroke_rect(
-            buffer,
-            width,
-            height,
-            cell.x,
-            cell.y,
-            cell.w,
-            cell.h,
-            CHROME_EDGE,
-        );
-        paint_item_icon(kind, inset(cell, 3));
+        draw_text(cell.x + 3, cell.y + 1, &label, 0xf3d34a);
     }
     draw_text(window.hint_at.0, window.hint_at.1, SHOP_HINT, DIM);
 }

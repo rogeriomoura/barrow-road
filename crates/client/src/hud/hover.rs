@@ -13,7 +13,7 @@ use crate::pick::{actor_at, ground_tile, npc_on_tile, peaceful};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
 use crate::render::scenery::resource_at;
 use crate::text::{draw_text, hide_text_under, text_width, LINE};
-use crate::theme::{kind_color, CHROME_EDGE, INK};
+use crate::theme::{kind_color, INK, TIP_BG, TIP_EDGE};
 use crate::view::{Sprite, View};
 
 fn hovered_loot(
@@ -195,16 +195,9 @@ pub(crate) fn paint_hover(
         layout,
     );
     hide_text_under(frame);
-    blend_rect(buffer, width, height, frame, 0x0d0c0a, 0.78);
+    blend_rect(buffer, width, height, frame, TIP_BG, 0.86);
     stroke_rect(
-        buffer,
-        width,
-        height,
-        frame.x,
-        frame.y,
-        frame.w,
-        frame.h,
-        CHROME_EDGE,
+        buffer, width, height, frame.x, frame.y, frame.w, frame.h, TIP_EDGE,
     );
     let mut x = frame.x + 5;
     for (text, color) in &label.parts {

@@ -2,7 +2,7 @@ use barrow_proto::proto::{QuestId, QuestProgress, QuestStage, SelfView, SideStag
 
 use crate::hud::quest_marks::quest_objective;
 use crate::layout::{INV_ROWS, SLOT_PX};
-use crate::text::{draw_text, draw_text_bold, wrap, LINE};
+use crate::text::{wrap, LINE};
 use crate::theme::DIM;
 
 pub(crate) struct TrackerLine {
@@ -103,14 +103,14 @@ pub(crate) fn tracker_lines_that_fit(you: &SelfView, max_w: i32) -> Vec<TrackerL
     shown
 }
 
-pub(crate) fn draw_quest_tracker(panel_x: i32, top: i32, you: &SelfView, max_w: i32) {
-    let mut y = top;
-    for line in tracker_lines_that_fit(you, max_w) {
-        if line.bold {
-            draw_text_bold(panel_x, y, &line.text, line.color);
-        } else {
-            draw_text(panel_x, y, &line.text, line.color);
-        }
-        y += LINE;
+pub(crate) fn side_quests() -> &'static [(QuestId, &'static str, &'static str)] {
+    &SIDE_QUESTS
+}
+
+pub(crate) fn main_objective(stage: QuestStage) -> String {
+    match stage {
+        QuestStage::NotStarted => "talk to the marshal in town".into(),
+        QuestStage::Done => "the valley is quiet again".into(),
+        stage => quest_objective(stage).into(),
     }
 }

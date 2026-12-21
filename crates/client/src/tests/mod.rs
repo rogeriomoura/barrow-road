@@ -5,6 +5,7 @@ pub(crate) mod icons;
 pub(crate) mod loot;
 pub(crate) mod menus;
 pub(crate) mod minimap;
+pub(crate) mod panels;
 pub(crate) mod quests;
 pub(crate) mod render;
 pub(crate) mod sheets;
@@ -263,7 +264,7 @@ pub(crate) fn queued_marks() -> Vec<(QuestMark, HitBox)> {
             .iter()
             .filter_map(|run| match run.picture {
                 Picture::Mark(mark) => Some((mark, run.rect)),
-                Picture::Item(..) => None,
+                _ => None,
             })
             .collect()
     })

@@ -6,9 +6,13 @@ pub(crate) const MARGIN: i32 = 16;
 pub(crate) const HUD_INSET: i32 = 8;
 pub(crate) const LOG_H: i32 = 150;
 pub(crate) const SAY_BAND: i32 = 36;
-pub(crate) const SLOT_PX: i32 = 28;
+pub(crate) const SLOT_PX: i32 = 38;
 pub(crate) const INV_COLS: i32 = 4;
 pub(crate) const INV_ROWS: i32 = 5;
+pub(crate) const TAB_W: i32 = 40;
+pub(crate) const TAB_H: i32 = 32;
+pub(crate) const TAB_GAP: i32 = 2;
+pub(crate) const SHEET_W: i32 = TAB_W * 4 + TAB_GAP * 3;
 
 pub(crate) struct Layout {
     pub(crate) view_x: i32,

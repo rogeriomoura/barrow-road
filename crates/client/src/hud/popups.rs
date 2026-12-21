@@ -3,10 +3,15 @@ use std::time::Instant;
 use barrow_proto::ground;
 
 use crate::camera::Camera;
-use crate::hud::widgets::{fill_rect, stroke_rect};
-use crate::layout::{scene_to_window, scene_viewport, Layout, Viewport};
+use barrow_proto::proto::Skill;
+
+use crate::hud::sheets::skill_name;
+use crate::hud::skills::skill_picture;
+use crate::hud::widgets::paint_panel;
+use crate::icons::hud::HudIcon;
+use crate::icons::{paint_icon, Picture};
+use crate::layout::{scene_to_window, scene_viewport, HitBox, Layout, Viewport};
 use crate::text::{draw_text_bold, text_width_bold, LINE};
-use crate::theme::{scale_color, CHROME, CHROME_EDGE};
 use crate::view::{Popup, View};
 
 pub(crate) fn paint_popups(
@@ -37,31 +42,53 @@ pub(crate) fn paint_popups(
         };
         let (wx, wy) = scene_to_window(layout, screen.x, screen.y);
         let wy = wy - (age * 22.0) as i32 + splat_lift(popup.slot);
-        let fade = (1.0 - age / 2.2).clamp(0.15, 1.0);
-        let bg = if popup.text == "0" {
-            0x16324e
+        let side = LINE + 9;
+        let icon = if popup.text == "0" {
+            HudIcon::Block
         } else {
-            0x8d2218
+            HudIcon::Splat
         };
-        let bg = scale_color(bg, (fade * 100.0) as u32);
-        let color = scale_color(popup.color, (fade * 100.0) as u32);
-        let text_w = text_width_bold(&popup.text);
-        fill_rect(
-            buffer,
-            width,
-            height,
-            wx - text_w / 2 - 3,
-            wy - 3,
-            text_w + 6,
-            LINE,
-            bg,
+        paint_icon(
+            Picture::Hud(icon),
+            HitBox {
+                x: wx - side / 2,
+                y: wy - 7,
+                w: side,
+                h: side,
+            },
         );
-        draw_text_bold(wx - text_w / 2, wy, &popup.text, color);
+        let text_w = text_width_bold(&popup.text);
+        draw_text_bold(wx - text_w / 2, wy - 1, &popup.text, 0xffffff);
     }
 }
 
 pub(crate) fn splat_lift(slot: u8) -> i32 {
-    -(slot as i32) * (LINE + 1)
+    -(slot as i32) * (LINE + 7)
+}
+
+const SKILLS: [Skill; 10] = [
+    Skill::Attack,
+    Skill::Strength,
+    Skill::Defence,
+    Skill::Hitpoints,
+    Skill::Woodcutting,
+    Skill::Mining,
+    Skill::Fishing,
+    Skill::Woodworking,
+    Skill::Blacksmithing,
+    Skill::Cooking,
+];
+
+pub(crate) fn drop_skill(text: &str) -> Option<Skill> {
+    SKILLS
+        .into_iter()
+        .find(|skill| text.ends_with(skill_name(*skill)))
+}
+
+const DROP_ICON: i32 = 14;
+
+fn drop_width(text: &str) -> i32 {
+    text_width_bold(text) + 16 + DROP_ICON + 4
 }
 
 fn paint_xp_gain(
@@ -79,32 +106,44 @@ fn paint_xp_gain(
         .filter(|peer| peer.xp && peer.born == popup.born)
         .collect();
     let index = (popup.slot as usize).min(peers.len().saturating_sub(1));
-    let widths: Vec<i32> = peers
-        .iter()
-        .map(|peer| text_width_bold(&peer.text) + 16)
-        .collect();
+    let widths: Vec<i32> = peers.iter().map(|peer| drop_width(&peer.text)).collect();
     let gap = 6i32;
     let total = widths.iter().sum::<i32>() + gap * widths.len().saturating_sub(1) as i32;
     let scene = scene_viewport(layout);
     let (cx, top) = scene_to_window(layout, scene.w * 0.5, 20.0);
     let rise = (age * 12.0) as i32;
-    let fade = (1.0 - age / 2.2).clamp(0.15, 1.0);
-    let bar_w = widths.get(index).copied().unwrap_or(16);
+    let bar_w = widths
+        .get(index)
+        .copied()
+        .unwrap_or(drop_width(&popup.text));
     let (bar_x, bar_y) = if total <= layout.view_w - 12 {
         let before = widths.iter().take(index).sum::<i32>() + gap * index as i32;
         (cx - total / 2 + before, top - rise)
     } else {
-        (cx - bar_w / 2, top + index as i32 * (LINE + 4) - rise)
+        (cx - bar_w / 2, top + index as i32 * (LINE + 8) - rise)
     };
-    let bg = scale_color(CHROME, (fade * 100.0) as u32);
-    let edge = scale_color(CHROME_EDGE, (fade * 100.0) as u32);
-    fill_rect(buffer, width, height, bar_x, bar_y, bar_w, LINE + 2, bg);
-    stroke_rect(buffer, width, height, bar_x, bar_y, bar_w, LINE + 2, edge);
-    let text_w = text_width_bold(&popup.text);
+    let chip = HitBox {
+        x: bar_x,
+        y: bar_y,
+        w: bar_w,
+        h: LINE + 6,
+    };
+    paint_panel(buffer, width, height, chip, 0.9);
+    if let Some(skill) = drop_skill(&popup.text) {
+        paint_icon(
+            skill_picture(skill),
+            HitBox {
+                x: chip.x + 6,
+                y: chip.y + (chip.h - DROP_ICON) / 2,
+                w: DROP_ICON,
+                h: DROP_ICON,
+            },
+        );
+    }
     draw_text_bold(
-        bar_x + (bar_w - text_w) / 2,
-        bar_y + 4,
+        chip.x + 10 + DROP_ICON,
+        chip.y + (chip.h - 8) / 2 - 1,
         &popup.text,
-        scale_color(popup.color, (fade * 100.0) as u32),
+        popup.color,
     );
 }

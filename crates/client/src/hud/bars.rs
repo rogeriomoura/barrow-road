@@ -3,57 +3,10 @@ use std::time::Instant;
 use barrow_proto::ground;
 
 use crate::camera::Camera;
-use crate::hud::quest_marks::quest_label;
-use crate::hud::widgets::{blend_rect, fill_rect};
-use crate::layout::{scene_to_window, HitBox, Layout, Viewport, HUD_INSET};
-use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width, text_width_bold, LINE};
-use crate::theme::{DIM, HP_BACK, HP_FILL, INK, YOU};
+use crate::hud::widgets::{fill_rect, stroke_rect};
+use crate::layout::{scene_to_window, Layout, Viewport};
+use crate::theme::{HP_BACK, HP_FILL, PANEL_RIM};
 use crate::view::View;
-
-pub(crate) fn paint_vitals(
-    buffer: &mut [u32],
-    width: u32,
-    height: u32,
-    view: &View,
-    layout: &Layout,
-) {
-    let Some(you) = view.you.as_ref() else {
-        return;
-    };
-    let x = layout.view_x + HUD_INSET;
-    let y = layout.view_y + HUD_INSET;
-    let name = you.name.clone();
-    let level = if you.level > 0 {
-        format!(" (level {})", you.level)
-    } else {
-        String::new()
-    };
-    let hp = format!("HP {}/{}", you.hp, you.max_hp);
-    let quest = quest_label(you.quest);
-    let lines = [&name, &hp, quest, view.status.as_str()];
-    let text_w = text_width_bold(&name) + text_width(&level);
-    let widest = lines
-        .iter()
-        .map(|line| text_width(line))
-        .max()
-        .unwrap_or(0)
-        .max(text_w);
-    let backing = HitBox {
-        x: x - 4,
-        y: y - 4,
-        w: widest + 12,
-        h: LINE * 4 + 8,
-    };
-    hide_text_under(backing);
-    blend_rect(buffer, width, height, backing, 0x141311, 0.62);
-    draw_text_bold(x, y, &name, YOU);
-    if !level.is_empty() {
-        draw_text(x + text_width_bold(&name), y, &level, DIM);
-    }
-    draw_text(x, y + LINE, &hp, INK);
-    draw_text(x, y + LINE * 2, quest, INK);
-    draw_text(x, y + LINE * 3, &view.status, DIM);
-}
 
 pub(crate) fn paint_bars(
     buffer: &mut [u32],
@@ -124,21 +77,24 @@ fn paint_bar(
         return;
     };
     let (wx, wy) = scene_to_window(layout, screen.x, screen.y);
-    let bar_w = 18;
+    let bar_w = 24;
     let filled = if max_hp <= 0 {
         0
     } else {
-        bar_w * hp.clamp(0, max_hp) / max_hp
+        ((bar_w * hp.clamp(0, max_hp) + max_hp - 1) / max_hp).min(bar_w)
     };
-    fill_rect(buffer, width, height, wx - bar_w / 2, wy, bar_w, 3, HP_BACK);
-    fill_rect(
+    let x = wx - bar_w / 2;
+    stroke_rect(
         buffer,
         width,
         height,
-        wx - bar_w / 2,
-        wy,
-        filled,
-        3,
-        HP_FILL,
+        x - 1,
+        wy - 1,
+        bar_w + 2,
+        6,
+        PANEL_RIM,
     );
+    fill_rect(buffer, width, height, x, wy, bar_w, 4, HP_BACK);
+    fill_rect(buffer, width, height, x, wy, filled, 4, HP_FILL);
+    fill_rect(buffer, width, height, x, wy, filled, 1, 0x9be69a);
 }

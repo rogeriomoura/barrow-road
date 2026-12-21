@@ -4,10 +4,10 @@ use winit::keyboard::{Key, NamedKey};
 
 use crate::hud::minimap::BRASS;
 use crate::hud::shop::{paint_shop_window, shop_window};
-use crate::hud::widgets::{fill_rect, paint_chrome, stroke_rect};
+use crate::hud::widgets::{engrave, fill_rect, paint_chrome, paint_well, stroke_rect};
 use crate::layout::{message_panel, HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, wrap, LINE};
-use crate::theme::{CHROME_EDGE, DIM, HOVER, INK, MARSHAL};
+use crate::theme::{DIM, GOLD, HOVER, INK, MARSHAL};
 
 const DIALOGUE_PAD: i32 = 8;
 const OPTION_H: i32 = LINE + 8;
@@ -182,17 +182,15 @@ pub(crate) fn paint_dialogue(
         2,
         BRASS,
     );
-    draw_text_bold(chrome.name_at.0, chrome.name_at.1, &dialogue.name, MARSHAL);
+    draw_text_bold(chrome.name_at.0, chrome.name_at.1, &dialogue.name, GOLD);
     draw_text(chrome.hint_at.0, chrome.hint_at.1, &chrome.hint, DIM);
-    fill_rect(
+    engrave(
         buffer,
         width,
         height,
         frame.x + DIALOGUE_PAD,
-        chrome.rule_y,
+        chrome.rule_y - 1,
         frame.w - DIALOGUE_PAD * 2,
-        1,
-        CHROME_EDGE,
     );
     for (index, line) in chrome.lines.iter().enumerate() {
         draw_text(
@@ -206,13 +204,12 @@ pub(crate) fn paint_dialogue(
         cursor.and_then(|position| chrome.options.iter().position(|row| row.contains(position)));
     for (index, (label, row)) in chrome.labels.iter().zip(&chrome.options).enumerate() {
         let lit = hot == Some(index);
-        let (fill, edge) = if lit {
-            (0x4a3d24, HOVER)
+        if lit {
+            fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, 0x4a3d24);
+            stroke_rect(buffer, width, height, row.x, row.y, row.w, row.h, HOVER);
         } else {
-            (0x2c2721, 0x4a433a)
-        };
-        fill_rect(buffer, width, height, row.x, row.y, row.w, row.h, fill);
-        stroke_rect(buffer, width, height, row.x, row.y, row.w, row.h, edge);
+            paint_well(buffer, width, height, *row);
+        }
         if lit {
             fill_rect(
                 buffer,
