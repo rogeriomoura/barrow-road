@@ -136,6 +136,8 @@ pub(crate) struct View {
     pub(crate) bolts: Vec<Bolt>,
     pub(crate) marks: Vec<GroundMark>,
     pub(crate) bank_desk: BankDesk,
+    /// How far down the quest list is scrolled, in rows.
+    pub(crate) journal_scroll: f32,
 }
 
 pub(crate) struct Popup {
@@ -177,6 +179,7 @@ impl View {
             bolts: Vec::new(),
             marks: Vec::new(),
             bank_desk: BankDesk::default(),
+            journal_scroll: 0.0,
         }
     }
 

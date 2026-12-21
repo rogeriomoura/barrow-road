@@ -401,10 +401,21 @@ pub(crate) fn bag_cell(panel_x: i32, top: i32, slot: u8) -> HitBox {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn item_hover(
     layout: &Layout,
     you: &SelfView,
     sheet: Option<Sheet>,
+    position: PhysicalPosition<f64>,
+) -> ItemHover {
+    hover_at(layout, you, sheet, 0.0, position)
+}
+
+pub(crate) fn hover_at(
+    layout: &Layout,
+    you: &SelfView,
+    sheet: Option<Sheet>,
+    journal_scroll: f32,
     position: PhysicalPosition<f64>,
 ) -> ItemHover {
     let price = |amount: u32| (format!(" \u{2014} {amount} coins"), 0xe2b340);
@@ -438,7 +449,7 @@ pub(crate) fn item_hover(
     match sheet {
         Some(Sheet::Equipment) => return equipment_hover(layout, you, position),
         Some(Sheet::Skills) => return skills_hover(layout, you, position),
-        Some(Sheet::Quests) => return journal_hover(layout, you, position),
+        Some(Sheet::Quests) => return journal_hover(layout, you, journal_scroll, position),
         Some(Sheet::Settings) => return settings_hover(layout, you, position),
         Some(Sheet::Mixes) => return mixbook_hover(layout, you, position),
         Some(Sheet::Inventory) => {}
@@ -513,7 +524,7 @@ pub(crate) fn paint_item_hover(
     sheet: Option<Sheet>,
 ) -> bool {
     let over = match bank_hover(layout, you, view.bank_desk, position) {
-        ItemHover::Nothing => item_hover(layout, you, sheet, position),
+        ItemHover::Nothing => hover_at(layout, you, sheet, view.journal_scroll, position),
         found => found,
     };
     let (parts, cell) = match over {

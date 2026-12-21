@@ -24,6 +24,7 @@ use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueK
 use crate::hud::inventory::{
     bag_menu, filled_bag_slot, release_action, slot_under, ui_action, BagDrag, UiAction,
 };
+use crate::hud::journal::scroll_journal;
 use crate::hud::menus::{
     is_station, open_menu, station_at, station_rows, tile_menu, ActionMenu, MenuAct,
 };
@@ -49,6 +50,7 @@ use crate::view::View;
 
 pub(crate) const FRAME: Duration = Duration::from_micros(16_667);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(50);
+const QUESTS_PER_NOTCH: f32 = 3.0;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct HeldArrows {
@@ -573,19 +575,29 @@ impl App {
         ));
     }
 
-    /// Scrolls the bank's shelves when the pointer is over them.
-    fn scroll_bank(&mut self, rows: f32) -> bool {
+    /// Scrolls the bank's shelves or the quest list, whichever is under the
+    /// pointer.
+    fn scroll_panel(&mut self, rows: f32) -> bool {
         let (Some(position), Some(size)) = (self.cursor, self.frame_size()) else {
             return false;
         };
         let layout = layout(size.width, size.height);
-        let Some(you) = self.view.you.as_ref().filter(|you| banking(you)) else {
+        let Some(you) = self.view.you.as_ref() else {
             return false;
         };
-        if !counter_frame(&layout, you).is_some_and(|frame| frame.contains(position)) {
+        if counter_frame(&layout, you).is_some_and(|frame| frame.contains(position)) {
+            if banking(you) {
+                self.view.bank_desk.scroll_by(&layout, you, rows);
+            }
+            return banking(you);
+        }
+        if self.sheet != Some(Sheet::Quests)
+            || !sheet_frame(&layout, Sheet::Quests, Some(you)).contains(position)
+        {
             return false;
         }
-        self.view.bank_desk.scroll_by(&layout, you, rows);
+        let scroll = self.view.journal_scroll;
+        self.view.journal_scroll = scroll_journal(&layout, you, scroll, rows * QUESTS_PER_NOTCH);
         true
     }
 
@@ -742,12 +754,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseWheel { delta, .. } => match delta {
                 MouseScrollDelta::LineDelta(_, y) => {
-                    if !self.scroll_bank(-y) {
+                    if !self.scroll_panel(-y) {
                         self.camera.zoom(y * 1.15);
                     }
                 }
                 MouseScrollDelta::PixelDelta(offset) => {
-                    if !self.scroll_bank(-offset.y as f32 / 80.0) {
+                    if !self.scroll_panel(-offset.y as f32 / 80.0) {
                         self.camera
                             .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
                     }
