@@ -26,7 +26,7 @@ A small multiplayer role-playing game in Rust. One server holds a hand-built val
   <em>The quarry forge. Ore in the rock, a fire in the furnace, an anvil in the yard.</em>
 </p>
 
-Barrow Road is an original game. It is not affiliated with or endorsed by Jagex or the makers of RuneScape or RuneLite, and it uses none of their code, art, names, or lore.
+Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to that game: the click to walk, the unhurried tick, the skills you train by doing the work. The valley, the people, and the story are original. It is not affiliated with or endorsed by Jagex or the makers of RuneScape or RuneLite, and it uses none of their code, art, names, or lore.
 
 ## What you can do
 
