@@ -1,9 +1,6 @@
-use barrow_proto::ground;
-
-use crate::hud::menus::is_station;
 use crate::math::P3;
 use crate::render::raster::{run_parallel, Material};
-use crate::render::terrain::floor_material;
+use crate::render::terrain::{floor_material, is_water, shadow_height};
 use crate::theme::{hash2, lerp_rgb, mix_color, shift_color};
 use crate::view::{chebyshev, View};
 
@@ -14,11 +11,14 @@ pub(crate) struct GroundCache {
     pub(crate) width: i32,
     pub(crate) height: i32,
     pub(crate) tiles: Vec<Option<(Material, Box<[u32]>)>>,
+    map: (usize, usize),
 }
 
 impl GroundCache {
     pub(crate) fn prepare(&mut self, view: &View, center: (i32, i32), reach: i32) {
-        if self.width != view.width || self.height != view.height {
+        let map = (view.tiles.as_ptr() as usize, view.tiles.len());
+        if self.width != view.width || self.height != view.height || self.map != map {
+            self.map = map;
             self.width = view.width.max(0);
             self.height = view.height.max(0);
             self.tiles = (0..self.width * self.height).map(|_| None).collect();
@@ -40,13 +40,13 @@ impl GroundCache {
                     continue;
                 };
                 if !matches!(self.tiles[index], Some((held, _)) if held == material) {
-                    missing.push((index, x, y, material));
+                    missing.push((index, x, y, material, Surround::of(view, x, y)));
                 }
             }
         }
         let built = std::sync::Mutex::new(Vec::with_capacity(missing.len()));
-        run_parallel(missing, |(index, x, y, material)| {
-            let block = bake_ground(material, x, y);
+        run_parallel(missing, |(index, x, y, material, around)| {
+            let block = bake_ground(material, x, y, &around);
             if let Ok(mut built) = built.lock() {
                 built.push((index, material, block));
             }
@@ -114,24 +114,228 @@ pub(crate) fn tile_of(corners: [P3; 3]) -> Option<(i32, i32)> {
 }
 
 fn cached_ground(view: &View, x: i32, y: i32) -> Option<Material> {
-    let ch = view.tile_at(x, y);
-    match ch {
-        _ if ground::tree_tier(ch).is_some() => Some(Material::Grass),
-        _ if ground::rock_ore(ch).is_some() || is_station(ch) => Some(Material::Earth),
-        _ => floor_material(view, x, y).filter(|&material| cacheable(material)),
+    floor_material(view, x, y).filter(|&material| cacheable(material))
+}
+
+/// How far the sun carries a shadow over the ground per unit of height.
+const SHADOW_DRIFT: (f32, f32) = (0.472, 0.18);
+const SHADOW_CELLS: usize = 16;
+
+/// What a tile's ground meets at its edges: the floors, the water and the
+/// tall things around it.
+struct Surround {
+    floors: [[Option<Material>; 3]; 3],
+    wet: [[bool; 3]; 3],
+    /// Heights of what casts shade, one tile west to two tiles east.
+    tall: [[f32; 4]; 3],
+}
+
+impl Surround {
+    fn of(view: &View, x: i32, y: i32) -> Self {
+        let (mut floors, mut wet, mut tall) = ([[None; 3]; 3], [[false; 3]; 3], [[0.0; 4]; 3]);
+        for dy in 0..3 {
+            for dx in 0..4 {
+                let (tx, ty) = (x + dx as i32 - 1, y + dy as i32 - 1);
+                if (dx, dy) != (1, 1) {
+                    tall[dy][dx] = shadow_height(view, tx, ty);
+                }
+                if dx < 3 {
+                    floors[dy][dx] = cached_ground(view, tx, ty);
+                    wet[dy][dx] = is_water(view.tile_at(tx, ty));
+                }
+            }
+        }
+        Self { floors, wet, tall }
+    }
+
+    fn uniform(&self, material: Material) -> bool {
+        self.floors
+            .iter()
+            .flatten()
+            .all(|&floor| floor == Some(material))
+    }
+
+    fn shaded(&self) -> bool {
+        self.tall.iter().flatten().any(|&height| height > 0.0)
+    }
+
+    /// The four tiles whose centres surround a point given in tile units
+    /// from this tile's corner, and how much each one weighs there.
+    fn corners(u: f32, v: f32) -> [(usize, usize, f32); 4] {
+        let (gx, gy) = ((u + 0.5).clamp(0.0, 1.999), (v + 0.5).clamp(0.0, 1.999));
+        let (i, j) = (gx as usize, gy as usize);
+        let (fx, fy) = (gx - i as f32, gy - j as f32);
+        [
+            (i, j, (1.0 - fx) * (1.0 - fy)),
+            (i + 1, j, fx * (1.0 - fy)),
+            (i, j + 1, (1.0 - fx) * fy),
+            (i + 1, j + 1, fx * fy),
+        ]
+    }
+
+    /// The paving whose own stone covers this point: stones are laid whole,
+    /// so a paved edge follows them instead of the tile grid.
+    fn paving(&self, (x, y): (i32, i32), wx: f32, wy: f32) -> Option<Material> {
+        [Material::Cobble, Material::Crypt]
+            .into_iter()
+            .find(|&kind| {
+                let (cx, cy) = stone_center(kind, wx, wy);
+                let (i, j) = (cx.floor() as i32 - x + 1, cy.floor() as i32 - y + 1);
+                (0..3).contains(&i)
+                    && (0..3).contains(&j)
+                    && self.floors[j as usize][i as usize] == Some(kind)
+            })
+    }
+
+    fn color(&self, own: Material, tile: (i32, i32), wx: f32, wy: f32) -> u32 {
+        if let Some(stone) = self.paving(tile, wx, wy) {
+            return sample(stone, wx, wy, 0.0);
+        }
+        let stray = |salt: f32| {
+            (value_noise(wx * 1.3 + salt, wy * 1.3 - salt) - 0.5) * 0.4
+                + (value_noise(wx * 5.0 - salt, wy * 5.0 + salt) - 0.5) * 0.13
+        };
+        let (u, v) = (
+            wx - tile.0 as f32 + stray(13.0),
+            wy - tile.1 as f32 + stray(57.0),
+        );
+        let mut found: [(Material, f32); 4] = [(own, 0.0); 4];
+        let mut kinds = 0;
+        let mut damp = 0.0;
+        for (i, j, weight) in Self::corners(u, v) {
+            if self.wet[j][i] {
+                damp += weight;
+            }
+            let Some(floor) = self.floors[j][i].filter(|&floor| !paved(floor)) else {
+                continue;
+            };
+            match found[..kinds].iter_mut().find(|(held, _)| *held == floor) {
+                Some((_, total)) => *total += weight,
+                None => {
+                    found[kinds] = (floor, weight);
+                    kinds += 1;
+                }
+            }
+        }
+        let most = found
+            .iter()
+            .fold(0.0f32, |most, &(_, weight)| most.max(weight));
+        let mut ground = sample(own, wx, wy, 0.0);
+        let mut laid = 0.0;
+        for &(floor, weight) in &found[..kinds] {
+            let share = weight - (most - EDGE_BLEND).max(0.0);
+            if share <= 0.0 {
+                continue;
+            }
+            laid += share;
+            ground = if share >= laid {
+                sample(floor, wx, wy, 0.0)
+            } else {
+                mix_color(ground, sample(floor, wx, wy, 0.0), share / laid)
+            };
+        }
+        let mud = ((damp - 0.22) / 0.2).clamp(0.0, 1.0) * 0.75;
+        mix_color(ground, grain(0x6a5637, wx * 9.0, wy * 9.0, 26.0), mud)
+    }
+
+    /// Light left on the ground at a point of the tile, from 1 in the open:
+    /// what stands toward the sun shades it, and walls darken their feet.
+    fn light(&self, u: f32, v: f32) -> f32 {
+        let mut cover = 0.0f32;
+        for step in 1..20 {
+            let h = step as f32 * 0.15;
+            let (sx, sy) = (u + SHADOW_DRIFT.0 * h, v + SHADOW_DRIFT.1 * h);
+            let (i, j) = ((sx + 1.0) as usize, (sy + 1.0) as usize);
+            let height = self.tall.get(j).and_then(|row| row.get(i)).copied();
+            cover = cover.max(((height.unwrap_or(0.0) - h) / 0.3).clamp(0.0, 1.0));
+        }
+        let mut near = 1.0f32;
+        for (j, row) in self.tall.iter().enumerate() {
+            for (i, &height) in row.iter().enumerate() {
+                if height > 0.4 {
+                    let gap = |at: f32, low: f32| (low - at).max(at - low - 1.0).max(0.0);
+                    near = near.min(gap(u, i as f32 - 1.0).hypot(gap(v, j as f32 - 1.0)));
+                }
+            }
+        }
+        (1.0 - 0.36 * cover) * (0.8 + 0.2 * (near / 0.4).min(1.0))
     }
 }
 
-fn bake_ground(material: Material, x: i32, y: i32) -> Box<[u32]> {
+/// How evenly matched two floors must be, in tile weights, to mix.
+const EDGE_BLEND: f32 = 0.2;
+
+fn paved(material: Material) -> bool {
+    matches!(material, Material::Cobble | Material::Crypt)
+}
+
+fn stone_center(kind: Material, x: f32, y: f32) -> (f32, f32) {
+    let (scale, shift) = match kind {
+        Material::Cobble => (
+            2.6,
+            if (y * 2.6).floor() as i32 & 1 == 0 {
+                0.0
+            } else {
+                0.5
+            },
+        ),
+        _ => (1.3, 0.0),
+    };
+    let (u, v) = ((x * scale + shift).floor(), (y * scale).floor());
+    let jitter = |salt: i32| {
+        let roll = hash2(u as i32 * 5 + salt, v as i32 * 3 - salt) & 255;
+        (roll as f32 / 255.0 - 0.5) * 0.3
+    };
+    (
+        (u + 0.5 - shift) / scale + jitter(3),
+        (v + 0.5) / scale + jitter(8),
+    )
+}
+
+fn bake_ground(material: Material, x: i32, y: i32, around: &Surround) -> Box<[u32]> {
     let step = 1.0 / GROUND_TEXELS as f32;
     let mut block = vec![0u32; GROUND_TEXELS * GROUND_TEXELS].into_boxed_slice();
+    let plain = around.uniform(material);
     for (v, row) in block.chunks_mut(GROUND_TEXELS).enumerate() {
         let wy = y as f32 + (v as f32 + 0.5) * step;
         for (u, texel) in row.iter_mut().enumerate() {
-            *texel = sample(material, x as f32 + (u as f32 + 0.5) * step, wy, 0.0);
+            let wx = x as f32 + (u as f32 + 0.5) * step;
+            *texel = if plain {
+                sample(material, wx, wy, 0.0)
+            } else {
+                around.color(material, (x, y), wx, wy)
+            };
         }
     }
+    if around.shaded() {
+        shade_block(&mut block, around);
+    }
     block
+}
+
+fn shade_block(block: &mut [u32], around: &Surround) {
+    const SIDE: usize = SHADOW_CELLS + 1;
+    let mut grid = [[1.0f32; SIDE]; SIDE];
+    for (j, row) in grid.iter_mut().enumerate() {
+        for (i, light) in row.iter_mut().enumerate() {
+            let at = |k: usize| k as f32 / SHADOW_CELLS as f32;
+            *light = around.light(at(i), at(j));
+        }
+    }
+    let split = |k: usize| {
+        let at = (k as f32 + 0.5) * SHADOW_CELLS as f32 / GROUND_TEXELS as f32;
+        (at as usize, at.fract())
+    };
+    for (v, row) in block.chunks_mut(GROUND_TEXELS).enumerate() {
+        let (j, fy) = split(v);
+        for (u, texel) in row.iter_mut().enumerate() {
+            let (i, fx) = split(u);
+            let top = grid[j][i] + (grid[j][i + 1] - grid[j][i]) * fx;
+            let bottom = grid[j + 1][i] + (grid[j + 1][i + 1] - grid[j + 1][i]) * fx;
+            let light = top + (bottom - top) * fy;
+            *texel = mix_color(0x0c1424, *texel, light);
+        }
+    }
 }
 
 pub(crate) fn sample(material: Material, x: f32, y: f32, z: f32) -> u32 {
@@ -351,16 +555,23 @@ fn bricks(x: f32, y: f32, z: f32, stone: u32, mortar: u32) -> u32 {
 }
 
 pub(crate) fn rock(x: f32, y: f32, z: f32) -> u32 {
-    let strata = value_noise((x + y) * 1.4, z * 2.2);
-    let band = ((z * 5.0 + strata * 2.5).sin() * 9.0) as i32;
-    let base = shift_color(mix_color(0x5e5f57, 0x86826f, strata), band);
-    let vein = value_noise((x - y) * 3.0 + 9.0, z * 3.5);
-    let crack = 1.0 - ((vein - 0.5).abs() / 0.025).min(1.0);
+    let along = x + y;
+    let sway = value_noise(along * 0.55, z * 0.5);
+    let bed = z * 1.7 + sway * 1.5 + value_noise(along * 2.3, z * 1.9 + 40.0) * 0.3;
+    let (layer, height) = (bed.floor(), bed - bed.floor());
+    let tone = hash2(layer as i32 + 91, 17) & 31;
+    let stain = value_noise(along * 1.6 + 5.0, z * 0.6 + layer * 0.37);
+    let base = shift_color(mix_color(0x66655b, 0x8c8773, stain), tone as i32 - 16);
+    let split = along * 0.62 + (hash2(layer as i32, 5) & 63) as f32 * 0.31 + z * 0.35;
+    let joint = 1.0 - (split.fract().min(1.0 - split.fract()) / 0.02).min(1.0);
+    let seam = 1.0 - (height / 0.1).min(1.0);
+    let lip = ((height - 0.8) / 0.2).max(0.0);
+    let face = shift_color(base, (lip * 16.0) as i32);
     grain(
-        mix_color(base, 0x3a3832, crack * 0.45),
-        (x + y) * 15.0,
+        mix_color(face, 0x37352f, seam.max(joint * 0.8) * 0.5),
+        along * 15.0,
         z * 15.0,
-        14.0,
+        16.0,
     )
 }
 
@@ -473,11 +684,12 @@ pub(crate) fn water(x: f32, y: f32, ms: u32) -> u32 {
     let ripple =
         ((x * 2.3 + t * 0.9).sin() + (y * 2.9 - t * 0.7).sin() + ((x + y) * 1.7 + t * 1.3).sin())
             / 3.0;
-    let base = mix_color(0x1f4d6b, 0x34728f, 0.5 + 0.5 * ripple);
-    let glint = ((x * 4.1 - y * 1.3 + t * 1.6).sin() * (y * 3.7 + t).sin())
-        .max(0.0)
-        .powi(6);
-    mix_color(base, 0xdff2ff, glint * 0.6)
+    let base = mix_color(0x1f4d6b, 0x2f6a86, 0.5 + 0.5 * ripple);
+    let swell = value_noise(x * 1.7 + t * 0.22, y * 1.7 - t * 0.13);
+    let crest = value_noise(x * 2.2 - t * 0.3, (y + ripple * 0.1) * 6.5 + t * 0.2);
+    let glint = ((crest - 0.72) / 0.16).clamp(0.0, 1.0);
+    let lit = mix_color(base, 0x4a8da4, swell * 0.5);
+    mix_color(lit, 0xc4e2ec, glint * (swell - 0.3).clamp(0.0, 0.5))
 }
 
 static NOISE_LATTICE: [u8; 65536] = noise_lattice();

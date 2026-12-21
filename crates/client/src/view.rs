@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use barrow_proto::casting::{Element, Shape, Status};
+use barrow_proto::clock::GameTime;
 use barrow_proto::gear::Worn;
 use barrow_proto::ground;
 use barrow_proto::proto::Appearance;
@@ -117,6 +118,7 @@ pub(crate) struct View {
     pub(crate) view_radius: i32,
     pub(crate) tick_ms: u64,
     pub(crate) server_tick: u64,
+    pub(crate) time: GameTime,
     pub(crate) you: Option<SelfView>,
     pub(crate) you_motion: Option<Motion>,
     pub(crate) you_facing: (f32, f32),
@@ -158,6 +160,7 @@ impl View {
             view_radius: 15,
             tick_ms: barrow_proto::proto::TICK_MS,
             server_tick: 0,
+            time: GameTime::default(),
             you: None,
             you_motion: None,
             you_facing: (0.0, -1.0),
@@ -192,9 +195,16 @@ impl View {
         }
     }
 
+    /// The server hangs up on a join it refuses, so its reason stays on
+    /// screen in place of the news that the connection closed.
+    pub(crate) fn lose(&mut self, text: String) {
+        let refusal = self.log.last().filter(|_| self.width == 0);
+        self.status = refusal.map_or(text, |line| line.text.clone());
+    }
+
     pub(crate) fn apply(&mut self, incoming: Incoming, now: Instant) {
         match incoming {
-            Incoming::Lost(text) => self.status = text,
+            Incoming::Lost(text) => self.lose(text),
             Incoming::Packet(ServerMsg::Error { text }) => self.push_log(Message {
                 channel: Channel::System,
                 text,
@@ -224,6 +234,7 @@ impl View {
     fn apply_snapshot(&mut self, snapshot: Snapshot, now: Instant) {
         let tick = self.tick();
         self.server_tick = snapshot.tick;
+        self.time = snapshot.time;
         for line in &snapshot.messages {
             self.push_log(line.clone());
         }
@@ -260,11 +271,18 @@ impl View {
         let px = snapshot.you.x;
         let py = snapshot.you.y;
         let until = now + COMBAT_HOLD;
+        let focus_struck =
+            self.you_focus.is_some() && snapshot.hits.iter().any(|hit| hit.npc == self.you_focus);
         for hit in &snapshot.hits {
+            if hit.amount < 0 {
+                continue;
+            }
             if hit.npc.is_some() && hit.player.is_none() {
                 self.you_swing = Some(now);
                 self.you_combat = Some(until);
-                self.you_focus = hit.npc;
+                if !focus_struck {
+                    self.you_focus = hit.npc;
+                }
                 if let Some(id) = hit.npc {
                     if let Some(sprite) = self.npcs.get_mut(&id) {
                         sprite.flinch_started = Some(now);
@@ -352,10 +370,10 @@ impl View {
             } else {
                 continue;
             };
-            let (text, color) = if hit.amount <= 0 {
-                ("0".into(), 0x4aa3ff)
-            } else {
-                (hit.amount.to_string(), 0xff3b3b)
+            let (text, color) = match hit.amount {
+                0 => ("0".into(), 0x4aa3ff),
+                healed if healed < 0 => (format!("+{}", -healed), 0x63c46c),
+                amount => (amount.to_string(), 0xff3b3b),
             };
             self.popups.push(Popup {
                 text,
@@ -373,7 +391,14 @@ impl View {
         let Some(place) = self.you_motion.as_ref().map(|motion| motion.at(now, tick)) else {
             return;
         };
-        for (slot, gain) in gains.iter().enumerate() {
+        let mut sums: Vec<XpGain> = Vec::new();
+        for gain in gains {
+            match sums.iter_mut().find(|sum| sum.skill == gain.skill) {
+                Some(sum) => sum.amount += gain.amount,
+                None => sums.push(gain.clone()),
+            }
+        }
+        for (slot, gain) in sums.iter().enumerate() {
             self.popups.push(Popup {
                 text: format!("+{} {}", gain.amount, skill_name(gain.skill)),
                 color: xp_color(gain.skill),

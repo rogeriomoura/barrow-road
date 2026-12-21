@@ -2,6 +2,7 @@ pub(crate) mod actors;
 pub(crate) mod bank;
 pub(crate) mod create;
 pub(crate) mod dialogue;
+pub(crate) mod fight;
 pub(crate) mod hud;
 pub(crate) mod icons;
 pub(crate) mod loot;
@@ -20,6 +21,7 @@ pub(crate) mod view;
 
 use std::time::Instant;
 
+use barrow_proto::clock::GameTime;
 use barrow_proto::proto::{
     ActorView, Dialogue, GroundItemView, ItemKind, QuestId, QuestProgress, QuestStage, SelfView,
     ServerMsg, SideStage, Skill, SkillState, SlotState, Snapshot,
@@ -93,6 +95,7 @@ pub(crate) fn tiny_world() -> View {
         imbue: vec![],
         mixes: vec![],
         bank: vec![],
+        fight: Default::default(),
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Box::new(Snapshot {
@@ -109,6 +112,7 @@ pub(crate) fn tiny_world() -> View {
             fires: vec![],
             casts: vec![],
             marks: vec![],
+            time: GameTime::default(),
         }))),
         Instant::now(),
     );
@@ -223,6 +227,7 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         imbue: vec![],
         mixes: vec![],
         bank: vec![],
+        fight: Default::default(),
     }
 }
 
@@ -278,6 +283,7 @@ pub(crate) fn traveler(
         imbue: vec![],
         mixes: vec![],
         bank: vec![],
+        fight: Default::default(),
     }
 }
 

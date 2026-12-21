@@ -3,8 +3,10 @@ use winit::dpi::PhysicalPosition;
 
 use crate::hud::bank::counter_frame;
 use crate::hud::buttons::{button_at, hud_buttons};
+use crate::hud::clock::clock_plate;
 use crate::hud::dialogue::dialogue_chrome;
 use crate::hud::equipment::{equipment_chrome, paint_equipment};
+use crate::hud::fight::fight_hit;
 use crate::hud::inventory::draw_inventory;
 use crate::hud::journal::{journal_chrome, paint_journal};
 use crate::hud::minimap::map_chrome;
@@ -90,7 +92,10 @@ pub(crate) fn blocks_ground(
     if message_panel(layout).contains(position) || button_at(layout, position).is_some() {
         return true;
     }
-    if stone_hit(layout, you, position).is_some() || speaker_covers(layout, position) {
+    if stone_hit(layout, you, position).is_some()
+        || fight_hit(layout, you, position).is_some()
+        || speaker_covers(layout, position)
+    {
         return true;
     }
     if you
@@ -113,7 +118,7 @@ pub(crate) fn blocks_ground(
     if you.is_some_and(|you| status_covers(layout, you, position)) {
         return true;
     }
-    map_chrome(layout.view_w).covers(position)
+    map_chrome(layout.view_w).covers(position) || clock_plate(layout.view_w).contains(position)
 }
 
 pub(crate) fn paint_sheet(

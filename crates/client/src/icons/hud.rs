@@ -30,12 +30,17 @@ pub(crate) enum HudIcon {
     Ward,
     Imbue,
     Book,
+    Target,
+    Reap,
+    Stake,
+    Poised,
+    Mend,
     Speaker,
     Muted,
 }
 
 #[cfg(test)]
-pub(crate) const ALL_HUD_ICONS: [HudIcon; 27] = [
+pub(crate) const ALL_HUD_ICONS: [HudIcon; 32] = [
     HudIcon::Bag,
     HudIcon::Helm,
     HudIcon::Skills,
@@ -61,6 +66,11 @@ pub(crate) const ALL_HUD_ICONS: [HudIcon; 27] = [
     HudIcon::Ward,
     HudIcon::Imbue,
     HudIcon::Book,
+    HudIcon::Target,
+    HudIcon::Reap,
+    HudIcon::Stake,
+    HudIcon::Poised,
+    HudIcon::Mend,
     HudIcon::Speaker,
     HudIcon::Muted,
 ];
@@ -256,6 +266,38 @@ pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
             (Circle((0.44, 0.56), 0.035), 0xffe24a),
             (Circle((0.56, 0.56), 0.035), 0xdff4ff),
         ],
+        HudIcon::Target => vec![
+            (Circle((0.5, 0.5), 0.42), 0xe8dcc0),
+            (Circle((0.5, 0.5), 0.33), 0xb8322a),
+            (Circle((0.5, 0.5), 0.23), 0xe8dcc0),
+            (Circle((0.5, 0.5), 0.13), 0xb8322a),
+            (Capsule((0.5, 0.5), (0.86, 0.14), 0.03), 0x5a3c20),
+            (tri((0.94, 0.04), (0.78, 0.1), (0.9, 0.22)), 0xe8eef2),
+        ],
+        HudIcon::Reap => vec![
+            (Ring((0.42, 0.58), 0.36, 0.05), 0xe2bd62),
+            (Rect((0.2, 0.74), (0.24, 0.26), 0.0), 0x2f271e),
+            (Capsule((0.22, 0.82), (0.7, 0.3), 0.055), 0xc8d2dc),
+            (tri((0.64, 0.24), (0.76, 0.36), (0.86, 0.12)), 0xc8d2dc),
+            (Capsule((0.3, 0.72), (0.68, 0.32), 0.018), 0xffffff),
+            (Capsule((0.18, 0.66), (0.36, 0.84), 0.04), 0x8a6238),
+        ],
+        HudIcon::Stake => vec![
+            (Ellipse((0.5, 0.84), (0.34, 0.1), 0.0), 0x5a4a32),
+            (Ellipse((0.5, 0.83), (0.2, 0.05), 0.0), 0x2b2219),
+            (Capsule((0.5, 0.2), (0.5, 0.8), 0.035), 0xa8794a),
+            (tri((0.5, 0.26), (0.3, 0.06), (0.3, 0.22)), 0xd8654f),
+            (tri((0.5, 0.26), (0.7, 0.06), (0.7, 0.22)), 0xd8654f),
+            (tri((0.5, 0.4), (0.3, 0.2), (0.3, 0.36)), 0xb84a38),
+            (tri((0.5, 0.4), (0.7, 0.2), (0.7, 0.36)), 0xb84a38),
+        ],
+        HudIcon::Poised => vec![
+            (tri((0.5, 0.04), (0.02, 0.92), (0.98, 0.92)), 0x2b1410),
+            (tri((0.5, 0.16), (0.12, 0.86), (0.88, 0.86)), 0xf0a02a),
+            (Capsule((0.5, 0.42), (0.5, 0.62), 0.055), 0x2b1410),
+            (Circle((0.5, 0.76), 0.055), 0x2b1410),
+        ],
+        HudIcon::Mend => splat(0x2f7f3a, 0x8fe08a),
         HudIcon::Speaker => {
             let mut layers = horn(0xc8b48a);
             for (radius, color) in [(0.2, 0xe2bd62), (0.35, 0xe2bd62)] {

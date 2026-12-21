@@ -1,6 +1,6 @@
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::minimap::map_chrome;
+use crate::hud::clock::clock_plate;
 use crate::hud::widgets::{blend_rect, fill_rect, inset, paint_raised, stroke_rect, Canvas};
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
@@ -24,12 +24,12 @@ pub(crate) struct Speaker {
     pub(crate) bars: [HitBox; STEPS as usize],
 }
 
-/// Sits left of the compass, clear of its north mark at any turn.
+/// Sits left of the clock, which sits left of the compass.
 pub(crate) fn speaker(layout: &Layout) -> Speaker {
-    let map = map_chrome(layout.view_w);
+    let clock = clock_plate(layout.view_w);
     let frame = HitBox {
-        x: map.compass.0 - map.compass_r - 16 - W,
-        y: map.compass.1 - H / 2,
+        x: clock.x - 5 - W,
+        y: clock.y + (clock.h - H) / 2,
         w: W,
         h: H,
     };
