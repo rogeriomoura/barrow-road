@@ -24,6 +24,8 @@ impl World {
                 }
                 self.set_down(id, (x, y));
             }
+            ["time", face] => self.dev_time(id, face, None),
+            ["time", face, day] => self.dev_time(id, face, Some(day)),
             ["give", kind, rest @ ..] => {
                 let number = |at: usize, default: u32| {
                     rest.get(at).and_then(|n| n.parse().ok()).unwrap_or(default)
@@ -133,7 +135,7 @@ impl World {
             _ => self.log(
                 id,
                 Channel::System,
-                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::bank kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::stones mix, ::cast mix npc, ::loose shape",
+                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::bank kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::stones mix, ::cast mix npc, ::loose shape, ::time HH:MM [plain|market|chapel]",
             ),
         }
     }

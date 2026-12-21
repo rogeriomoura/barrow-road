@@ -16,7 +16,7 @@ run() {
   shift
   local saves
   saves=$(mktemp -d target/shot-saves/bench.XXXX)
-  BARROW_DEV=1 BARROW_ADDR=$ADDR BARROW_SAVES=$saves "$BIN/barrow-road" >/dev/null 2>&1 &
+  BARROW_TIME=12:00 BARROW_DEV=1 BARROW_ADDR=$ADDR BARROW_SAVES=$saves "$BIN/barrow-road" >/dev/null 2>&1 &
   local pid=$!
   sleep 0.6
   for size in "1600x1000 1" "2200x1520 2" ${RETINA:+"3024x1964 2"}; do

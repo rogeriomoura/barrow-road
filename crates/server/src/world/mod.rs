@@ -5,6 +5,7 @@
 
 mod bank;
 mod casting;
+mod clock;
 mod combat;
 mod crafting;
 mod dev;
@@ -23,6 +24,7 @@ mod statuses;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::clock::Clock;
 pub(crate) use self::npcs::{ID_BANDIT, ID_MARSHAL, ID_WOLF};
 
 use std::collections::{HashMap, VecDeque};
@@ -32,6 +34,7 @@ use std::path::PathBuf;
 use tokio::sync::mpsc::{self, error::TrySendError};
 
 use crate::casting::{Element, Shape};
+use crate::clock::GameTime;
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
@@ -140,6 +143,8 @@ pub struct World {
     pub(crate) fires: Vec<Campfire>,
     pub(crate) puddles: Vec<Puddle>,
     pub(crate) dev: bool,
+    pub(crate) clock: Clock,
+    pub(crate) now: GameTime,
 }
 
 impl World {
@@ -194,6 +199,8 @@ impl World {
             fires: Vec::new(),
             puddles: Vec::new(),
             dev: std::env::var_os("BARROW_DEV").is_some(),
+            clock: Clock::Held(GameTime::default()),
+            now: GameTime::default(),
         }
     }
 
@@ -434,6 +441,7 @@ impl World {
         self.hits.clear();
         self.casts.clear();
         self.tick += 1;
+        self.tell_time();
         self.regrow();
         self.players_act();
         self.note_visits();
@@ -607,6 +615,7 @@ impl World {
             fires,
             casts,
             marks,
+            time: self.now,
         })
     }
 
