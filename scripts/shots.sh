@@ -35,3 +35,4 @@ run keep --say "::tp 32 10" --wait 1500
 run barrow --say "::tp 55 41" --wait 1500
 run valley --say "::tp 44 40" --distance 24 --pitch 1.1 --wait 1500
 run town2x --size 2200x1520 --scale 2 --wait 1500
+run retina --size 3024x1964 --scale 2 --say "::tp 60 50" --sheet inventory --wait 1500

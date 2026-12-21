@@ -1,21 +1,26 @@
-use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
 use tokio::sync::mpsc;
 
 use crate::map;
-use crate::proto::{xp_for_level, ItemKind, QuestStage, ResourceKind, ServerMsg, Snapshot};
+use crate::proto::{xp_for_level, ItemKind, ResourceKind, ServerMsg, Snapshot};
 
-use crate::world::items::{add_stack, empty_slots};
-use crate::world::quests::fresh_journal;
-use crate::world::skills::starting_xp;
-use crate::world::{step_rng, Intent, Player, World};
+use crate::world::items::add_stack;
+use crate::world::{step_rng, Intent, World};
 
+/// Joins `n` players through `connect`, setting each one aside while the
+/// next joins so the 64-player cap is left as it is.
 fn join(world: &mut World, n: usize, rng: &mut u32) -> Vec<mpsc::Receiver<Snapshot>> {
     let mut inboxes = Vec::new();
+    let mut aside = Vec::new();
     for index in 0..n {
-        let (x, y) = loop {
+        let session = world.connect(&format!("Bench{index}")).unwrap();
+        inboxes.push(session.snaps);
+        aside.push(world.players.remove(&session.id).unwrap());
+    }
+    for mut player in aside {
+        (player.x, player.y) = loop {
             *rng = step_rng(*rng);
             let x = (*rng >> 8) as i32 % map::WIDTH;
             *rng = step_rng(*rng);
@@ -24,46 +29,15 @@ fn join(world: &mut World, n: usize, rng: &mut u32) -> Vec<mpsc::Receiver<Snapsh
                 break (x, y);
             }
         };
-        let (outbound, inbox) = mpsc::channel(32);
-        inboxes.push(inbox);
-        let id = world.next_player_id;
-        world.next_player_id += 1;
-        let mut slots = empty_slots();
         for kind in [ItemKind::Axe, ItemKind::Pickaxe, ItemKind::Rod] {
-            add_stack(&mut slots, kind, 1);
+            add_stack(&mut player.slots, kind, 1);
         }
-        let mut xp = starting_xp();
-        xp[0] = xp_for_level(40);
-        xp[1] = xp_for_level(40);
-        xp[3] = xp_for_level(40);
-        world.players.insert(
-            id,
-            Player {
-                id,
-                name: format!("Bench{index}"),
-                x,
-                y,
-                hp: 40,
-                max_hp: 40,
-                quest: QuestStage::NotStarted,
-                journal: fresh_journal(),
-                waystone_seen: false,
-                dialogue: None,
-                slots,
-                weapon: None,
-                armor: None,
-                xp,
-                fight_xp: HashMap::new(),
-                xp_gains: Vec::new(),
-                intent: Intent::None,
-                path: VecDeque::new(),
-                attack_cooldown: 0,
-                labor: 0,
-                inbox: Vec::new(),
-                held_messages: Vec::new(),
-                outbound,
-            },
-        );
+        for skill in [0, 1, 3] {
+            player.xp[skill] = xp_for_level(40);
+        }
+        player.hp = 40;
+        player.max_hp = 40;
+        world.players.insert(player.id, player);
     }
     inboxes
 }

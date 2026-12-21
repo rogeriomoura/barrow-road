@@ -3,7 +3,8 @@
 # usage: scripts/bench.sh BINDIR OUTDIR [FRAMES] [ADDR]
 # Prints min/median/p95 per phase for still frames (cached static layer) and
 # moving frames (static layer rebuilt every frame), and writes each scene's
-# shot to OUTDIR so you can see what was timed.
+# shot to OUTDIR so you can see what was timed. RETINA=1 adds 3024x1964 at
+# scale 2, where the scene is upscaled by a fractional factor (bilinear).
 set -u
 BIN=$1
 OUT=$2
@@ -18,7 +19,7 @@ run() {
   BARROW_DEV=1 BARROW_ADDR=$ADDR BARROW_SAVES=$saves "$BIN/barrow-road" >/dev/null 2>&1 &
   local pid=$!
   sleep 0.6
-  for size in "1600x1000 1" "2200x1520 2"; do
+  for size in "1600x1000 1" "2200x1520 2" ${RETINA:+"3024x1964 2"}; do
     set -- $size "$@"
     local dims=$1 scale=$2
     shift 2

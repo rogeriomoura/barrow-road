@@ -63,6 +63,16 @@ pub(crate) fn composite(
         }
         None => Vec::new(),
     };
+    let taps: Vec<Tap> = match scene {
+        Some((scene, layout)) => {
+            let span = layout.view_w.max(1) as usize * s;
+            let kx = scene.width as f32 / span as f32;
+            (0..span)
+                .map(|x| Tap::at((x as f32 + 0.5) * kx - 0.5, scene.width))
+                .collect()
+        }
+        None => Vec::new(),
+    };
     let chunks: Vec<(usize, &mut [u32])> = screen[..covered]
         .chunks_mut(band * 8)
         .enumerate()
@@ -77,7 +87,7 @@ pub(crate) fn composite(
                 s,
                 sw,
                 fy0 + offset,
-                scene.map(|scene| (scene, &columns[..])),
+                scene.map(|scene| (scene, &columns[..], &taps[..])),
                 rows,
                 &mut runs,
             );
@@ -92,7 +102,7 @@ fn compose_rows(
     s: usize,
     sw: usize,
     fy: usize,
-    scene: Option<((&SceneBuffer, &Layout), &[usize])>,
+    scene: Option<((&SceneBuffer, &Layout), &[usize], &[Tap])>,
     rows: &mut [u32],
     runs: &mut Vec<(usize, usize)>,
 ) {
@@ -111,12 +121,20 @@ fn compose_rows(
     };
     first[used..sw].fill(BG);
     runs.clear();
-    let view = scene.and_then(|((scene, layout), columns)| {
+    let view = scene.and_then(|((scene, layout), columns, taps)| {
         let (vx, vy) = (layout.view_x.max(0) as usize, layout.view_y.max(0) as usize);
         let (vw, vh) = (layout.view_w.max(1) as usize, layout.view_h.max(1) as usize);
-        (fy >= vy && fy < vy + vh && vx + vw <= fw).then_some((scene, columns, vx, vw, vh, fy - vy))
+        (fy >= vy && fy < vy + vh && vx + vw <= fw).then_some((
+            scene,
+            columns,
+            taps,
+            vx,
+            vw,
+            vh,
+            fy - vy,
+        ))
     });
-    let Some((scene, columns, vx, vw, vh, ly)) = view else {
+    let Some((scene, columns, taps, vx, vw, vh, ly)) = view else {
         spread(first, 0, fw);
         for row in rest.chunks_mut(sw) {
             row.copy_from_slice(first);
@@ -146,7 +164,6 @@ fn compose_rows(
         runs.push((start, fx));
     }
     spread(first, hud, fw);
-    let kx = scene.width as f32 / (vw * s) as f32;
     let ky = scene.height as f32 / (vh * s) as f32;
     for r in 0..count {
         let row = if r == 0 {
@@ -164,27 +181,37 @@ fn compose_rows(
                 let source = py * scene.width + start * s;
                 out.copy_from_slice(&scene.color[source..source + out.len()]);
             } else {
-                let sy = (py as f32 + 0.5) * ky - 0.5;
-                for (i, pixel) in out.iter_mut().enumerate() {
-                    let sx = ((start * s + i) as f32 + 0.5) * kx - 0.5;
-                    *pixel = bilinear(scene, sx, sy);
+                let tap = Tap::at((py as f32 + 0.5) * ky - 0.5, scene.height);
+                let row0 = &scene.color[tap.i0 * scene.width..][..scene.width];
+                let row1 = &scene.color[tap.i1 * scene.width..][..scene.width];
+                for (pixel, x) in out.iter_mut().zip(&taps[start * s..]) {
+                    *pixel = mix_color(
+                        mix_color(row0[x.i0], row0[x.i1], x.t),
+                        mix_color(row1[x.i0], row1[x.i1], x.t),
+                        tap.t,
+                    );
                 }
             }
         }
     }
 }
 
-fn bilinear(scene: &SceneBuffer, x: f32, y: f32) -> u32 {
-    let x = x.clamp(0.0, (scene.width - 1) as f32);
-    let y = y.clamp(0.0, (scene.height - 1) as f32);
-    let (x0, y0) = (x as usize, y as usize);
-    let x1 = (x0 + 1).min(scene.width - 1);
-    let y1 = (y0 + 1).min(scene.height - 1);
-    let at = |cx: usize, cy: usize| scene.color[cy * scene.width + cx];
-    let (tx, ty) = (x - x0 as f32, y - y0 as f32);
-    mix_color(
-        mix_color(at(x0, y0), at(x1, y0), tx),
-        mix_color(at(x0, y1), at(x1, y1), tx),
-        ty,
-    )
+/// One axis of a bilinear sample: the two texels and the weight of the second.
+#[derive(Clone, Copy)]
+struct Tap {
+    i0: usize,
+    i1: usize,
+    t: f32,
+}
+
+impl Tap {
+    fn at(position: f32, len: usize) -> Self {
+        let p = position.clamp(0.0, (len - 1) as f32);
+        let i0 = p as usize;
+        Self {
+            i0,
+            i1: (i0 + 1).min(len - 1),
+            t: p - i0 as f32,
+        }
+    }
 }
