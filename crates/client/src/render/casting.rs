@@ -407,6 +407,32 @@ pub(crate) fn draw_statuses(
                     Paint::glaze(Material::Glow(0xf2fcff), 0.7),
                 );
             }
+            Status::Staked => {
+                orb_ring(p, base, 0.3, 0x3a2c1c, 0.5);
+                for shaft in 0..3 {
+                    let angle = shaft as f32 * TAU / 3.0 + 0.5;
+                    let foot = (base.0 + angle.cos() * 0.3, base.1 + angle.sin() * 0.3);
+                    let lean = (angle.cos() * 0.1, angle.sin() * 0.1);
+                    for (step, color) in [0x8a6238, 0x8a6238, 0xe0644a].into_iter().enumerate() {
+                        let up = step as f32;
+                        let x = foot.0 + lean.0 * up;
+                        let y = foot.1 + lean.1 * up;
+                        let z = base.2 + up * 0.14;
+                        let thick = if step == 2 { 0.045 } else { 0.022 };
+                        draw_box(
+                            p,
+                            (x - thick, y - thick, z),
+                            (x + thick, y + thick, z + 0.15),
+                            Paint::of(Material::Glow(color)),
+                        );
+                    }
+                }
+            }
+            Status::Poised => {
+                let beat = (time_secs * 7.0).sin() * 0.5 + 0.5;
+                orb_ring(p, base, 0.46, 0xc22a18, 0.35 + beat * 0.3);
+                orb_ring(p, base, 0.3 + beat * 0.1, 0xffb03a, 0.35);
+            }
             Status::Charged => {
                 let beat = (time_secs * 9.0).floor();
                 for crack in 0..7 {

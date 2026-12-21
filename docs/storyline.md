@@ -211,7 +211,8 @@ Furnaces, anvils, coal, and T2 (steel) smelting already ship. Everything else us
 `crates/server/src/world/tests/barrow.rs`. Deviations from the plan below:
 
 - B2 `ward` also pays 100 Crafting xp, and B3 `wake` 150 Defence and 100 Hitpoints xp.
-- B4 `thane` needs combat level 15, not 12. The Thane is level 30 with 90 hp, 5 damage,
+- B4 `thane` needs combat level 15, not 12. The Thane is level 30 with 80 hp, 5 damage
+  (every fourth swing he mends by the damage he deals),
   16 accuracy and 10 defence: the numbers below were written before the wights (level 27)
   and would have made him weaker than they are. At combat 15 in iron he takes about half a
   minute and three cooked fish.

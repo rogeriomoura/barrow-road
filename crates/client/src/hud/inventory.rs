@@ -8,6 +8,7 @@ use crate::hud::bank::{
 };
 use crate::hud::buttons::hud_buttons;
 use crate::hud::equipment::{equipment_chrome, equipment_hover, gear_parts, slot_gear};
+use crate::hud::fight::fight_hover;
 use crate::hud::journal::journal_hover;
 use crate::hud::menus::{article, examine_item, MenuAct, MenuRow};
 use crate::hud::mixbook::{mixbook_action, mixbook_hover};
@@ -433,6 +434,10 @@ pub(crate) fn hover_at(
         found => return found,
     }
     match stones_hover(layout, you, position) {
+        ItemHover::Nothing => {}
+        found => return found,
+    }
+    match fight_hover(layout, you, position) {
         ItemHover::Nothing => {}
         found => return found,
     }

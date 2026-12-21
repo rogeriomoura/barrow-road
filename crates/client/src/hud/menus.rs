@@ -152,7 +152,9 @@ fn examine_actor(kind: &str, name: &str) -> String {
         "captain" => "The captain who holds the camp.".into(),
         "boar" => "A boar, thick through the shoulder.".into(),
         "rat" => "A rat nosing through the straw.".into(),
-        "skeleton" => "Bones that have not lain down.".into(),
+        "skeleton" => {
+            "Bones that have not lain down. When it draws back, step away as the blow falls.".into()
+        }
         "fox" => "A red fox with an eye on the farm's hens.".into(),
         "dire wolf" => "A grey wolf the size of a pony. It hunts around the old tower.".into(),
         "bandit brute" => {
@@ -161,7 +163,9 @@ fn examine_actor(kind: &str, name: &str) -> String {
         "bear" => "A brown bear at the forest edge. It wants to be left alone.".into(),
         "barrow spider" => "It nests in the black seam beside the barrow.".into(),
         "barrow wight" => "Old bones in rusted mail. It will not let the barrow's coal go.".into(),
-        "hollow thane" => "Lord of the mound, dug up and angry about it.".into(),
+        "hollow thane" => {
+            "Lord of the mound, dug up and angry. His reach mends him; step away from it.".into()
+        }
         "marshal" => "The marshal of the town.".into(),
         "townsfolk" => format!("{name} lives in town."),
         "miller" => "Hob keeps the mill.".into(),

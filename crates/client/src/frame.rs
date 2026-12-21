@@ -10,6 +10,7 @@ use crate::hud::chat::{paint_log, paint_say_bar};
 use crate::hud::create::paint_create;
 use crate::hud::death::paint_death;
 use crate::hud::dialogue::paint_dialogue;
+use crate::hud::fight::paint_fight;
 use crate::hud::hover::paint_hover;
 use crate::hud::menus::{paint_menu, ActionMenu};
 use crate::hud::minimap::paint_map;
@@ -110,6 +111,7 @@ pub(crate) fn paint(
     if let Some(you) = view.you.as_ref() {
         let book_open = sheet == Some(Sheet::Mixes);
         paint_stones(canvas, &layout, you, cursor, book_open);
+        paint_fight(canvas, &layout, you, cursor);
         paint_bank(canvas, &layout, you, view.bank_desk);
         paint_sheet(canvas, &layout, you, sheet, view.journal_scroll);
     }

@@ -5,6 +5,7 @@ use crate::proto::{
     xp_for_level, Channel, Gear, ItemKind, QuestId, QuestStage, ResourceKind, SideStage,
     SKILL_NAMES,
 };
+use crate::styles::{FightStyle, VIGOUR_MAX};
 
 use crate::world::bank::stow;
 use crate::world::gathering::NODE_DOWN;
@@ -24,6 +25,8 @@ impl World {
                 }
                 self.set_down(id, (x, y));
             }
+            ["time", face] => self.dev_time(id, face, None),
+            ["time", face, day] => self.dev_time(id, face, Some(day)),
             ["give", kind, rest @ ..] => {
                 let number = |at: usize, default: u32| {
                     rest.get(at).and_then(|n| n.parse().ok()).unwrap_or(default)
@@ -130,10 +133,36 @@ impl World {
                     _ => self.log(id, Channel::System, "Dev: ::cast flame,tide,spark npc_id"),
                 }
             }
+            ["style", style] => match parse::<FightStyle>(style) {
+                Some(style) => self.set_style(id, style),
+                None => self.log(
+                    id,
+                    Channel::System,
+                    "Dev: ::style balanced|accurate|aggressive|defensive",
+                ),
+            },
+            ["vigour", amount] => {
+                if let (Ok(amount), Some(player)) =
+                    (amount.parse::<u32>(), self.players.get_mut(&id))
+                {
+                    player.vigour = amount.min(VIGOUR_MAX);
+                }
+            }
+            ["special"] => self.special(id),
+            ["use", slot] => {
+                if let Ok(slot) = slot.parse() {
+                    self.use_slot(id, slot);
+                }
+            }
+            ["fight", npc] => {
+                if let Ok(npc) = npc.parse() {
+                    self.attack(id, npc);
+                }
+            }
             _ => self.log(
                 id,
                 Channel::System,
-                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::bank kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::stones mix, ::cast mix npc, ::loose shape",
+                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::bank kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::stones mix, ::cast mix npc, ::loose shape, ::style name, ::vigour n, ::special, ::use slot, ::fight npc, ::time HH:MM [plain|market|chapel]",
             ),
         }
     }

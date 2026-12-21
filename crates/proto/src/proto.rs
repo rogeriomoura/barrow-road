@@ -1,10 +1,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::casting::{Element, Shape, Status};
+use crate::clock::GameTime;
 use crate::gear::{GearSlot, Worn};
 use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
 use crate::settings::{SettingKey, Settings};
+use crate::styles::{FightStyle, FightView};
 
 pub const TICK_MS: u64 = 600;
 
@@ -362,6 +364,10 @@ pub enum ClientMsg {
     Deposit { slot: u8, count: u32 },
     #[serde(rename = "withdraw")]
     Withdraw { piece: Gear, count: u32 },
+    #[serde(rename = "style")]
+    Style { style: FightStyle },
+    #[serde(rename = "special")]
+    Special,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -402,6 +408,9 @@ pub struct Snapshot {
     pub casts: Vec<CastView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<GroundMark>,
+    /// The hour of the world, the same for everyone.
+    #[serde(default)]
+    pub time: GameTime,
 }
 
 /// A status lying on a tile: a puddle left by a tide bolt soaks whoever
@@ -543,6 +552,8 @@ pub struct SelfView {
     /// What the bank holds, sent only while it is open.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bank: Vec<SlotState>,
+    #[serde(default)]
+    pub fight: FightView,
 }
 
 /// Another player or an NPC inside the view window.
@@ -657,6 +668,7 @@ mod tests {
                 imbue: vec![],
                 mixes: vec![],
                 bank: vec![],
+                fight: FightView::default(),
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -687,6 +699,7 @@ mod tests {
             fires: vec![],
             casts: vec![],
             marks: vec![],
+            time: GameTime::default(),
         }));
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -775,6 +788,21 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Skill::Casting).unwrap(),
             r#""casting""#
+        );
+    }
+
+    #[test]
+    fn style_and_special_match_the_server_line() {
+        let style = ClientMsg::Style {
+            style: FightStyle::Defensive,
+        };
+        assert_eq!(
+            serde_json::to_string(&style).unwrap(),
+            r#"{"op":"style","style":"defensive"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ClientMsg::Special).unwrap(),
+            r#"{"op":"special"}"#
         );
     }
 
@@ -875,6 +903,7 @@ mod tests {
                 imbue: vec![],
                 mixes: vec![],
                 bank: vec![],
+                fight: FightView::default(),
             },
             others: vec![],
             npcs: vec![],
@@ -894,16 +923,19 @@ mod tests {
             fires: vec![],
             casts: vec![],
             marks: vec![],
+            time: GameTime::default(),
         })))
         .unwrap();
         let object = value.as_object_mut().unwrap();
         object.remove("ground");
         object.remove("resources");
+        object.remove("time");
         let ServerMsg::Snapshot(back) = serde_json::from_value(value).unwrap() else {
             panic!("expected snapshot");
         };
         assert!(back.ground.is_empty());
         assert!(back.resources.is_empty());
+        assert_eq!(back.time.face(), "12:00");
     }
 
     #[test]
