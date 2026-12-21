@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::command::Command;
 use crate::proto::TICK_MS;
-use crate::world::World;
+use crate::world::{Clock, World};
 
 const SLICE: Duration = Duration::from_millis(50);
 
@@ -57,6 +57,7 @@ pub fn launch(saves: PathBuf) -> Sim {
 
 fn world_loop(rx: Receiver<Command>, saves: PathBuf, running: Arc<AtomicBool>) {
     let mut world = World::new(saves);
+    world.wind(Clock::from_env());
     let tick = Duration::from_millis(TICK_MS);
     let mut deadline = Instant::now() + tick;
     while running.load(Ordering::SeqCst) {

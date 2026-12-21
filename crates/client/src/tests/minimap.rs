@@ -4,6 +4,7 @@ use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::Camera;
+use crate::hud::clock::clock_plate;
 use crate::hud::minimap::{
     actor_ink, follow_map, map_chrome, map_ink, map_pick, paint_map, player_ink, player_origin,
     screen_basis, screen_offset, terrain_ink, world_offset, MapChrome, MapPick, NEEDLE,
@@ -28,6 +29,41 @@ fn the_compass_sits_above_the_minimap_in_the_top_right() {
     let map_top = chrome.map.1 - chrome.map_r;
     assert!(map_top - compass_bottom >= 4);
     assert!(chrome.map.1 + chrome.map_r < layout(1100, 760).view_h);
+}
+
+#[test]
+fn the_clock_sits_clear_of_the_compass_and_the_map() {
+    for window in [(720, 480), (1100, 760), (1600, 1000)] {
+        let view_w = layout(window.0, window.1).view_w;
+        let (chrome, plate) = (map_chrome(view_w), clock_plate(view_w));
+        assert!(plate.x + plate.w <= chrome.compass.0 - chrome.compass_r - 7);
+        for (x, y) in [
+            (plate.x, plate.y + plate.h),
+            (plate.x + plate.w, plate.y + plate.h),
+        ] {
+            assert!(!chrome.covers(PhysicalPosition::new(x as f64, y as f64)));
+        }
+    }
+}
+
+#[test]
+fn the_clock_shows_the_hour_the_server_sends() {
+    let mut view = tiny_world();
+    let paint = |view: &View| {
+        let layout = layout(1100, 760);
+        let mut frame = vec![BG; 1100 * 760];
+        let mut canvas = Canvas {
+            buffer: &mut frame,
+            width: 1100,
+            height: 760,
+        };
+        paint_map(&mut canvas, view, &Camera::new(), &layout, Instant::now());
+        frame
+    };
+    assert_eq!(view.time.face(), "12:00");
+    let noon = paint(&view);
+    view.time.minute = 23 * 60;
+    assert_ne!(noon, paint(&view), "the sun gives way to a moon");
 }
 
 #[test]
