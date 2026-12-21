@@ -1,39 +1,53 @@
 # Barrow Road
 
-A small multiplayer role-playing game written in Rust. A tick-based server runs the world: a valley with a town, a keep, a barrow full of the restless dead, mines, a forge, a mill and a farmstead. A software-rendered 3D client draws it. The play feel is inspired by old-school point-and-click MMOs: click a tile to walk there, fight on a 600 ms tick, train skills, and follow quest chains told through NPC dialogue.
+A small multiplayer role-playing game in Rust. One server holds a hand-built valley. The client draws it in software, with no GPU. Click a tile to walk there. The world answers on a 600 ms tick.
+
+<p align="center">
+  <img src="docs/images/valley.jpg" width="100%" alt="A timber farmstead and fenced fields in a green valley, with a pond, blue mountains, and a cloudy sky">
+  <br>
+  <em>The farm, on the south road. The ridge sits behind it.</em>
+</p>
+
+<p align="center">
+  <img src="docs/images/town.jpg" width="100%" alt="The walled market and chapel, framed by pines, with quest marks over the townsfolk">
+  <br>
+  <em>The market, through the pines. A gold mark means a quest.</em>
+</p>
+
+<p align="center">
+  <img src="docs/images/keep.jpg" width="100%" alt="A crenellated stone keep beside a pine wood, with the river in front and hills behind">
+  <br>
+  <em>The keep, over the river.</em>
+</p>
+
+<p align="center">
+  <img src="docs/images/forge.jpg" width="100%" alt="A quarry forge: two cottages, a lit furnace, an anvil, and ore rocks, with pines and hills behind">
+  <br>
+  <em>The quarry forge. Ore in the rock, a fire in the furnace, an anvil in the yard.</em>
+</p>
 
 Barrow Road is an original game. It is not affiliated with or endorsed by Jagex or the makers of RuneScape or RuneLite, and it uses none of their code, art, names, or lore.
 
-## Features
+## What you can do
 
-- **Authoritative tick server.** One world thread advances the game every 600 ms; clients only send intents (walk, attack, talk, gather, make).
-- **Skills:** Attack, Strength, Defence, Hitpoints, Ranged, Woodcutting, Mining, Fishing, Woodworking, Blacksmithing, Cooking and Crafting, with xp drops and level-ups.
-- **Gathering and crafting:**
-  - Every tree can be felled; trees come in pale, thorn and ironwood tiers.
-  - Copper, tin, iron and coal are smelted into bronze, iron and steel bars at a furnace, and bars are smithed into blades, mail, helms, greaves and shields at an anvil.
-  - Hides are stitched into caps, chaps and bodies anywhere; studded and scaled leather add an iron or steel bar.
-  - Bows and arrows are fletched; fish are cooked over a fire.
-  - Stackable items (coins, arrows, hides, ores, logs...) always pile into one bag slot, with no limit short of four billion.
-- **Quests:** a main quest plus side quests, including the four-part *Sela's Forge* arc where each quest unlocks the next. Every quest pays xp in the skills it exercises. NPCs with a quest show a gold `!`, or a `?` when you can hand one in.
-- **Dialogue:** numbered answers you can click or pick with the number keys.
-- **Combat:**
-  - Hitsplats, and mobs from level-3 rats to level-27 barrow wights. Some hunt you; foxes and bears only fight back.
-  - Higher-tier ore is guarded: copper and tin sit in a pit by town, iron by the ruined watchtower among bandit brutes and dire wolves, and coal on the barrow mound among wights and spiders.
-  - Five gear slots (weapon, body, head, shield, legs). Each piece has melee and ranged accuracy, strength and defence bonuses, shown on the equipment sheet and in its hover tooltip.
-  - Heavy armour (metal) spoils your aim with a bow; light armour (hide) gets in the way of a blade.
-  - Iron and studded gear needs level 10, steel and scaled level 20: Attack for blades, Ranged for bows, Defence for armour.
-  - Auto-retaliate (on by default, in the settings tab): when something attacks you while you stand or work a node, you fight back.
-  - Worn weapons and mail show on your character, tinted by metal.
-  - Kill loot is visible to the killer first; items you drop are visible to everyone at once and vanish after 60 seconds.
-- **A hand-built valley:** a walled town with a market, well and chapel, a crenellated keep, the barrow mound and its crypt, a graveyard field, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower and a farmstead.
-- **Software 3D renderer:** no GPU required. It is multithreaded, renders at Retina resolution, and caches static scenery.
+- **Walk, talk, and fight on a tick.** One world thread advances the game every 600 ms. Clients only send intents: walk, attack, talk, gather, make.
+- **Train twelve skills.** Attack, Strength, Defence, Hitpoints, Ranged, Woodcutting, Mining, Fishing, Woodworking, Blacksmithing, Cooking, and Crafting. The client shows xp drops and level-ups.
+- **Cut, mine, fish, and make.**
+  - Trees come in pale, thorn, and ironwood. Copper, tin, iron, and coal smelt into bronze, iron, and steel bars at a furnace, and bars are smithed into blades, mail, helms, greaves, and shields at an anvil.
+  - Hides are stitched into caps, chaps, and bodies anywhere. Studded and scaled leather add an iron or steel bar.
+  - Bows and arrows are fletched. Fish are cooked over a fire.
+  - Stackable items (coins, arrows, hides, ores, logs, and the rest) pile into one bag slot, up to four billion.
+- **Follow quests.** A main quest, side quests, and the four-part *Sela's Forge* arc, where each quest unlocks the next. Every quest pays xp in the skills it exercises. Someone with a quest shows a gold `!`, or a `?` when you can hand one in. Answers are numbered: click one, or press its number.
+- **Wear what you smith.** Five slots: weapon, body, head, shield, legs. Each piece has melee and ranged accuracy, strength, and defence, shown on the equipment sheet and in its tooltip. Heavy metal armour spoils a bow shot. Light hide armour gets in the way of a blade. Iron and studded gear needs level 10, steel and scaled level 20: Attack for blades, Ranged for bows, Defence for armour. Auto-retaliate is on by default (settings tab): if something hits you while you stand or work a node, you fight back. Worn weapons and mail show on your character, tinted by metal.
+- **Meet the valley.** A walled town with a market, well, and chapel. A crenellated keep. The barrow mound and its crypt. A graveyard, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower, and the farm. Higher-tier ore is guarded: copper and tin in a pit by town, iron by the ruined watchtower, coal on the barrow mound.
+- **Fight things that fight back.** Hitsplats, from level-3 rats up to level-27 barrow wights. Some hunt you. Foxes and bears only fight back. Kill loot is visible to the killer first. Items you drop are visible to everyone at once and vanish after 60 seconds.
 
-See [docs/storyline.md](docs/storyline.md) for the quest arcs and [docs/roadmap.md](docs/roadmap.md) for what comes next.
+The quest arcs are in [docs/storyline.md](docs/storyline.md). What comes next is in [docs/roadmap.md](docs/roadmap.md).
 
 ## Requirements
 
 - Rust (stable, 2021 edition) and Cargo. Install with [rustup](https://rustup.rs).
-- macOS, Linux or Windows. The client opens a window through `winit` and draws with `softbuffer`; development happens mostly on macOS.
+- macOS, Linux, or Windows. The client opens a window through `winit` and draws with `softbuffer`. Development happens mostly on macOS.
 
 ## Quick start
 
@@ -51,7 +65,7 @@ Start a client in another terminal, with a player name and the server address:
 cargo run --release --bin client -- Ada 127.0.0.1:7070
 ```
 
-Run more clients with different names to play together. A name is 1-12 letters, digits or underscores and starts with a letter.
+Run more clients with different names to play together. A name is 1-12 letters, digits, or underscores, and starts with a letter.
 
 ### Server settings
 
@@ -67,18 +81,18 @@ There are no accounts or passwords yet: anyone who can reach the server can join
 
 | Input | Action |
 | --- | --- |
-| Left click | Walk to a tile, or do the default action on a person, mob, item, tree, rock, furnace or anvil |
+| Left click | Walk to a tile, or do the default action on a person, mob, item, tree, rock, furnace, or anvil |
 | Right click | Open the action menu (talk, attack, chop, mine, smelt, examine, take...) |
 | Middle drag, arrow keys, two-finger trackpad scroll or rotate | Turn and tilt the camera |
 | Mouse wheel, trackpad pinch | Zoom the camera |
 | Click the compass | Face north |
-| Cmd/Ctrl `+` `-` `0` | Scale the interface up, down or back to default |
+| Cmd/Ctrl `+` `-` `0` | Scale the interface up, down, or back to default |
 | Type, then Enter | Say something in chat |
 | `1`-`9` | Pick a dialogue answer |
 | Space or Enter | Continue a dialogue that has one answer |
 | Esc | Leave a dialogue |
 | `1` (with chat empty, no dialogue open) | Eat food |
-| Tabs at the bottom right | Inventory, equipment, skills, quests and settings |
+| Tabs at the bottom right | Inventory, equipment, skills, quests, and settings |
 | Drag in the bag | Rearrange items |
 | Right-click a bag item, Drop | Drop the whole stack on your tile |
 | Shift-click a bag item | Drop it at once |
@@ -91,9 +105,9 @@ The repository is a Cargo workspace:
 
 | Crate | Package | What it holds |
 | --- | --- | --- |
-| `crates/proto` | `barrow-proto` | Types shared by both sides: the wire protocol, items, skills and xp, the tile legend, animation poses and the quest table |
+| `crates/proto` | `barrow-proto` | Types shared by both sides: the wire protocol, items, skills and xp, the tile legend, animation poses, and the quest table |
 | `crates/server` | `barrow-road` | The server binary and all game rules (`world/`: NPCs, combat, movement, items, skills, gathering, crafting, quests, saves) and the map |
-| `crates/client` | `barrow-client` | The `client` binary: input, the software rasterizer (`render/`), the HUD (`hud/`) and item icons (`icons/`) |
+| `crates/client` | `barrow-client` | The `client` binary: input, the software rasterizer (`render/`), the HUD (`hud/`), and item icons (`icons/`) |
 
 [AGENTS.md](AGENTS.md) has a module-by-module map and says which files to touch for which kind of change.
 
@@ -105,7 +119,7 @@ cargo test --release
 cargo fmt --all -- --check
 ```
 
-The client can also render a single frame to a PNG without opening a window, which is how visual changes get reviewed:
+The client can render a single frame to a PNG without opening a window, which is how visual changes get reviewed:
 
 ```sh
 BARROW_DEV=1 BARROW_ADDR=127.0.0.1:7171 BARROW_SAVES=target/devsaves ./target/release/barrow-road &
