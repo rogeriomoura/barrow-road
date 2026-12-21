@@ -278,3 +278,42 @@ fn shift_releasing_a_bag_slot_drops_it_instead_of_using_it() {
         UiAction::Drop(_)
     ));
 }
+
+#[test]
+fn a_hide_offers_cap_chaps_and_body_up_to_the_crafting_tier() {
+    let mut you = shopper(None);
+    let crafts = |you: &barrow_proto::proto::SelfView| -> Vec<String> {
+        bag_menu(you, 1)
+            .iter()
+            .filter(|row| matches!(row.act, MenuAct::Make { .. }))
+            .map(MenuRow::plain)
+            .collect()
+    };
+    assert_eq!(
+        crafts(&you),
+        vec!["Craft a hide cap", "Craft hide chaps", "Craft a hide body"]
+    );
+    you.skills.push(SkillState {
+        skill: Skill::Crafting,
+        level: 15,
+        xp: 0,
+    });
+    assert_eq!(crafts(&you).len(), 3);
+    you.slots.push(SlotState {
+        index: 6,
+        kind: ItemKind::IronBar,
+        count: 1,
+        tier: 0,
+        grade: 0,
+    });
+    let rows = crafts(&you);
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[5], "Craft a studded body");
+    assert!(bag_menu(&you, 1).iter().any(|row| matches!(
+        row.act,
+        MenuAct::Make {
+            recipe: Recipe::HideBody,
+            tier: 1
+        }
+    )));
+}

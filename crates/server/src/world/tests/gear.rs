@@ -5,7 +5,7 @@ use crate::proto::{xp_for_level, Gear, ItemKind, Recipe};
 
 use crate::world::items::Stack;
 use crate::world::npcs::ID_RAT;
-use crate::world::skills::{BLACKSMITHING, RANGED};
+use crate::world::skills::{BLACKSMITHING, CRAFTING, RANGED};
 use crate::world::tests::{count, give, heard, place, world};
 
 fn piece(kind: ItemKind, tier: u8, grade: u8) -> Gear {
@@ -139,4 +139,68 @@ fn worn_slots_save_and_an_old_save_has_none() {
     assert_eq!(player.worn, Default::default());
     assert_eq!(player.xp[RANGED], 0);
     assert_eq!(world.skill_level(bea, RANGED), 1);
+}
+
+#[test]
+fn hides_become_light_armour_anywhere_and_studded_work_needs_crafting_and_a_bar() {
+    let mut world = world("gear_hide");
+    let id = world.connect("Ada").unwrap().id;
+    place(&mut world, id, 60, 50);
+    give(&mut world, id, 1, ItemKind::Hide, 8, 0, 0);
+    world.make(id, Recipe::HideBody, 0);
+    world.make(id, Recipe::HideChaps, 0);
+    world.make(id, Recipe::HideCap, 0);
+    assert_eq!(count(&world, id, ItemKind::Hide), 2);
+    for kind in [ItemKind::HideBody, ItemKind::HideChaps, ItemKind::HideCap] {
+        assert_eq!(count(&world, id, kind), 1, "{kind:?}");
+    }
+    assert!(heard(&world, id, "You cut and stitch a crude hide body."));
+    assert!(heard(
+        &world,
+        id,
+        "You cut and stitch a pair of crude hide chaps."
+    ));
+    assert_eq!(world.players[&id].xp[CRAFTING], 35 + 25 + 15);
+
+    world.make(id, Recipe::HideCap, 1);
+    assert!(heard(
+        &world,
+        id,
+        "You need level 15 Crafting to work studded leather."
+    ));
+    world.players.get_mut(&id).unwrap().xp[CRAFTING] = xp_for_level(18);
+    world.make(id, Recipe::HideCap, 1);
+    assert!(heard(
+        &world,
+        id,
+        "You need a hide and an iron bar for a hide cap."
+    ));
+    give(&mut world, id, 9, ItemKind::IronBar, 1, 0, 0);
+    world.make(id, Recipe::HideCap, 1);
+    assert!(heard(&world, id, "You cut and stitch a plain studded cap."));
+    assert_eq!(count(&world, id, ItemKind::IronBar), 0);
+    assert_eq!(count(&world, id, ItemKind::Hide), 1);
+}
+
+#[test]
+fn heavy_armour_lowers_bow_accuracy_and_light_armour_lowers_blade_accuracy() {
+    let mut world = world("gear_classes");
+    let id = world.connect("Ada").unwrap().id;
+    {
+        let player = world.players.get_mut(&id).unwrap();
+        player.weapon = Some(piece(ItemKind::Bow, 0, 0));
+        player.armor = Some(piece(ItemKind::Mail, 0, 0));
+        player.worn.head = Some(piece(ItemKind::Helm, 0, 0));
+    }
+    assert_eq!(world.gear_stats_of(id).ranged_accuracy, 2 - 3 - 1);
+    {
+        let player = world.players.get_mut(&id).unwrap();
+        player.armor = Some(piece(ItemKind::HideBody, 0, 0));
+        player.worn.head = Some(piece(ItemKind::HideCap, 0, 0));
+    }
+    let light = world.gear_stats_of(id);
+    assert_eq!(light.ranged_accuracy, 2 + 1);
+    assert_eq!(light.melee_accuracy, -2 - 1);
+    world.players.get_mut(&id).unwrap().weapon = Some(piece(ItemKind::Blade, 0, 0));
+    assert_eq!(world.gear_stats_of(id).melee_accuracy, 1 - 2 - 1);
 }

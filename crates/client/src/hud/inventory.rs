@@ -15,8 +15,8 @@ use crate::hud::status::status_hover;
 use crate::hud::widgets::{inset, paint_well};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
-    bar_of, item_title, metal_word, piece_label, skill_level_of, smelt_inputs, tier_need,
-    wood_word, worn_gear, worn_in,
+    bar_of, hide_word, item_title, metal_word, piece_label, skill_level_of, smelt_inputs,
+    tier_need, wood_word, worn_gear, worn_in,
 };
 use crate::layout::{HitBox, Layout, INV_COLS, INV_ROWS, SAY_BAND, SLOT_PX};
 use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
@@ -116,6 +116,34 @@ fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
             }
         }
         ItemKind::Fish => rows.push(craft_row("Cook the fish", Recipe::Cook, 0)),
+        ItemKind::Hide => {
+            let level = skill_level_of(you, Skill::Crafting);
+            let has = |kind: ItemKind| you.slots.iter().any(|slot| slot.kind == kind);
+            for tier in 0..3u8 {
+                if level < tier_need(tier) {
+                    break;
+                }
+                if tier > 0 && !has(bar_of(tier)) {
+                    continue;
+                }
+                let hide = hide_word(tier);
+                rows.push(craft_row(
+                    &format!("Craft {} {hide} cap", article(hide)),
+                    Recipe::HideCap,
+                    tier,
+                ));
+                rows.push(craft_row(
+                    &format!("Craft {hide} chaps"),
+                    Recipe::HideChaps,
+                    tier,
+                ));
+                rows.push(craft_row(
+                    &format!("Craft {} {hide} body", article(hide)),
+                    Recipe::HideBody,
+                    tier,
+                ));
+            }
+        }
         ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => {
             let level = skill_level_of(you, Skill::Blacksmithing);
             if let Some(tier) = (0..3u8).find(|&tier| bar_of(tier) == item.kind) {

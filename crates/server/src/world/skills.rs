@@ -10,6 +10,7 @@ pub(crate) const WOODWORKING: usize = 7;
 pub(crate) const BLACKSMITHING: usize = 8;
 pub(crate) const COOKING: usize = 9;
 pub(crate) const RANGED: usize = 10;
+pub(crate) const CRAFTING: usize = 11;
 
 impl World {
     pub(crate) fn skill_level(&self, id: u64, index: usize) -> i32 {
@@ -69,6 +70,7 @@ pub(crate) fn skills() -> [Skill; SKILL_COUNT] {
         Skill::Blacksmithing,
         Skill::Cooking,
         Skill::Ranged,
+        Skill::Crafting,
     ]
 }
 

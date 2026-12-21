@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::gear::{all_worn, slot_of, GearSlot};
 use crate::proto::{Channel, Gear, ItemKind, SlotState, TICK_MS};
 
-use crate::world::crafting::{grade_name, metal_name, wood_name};
+use crate::world::crafting::{grade_name, hide_name, metal_name, wood_name};
 use crate::world::{Intent, Player, World};
 
 pub(crate) const STARTING_COINS: u32 = 15;
@@ -520,6 +520,9 @@ pub(crate) fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::Helm => "helm",
         ItemKind::Greaves => "greaves",
         ItemKind::Shield => "shield",
+        ItemKind::HideCap => "hide cap",
+        ItemKind::HideBody => "hide body",
+        ItemKind::HideChaps => "hide chaps",
     }
 }
 
@@ -545,6 +548,8 @@ pub(crate) fn item_phrase(kind: ItemKind, count: u32) -> String {
         (ItemKind::Arrow, n) => format!("{n} arrows"),
         (ItemKind::Greaves, 1) => "a pair of greaves".into(),
         (ItemKind::Greaves, n) => format!("{n} pairs of greaves"),
+        (ItemKind::HideChaps, 1) => "a pair of hide chaps".into(),
+        (ItemKind::HideChaps, n) => format!("{n} pairs of hide chaps"),
         (kind, 1) => {
             let name = item_name(kind);
             let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
@@ -571,7 +576,10 @@ pub(crate) fn stackable(kind: ItemKind) -> bool {
         | ItemKind::Bow
         | ItemKind::Helm
         | ItemKind::Greaves
-        | ItemKind::Shield => false,
+        | ItemKind::Shield
+        | ItemKind::HideCap
+        | ItemKind::HideBody
+        | ItemKind::HideChaps => false,
         ItemKind::Coin
         | ItemKind::Meat
         | ItemKind::Hide
@@ -795,6 +803,12 @@ pub(crate) fn gear_phrase(gear: &Gear) -> String {
             )
         }
         ItemKind::Bow => format!("{} {} bow", grade_name(gear.grade), wood_name(gear.tier)),
+        ItemKind::HideCap | ItemKind::HideBody | ItemKind::HideChaps => format!(
+            "{} {} {}",
+            grade_name(gear.grade),
+            hide_name(gear.tier),
+            item_name(gear.kind).trim_start_matches("hide ")
+        ),
         _ => item_name(gear.kind).into(),
     }
 }

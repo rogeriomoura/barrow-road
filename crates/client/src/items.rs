@@ -31,6 +31,9 @@ pub(crate) fn item_title(kind: ItemKind) -> &'static str {
         ItemKind::Helm => "Helm",
         ItemKind::Greaves => "Greaves",
         ItemKind::Shield => "Shield",
+        ItemKind::HideCap => "Hide cap",
+        ItemKind::HideBody => "Hide body",
+        ItemKind::HideChaps => "Hide chaps",
     }
 }
 
@@ -38,6 +41,12 @@ pub(crate) fn gear_label(gear: &Gear) -> String {
     let piece = item_title(gear.kind).to_lowercase();
     match gear.kind {
         ItemKind::Bow => format!("{} {} bow", grade_word(gear.grade), wood_word(gear.tier)),
+        ItemKind::HideCap | ItemKind::HideBody | ItemKind::HideChaps => format!(
+            "{} {} {}",
+            grade_word(gear.grade),
+            hide_word(gear.tier),
+            piece.trim_start_matches("hide ")
+        ),
         kind if slot_of(kind).is_some() => format!(
             "{} {} {piece}",
             grade_word(gear.grade),
@@ -111,6 +120,14 @@ pub(crate) fn smelt_inputs(tier: u8) -> &'static [ItemKind] {
         0 => &[ItemKind::Ore, ItemKind::TinOre],
         1 => &[ItemKind::IronOre],
         _ => &[ItemKind::IronOre, ItemKind::Coal],
+    }
+}
+
+pub(crate) fn hide_word(tier: u8) -> &'static str {
+    match tier {
+        0 => "hide",
+        1 => "studded",
+        _ => "scaled",
     }
 }
 

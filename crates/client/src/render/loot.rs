@@ -602,6 +602,25 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 flat(0x9aa4ae),
             );
         }
+        ItemKind::HideCap | ItemKind::HideBody | ItemKind::HideChaps => {
+            let (size, rest) = match spot.kind {
+                ItemKind::HideBody => ((0.09, 0.07, 0.03), 0.0),
+                ItemKind::HideChaps => ((0.1, 0.03, 0.022), 0.035),
+                _ => ((0.05, 0.05, 0.035), 0.0),
+            };
+            for side in [-rest, rest] {
+                draw_ellipsoid(
+                    p,
+                    at(0.0, side, 0.025),
+                    axes,
+                    k3(size),
+                    8,
+                    3,
+                    FULL_TURN,
+                    cloth(0x8a5a32),
+                );
+            }
+        }
         ItemKind::Bow => {
             draw_ellipsoid(
                 p,

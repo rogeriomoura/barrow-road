@@ -172,6 +172,7 @@ pub(crate) fn xp_color(skill: Skill) -> u32 {
         Skill::Blacksmithing => 0xc47a3a,
         Skill::Cooking => 0xe07a4a,
         Skill::Ranged => 0x8fc04a,
+        Skill::Crafting => 0xb88a5a,
     }
 }
 
@@ -188,6 +189,7 @@ pub(crate) fn skill_name(skill: Skill) -> &'static str {
         Skill::Blacksmithing => "Blacksmithing",
         Skill::Cooking => "Cooking",
         Skill::Ranged => "Ranged",
+        Skill::Crafting => "Crafting",
     }
 }
 

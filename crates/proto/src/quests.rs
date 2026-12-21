@@ -89,7 +89,11 @@ pub fn needs(id: QuestId) -> Needs {
 
 pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
     match id {
-        QuestId::Hides => &[(Skill::Strength, 120), (Skill::Hitpoints, 60)],
+        QuestId::Hides => &[
+            (Skill::Strength, 120),
+            (Skill::Hitpoints, 60),
+            (Skill::Crafting, 100),
+        ],
         QuestId::Lantern => &[(Skill::Hitpoints, 60)],
         QuestId::Herbs => &[(Skill::Attack, 80), (Skill::Hitpoints, 40)],
         QuestId::Locket => &[(Skill::Attack, 150), (Skill::Defence, 150)],

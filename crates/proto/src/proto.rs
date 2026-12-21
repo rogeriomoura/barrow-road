@@ -48,6 +48,9 @@ pub enum ItemKind {
     Helm,
     Greaves,
     Shield,
+    HideCap,
+    HideBody,
+    HideChaps,
 }
 
 impl ItemKind {
@@ -132,7 +135,7 @@ pub struct Dialogue {
     pub options: Vec<String>,
 }
 
-pub const SKILL_COUNT: usize = 11;
+pub const SKILL_COUNT: usize = 12;
 
 pub const SKILL_NAMES: [&str; SKILL_COUNT] = [
     "Attack",
@@ -146,6 +149,7 @@ pub const SKILL_NAMES: [&str; SKILL_COUNT] = [
     "Blacksmithing",
     "Cooking",
     "Ranged",
+    "Crafting",
 ];
 
 fn xp_steps(levels: std::ops::Range<u32>, mut points: u32) -> u32 {
@@ -209,6 +213,7 @@ pub enum Skill {
     Blacksmithing,
     Cooking,
     Ranged,
+    Crafting,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,6 +247,9 @@ pub enum Recipe {
     Helm,
     Greaves,
     Shield,
+    HideCap,
+    HideBody,
+    HideChaps,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

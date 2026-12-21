@@ -197,6 +197,9 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::Helm => "A metal helm with a nose guard.",
         ItemKind::Greaves => "Metal greaves to guard the legs.",
         ItemKind::Shield => "A round shield rimmed in metal.",
+        ItemKind::HideCap => "A close cap of stitched hide.",
+        ItemKind::HideBody => "A jerkin of stitched hide, light enough to draw a bow in.",
+        ItemKind::HideChaps => "Hide chaps, laced at the hip.",
     }
 }
 

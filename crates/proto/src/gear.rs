@@ -55,6 +55,9 @@ pub fn slot_of(kind: ItemKind) -> Option<GearSlot> {
         ItemKind::Helm => Some(GearSlot::Head),
         ItemKind::Shield => Some(GearSlot::Shield),
         ItemKind::Greaves => Some(GearSlot::Legs),
+        ItemKind::HideCap => Some(GearSlot::Head),
+        ItemKind::HideBody => Some(GearSlot::Body),
+        ItemKind::HideChaps => Some(GearSlot::Legs),
         ItemKind::Seal
         | ItemKind::Meat
         | ItemKind::Coin
@@ -77,6 +80,33 @@ pub fn slot_of(kind: ItemKind) -> Option<GearSlot> {
         | ItemKind::Coal
         | ItemKind::IronBar
         | ItemKind::SteelBar => None,
+    }
+}
+
+/// Heavy armour is hammered from bars and spoils a bow's aim; light armour
+/// is stitched from hides and gets in the way of a swing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmourClass {
+    Heavy,
+    Light,
+}
+
+impl ArmourClass {
+    pub fn name(self) -> &'static str {
+        match self {
+            ArmourClass::Heavy => "Heavy armour",
+            ArmourClass::Light => "Light armour",
+        }
+    }
+}
+
+pub fn class_of(kind: ItemKind) -> Option<ArmourClass> {
+    match kind {
+        ItemKind::Mail | ItemKind::Helm | ItemKind::Greaves | ItemKind::Shield => {
+            Some(ArmourClass::Heavy)
+        }
+        ItemKind::HideCap | ItemKind::HideBody | ItemKind::HideChaps => Some(ArmourClass::Light),
+        _ => None,
     }
 }
 
@@ -140,21 +170,38 @@ pub fn gear_stats(gear: Gear) -> GearStats {
         ItemKind::Mail => GearStats {
             melee_defence: 2 + 2 * t + g,
             ranged_defence: 1 + 2 * t + g,
+            ranged_accuracy: -3,
             ..zero
         },
         ItemKind::Helm => GearStats {
             melee_defence: 1 + t + h,
             ranged_defence: t + h,
+            ranged_accuracy: -1,
             ..zero
         },
         ItemKind::Greaves => GearStats {
             melee_defence: 1 + t + h,
             ranged_defence: 1 + t + h,
+            ranged_accuracy: -2,
             ..zero
         },
         ItemKind::Shield => GearStats {
             melee_defence: 2 + t + h,
             ranged_defence: 2 + t + h,
+            ranged_accuracy: -2,
+            ..zero
+        },
+        ItemKind::HideBody => GearStats {
+            melee_defence: 1 + t + g,
+            ranged_defence: 2 + 2 * t + g,
+            ranged_accuracy: 1,
+            melee_accuracy: -2,
+            ..zero
+        },
+        ItemKind::HideCap | ItemKind::HideChaps => GearStats {
+            melee_defence: t + h,
+            ranged_defence: 1 + t + h,
+            melee_accuracy: -1,
             ..zero
         },
         _ => zero,
@@ -221,6 +268,9 @@ mod tests {
             ItemKind::Helm,
             ItemKind::Greaves,
             ItemKind::Shield,
+            ItemKind::HideCap,
+            ItemKind::HideBody,
+            ItemKind::HideChaps,
         ] {
             let total = |tier, grade| {
                 let stats = gear_stats(piece(kind, tier, grade));
@@ -249,9 +299,42 @@ mod tests {
             .flatten(),
         );
         assert_eq!(stats.melee_defence, 2 + 1 + 2 + 1);
+        assert_eq!(stats.ranged_accuracy, -3 - 1 - 2 - 2);
         assert_eq!(stats.ranged_defence, 1 + 2 + 1);
         assert_eq!(stats.melee_strength, 2);
         let empty: Worn = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, Worn::default());
+    }
+
+    #[test]
+    fn heavy_armour_spoils_the_bow_and_light_armour_the_blade() {
+        for kind in [
+            ItemKind::Mail,
+            ItemKind::Helm,
+            ItemKind::Greaves,
+            ItemKind::Shield,
+        ] {
+            assert_eq!(class_of(kind), Some(ArmourClass::Heavy));
+            let stats = gear_stats(piece(kind, 2, 4));
+            assert!(
+                stats.ranged_accuracy < 0 && stats.melee_accuracy == 0,
+                "{kind:?}"
+            );
+        }
+        for kind in [ItemKind::HideCap, ItemKind::HideBody, ItemKind::HideChaps] {
+            assert_eq!(class_of(kind), Some(ArmourClass::Light));
+            let stats = gear_stats(piece(kind, 2, 4));
+            assert!(
+                stats.melee_accuracy < 0 && stats.ranged_accuracy >= 0,
+                "{kind:?}"
+            );
+            assert!(stats.ranged_defence > stats.melee_defence, "{kind:?}");
+        }
+        let mail = gear_stats(piece(ItemKind::Mail, 1, 2));
+        let hide = gear_stats(piece(ItemKind::HideBody, 1, 2));
+        assert!(mail.melee_defence > hide.melee_defence);
+        assert!(hide.ranged_defence > mail.ranged_defence);
+        assert_eq!(class_of(ItemKind::Blade), None);
+        assert_eq!(class_of(ItemKind::Bow), None);
     }
 }
