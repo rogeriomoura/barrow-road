@@ -3,6 +3,7 @@
 //! Players act in id order, then NPCs. A click only sets an intent. The tick
 //! checks distance, walls, quest stage, and whether the weapon is ready.
 
+mod casting;
 mod combat;
 mod crafting;
 mod dev;
@@ -27,12 +28,13 @@ use std::path::PathBuf;
 
 use tokio::sync::mpsc::{self, error::TrySendError};
 
+use crate::casting::Element;
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
-    level_for_xp, ActorView, Appearance, Channel, Dialogue, FireView, Gear, GroundItemView,
-    Hitsplat, ItemKind, Message, QuestProgress, QuestStage, Recipe, ResourceView, SelfView,
-    Snapshot, XpGain, SKILL_COUNT,
+    level_for_xp, ActorView, Appearance, CastView, Channel, Dialogue, FireView, Gear,
+    GroundItemView, Hitsplat, ItemKind, Message, QuestProgress, QuestStage, Recipe, ResourceView,
+    SelfView, Snapshot, XpGain, SKILL_COUNT,
 };
 
 use crate::gear::Worn;
@@ -66,6 +68,7 @@ pub(crate) enum Intent {
     None,
     Walk,
     Attack(u64),
+    Cast(u64),
     Talk(u64),
     Take(u64),
     Gather(u64),
@@ -104,6 +107,7 @@ pub(crate) struct Player {
     pub(crate) path: VecDeque<(i32, i32)>,
     pub(crate) attack_cooldown: u32,
     pub(crate) labor: u32,
+    pub(crate) stones: Vec<Element>,
     pub(crate) inbox: Vec<Message>,
     pub(crate) held_messages: Vec<Message>,
     pub(crate) outbound: mpsc::Sender<Snapshot>,
@@ -118,6 +122,7 @@ pub struct World {
     pub(crate) rng: u32,
     pub(crate) world_rng: u32,
     pub(crate) hits: Vec<Hitsplat>,
+    pub(crate) casts: Vec<CastView>,
     pub(crate) saved: HashMap<u64, String>,
     pub(crate) ground: Vec<GroundItem>,
     pub(crate) next_item_id: u64,
@@ -168,6 +173,7 @@ impl World {
             rng: 0x5eed_1234,
             world_rng: 0xA341_316C,
             hits: Vec::new(),
+            casts: Vec::new(),
             saved: HashMap::new(),
             ground: Vec::new(),
             next_item_id: 1,
@@ -220,6 +226,9 @@ impl World {
                 done,
             } => self.appear(player, appearance, done),
             Command::Respawn { player } => self.respawn_player(player),
+            Command::Stone { player, element } => self.queue(player, element),
+            Command::Unqueue { player } => self.unqueue(player),
+            Command::Cast { player, npc } => self.cast(player, npc),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -338,6 +347,7 @@ impl World {
                 path: VecDeque::new(),
                 attack_cooldown: 0,
                 labor: 0,
+                stones: Vec::new(),
                 inbox: Vec::new(),
                 held_messages: Vec::new(),
                 outbound,
@@ -389,11 +399,13 @@ impl World {
     /// One tick: players in id order, then NPCs, then respawns.
     pub fn step(&mut self) {
         self.hits.clear();
+        self.casts.clear();
         self.tick += 1;
         self.regrow();
         self.players_act();
         self.note_waystones();
         self.npcs_act();
+        self.weather_statuses();
         self.respawn();
         self.age_ground();
         self.age_fires();
@@ -434,6 +446,8 @@ impl World {
                 appearance: player.appearance,
                 shaped: player.shaped,
                 death: player.death.clone(),
+                stones: player.stones.clone(),
+                statuses: Vec::new(),
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -455,6 +469,7 @@ impl World {
                 armor: other.armor,
                 worn: other.worn,
                 appearance: other.appearance,
+                statuses: Vec::new(),
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
@@ -479,6 +494,7 @@ impl World {
                 armor: None,
                 worn: Worn::default(),
                 appearance: Appearance::default(),
+                statuses: npc.statuses.iter().map(|effect| effect.status).collect(),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);
@@ -527,6 +543,12 @@ impl World {
                 y: fire.y,
             })
             .collect();
+        let casts = self
+            .casts
+            .iter()
+            .filter(|cast| self.cast_visible(id, x, y, cast))
+            .cloned()
+            .collect();
         Some(Snapshot {
             tick: self.tick,
             you,
@@ -538,6 +560,7 @@ impl World {
             ground,
             resources,
             fires,
+            casts,
         })
     }
 
@@ -566,6 +589,7 @@ impl World {
             Intent::None => {}
             Intent::Walk => self.follow_path(id),
             Intent::Attack(npc_id) => self.pursue_attack(id, pos, npc_id, cooldown),
+            Intent::Cast(npc_id) => self.pursue_cast(id, pos, npc_id, cooldown),
             Intent::Talk(npc_id) => self.pursue_talk(id, pos, npc_id),
             Intent::Take(item) => self.pursue_take(id, pos, item),
             Intent::Gather(node) => self.pursue_gather(id, pos, node),
@@ -605,6 +629,7 @@ impl World {
         player.intent = Intent::None;
         player.path.clear();
         player.labor = 0;
+        player.stones.clear();
         self.log(id, Channel::Combat, "You wake up in town.");
         self.publish_player(id);
     }

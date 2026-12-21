@@ -11,6 +11,7 @@ pub(crate) mod quests;
 pub(crate) mod render;
 pub(crate) mod sheets;
 pub(crate) mod shop;
+pub(crate) mod stones;
 pub(crate) mod text;
 pub(crate) mod view;
 
@@ -83,6 +84,8 @@ pub(crate) fn tiny_world() -> View {
         appearance: Default::default(),
         shaped: true,
         death: None,
+        stones: vec![],
+        statuses: vec![],
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Snapshot {
@@ -97,6 +100,7 @@ pub(crate) fn tiny_world() -> View {
             resources: vec![],
 
             fires: vec![],
+            casts: vec![],
         })),
         Instant::now(),
     );
@@ -202,6 +206,8 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         appearance: Default::default(),
         shaped: true,
         death: None,
+        stones: vec![],
+        statuses: vec![],
     }
 }
 
@@ -251,6 +257,8 @@ pub(crate) fn traveler(
         appearance: Default::default(),
         shaped: true,
         death: None,
+        stones: vec![],
+        statuses: vec![],
     }
 }
 
@@ -282,6 +290,7 @@ pub(crate) fn actor(id: u64, kind: &str, x: i32, y: i32) -> ActorView {
         armor: None,
         worn: Default::default(),
         appearance: Default::default(),
+        statuses: vec![],
     }
 }
 
@@ -327,6 +336,7 @@ pub(crate) fn standing(id: u64, name: &str, kind: &str, x: i32, y: i32) -> Sprit
         flinch_started: None,
         down_since: None,
         combat_until: None,
+        statuses: vec![],
     }
 }
 

@@ -16,6 +16,7 @@ use crate::hud::popups::paint_popups;
 use crate::hud::quest_marks::paint_quest_marks;
 use crate::hud::sheets::{blocks_ground, paint_sheet, Sheet};
 use crate::hud::status::paint_vitals;
+use crate::hud::stones::paint_stones;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, MARGIN, SLOT_PX};
 use crate::pick::ground_tile;
@@ -91,6 +92,7 @@ pub(crate) fn paint(
         paint_log(buffer, width, height, view, &layout);
     }
     if let Some(you) = view.you.as_ref() {
+        paint_stones(buffer, width, height, &layout, you, cursor);
         paint_sheet(buffer, width, height, &layout, you, sheet);
     }
     paint_buttons(buffer, width, height, &layout, sheet);

@@ -131,18 +131,27 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
         "apothecary",
     ));
 
-    assert!(!offers_quest(
-        &with(QuestId::Locket, SideStage::Accepted, ItemKind::Locket, 0),
-        "hermit",
-    ));
+    let mut waiting = with(QuestId::Locket, SideStage::Accepted, ItemKind::Locket, 0);
+    assert!(
+        offers_quest(&waiting, "hermit"),
+        "Oss still offers the stones"
+    );
+    waiting
+        .journal
+        .push(side(QuestId::Stones, SideStage::Accepted));
+    assert!(!offers_quest(&waiting, "hermit"));
+    waiting.journal.last_mut().unwrap().step = 1;
+    assert!(
+        offers_quest(&waiting, "hermit"),
+        "the lesson is ready to tell"
+    );
     assert!(offers_quest(
         &with(QuestId::Locket, SideStage::Accepted, ItemKind::Locket, 1),
         "hermit",
     ));
-    assert!(!offers_quest(
-        &with(QuestId::Locket, SideStage::Done, ItemKind::Locket, 1),
-        "hermit",
-    ));
+    let mut settled = with(QuestId::Locket, SideStage::Done, ItemKind::Locket, 1);
+    settled.journal.push(side(QuestId::Stones, SideStage::Done));
+    assert!(!offers_quest(&settled, "hermit"));
 
     assert!(!offers_quest(
         &traveler(

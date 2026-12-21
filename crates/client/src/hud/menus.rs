@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use barrow_proto::casting::{mix_name, Element};
 use barrow_proto::gear::GearSlot;
 use barrow_proto::ground;
 use barrow_proto::proto::{
@@ -26,6 +27,7 @@ use crate::view::{Sprite, View};
 #[derive(Clone)]
 pub(crate) enum MenuAct {
     Attack(u64),
+    Cast(u64),
     Talk(u64),
     Take { item: u64, tile: (i32, i32) },
     Gather { node: u64, tile: (i32, i32) },
@@ -83,10 +85,19 @@ impl ActionMenu {
 }
 
 impl Sprite {
-    fn menu_rows(&self) -> Vec<MenuRow> {
+    fn menu_rows(&self, stones: &[Element]) -> Vec<MenuRow> {
         let name = self.name.clone();
         let color = kind_color(&self.kind);
         let mut rows = Vec::new();
+        if self.kind != "player" && !peaceful(&self.kind) && !stones.is_empty() {
+            rows.push(MenuRow {
+                parts: vec![
+                    (format!("Cast {} at ", mix_name(stones)), INK),
+                    (name.clone(), color),
+                ],
+                act: MenuAct::Cast(self.id),
+            });
+        }
         if self.kind != "player" {
             let (verb, act) = if peaceful(&self.kind) {
                 ("Talk-to ", MenuAct::Talk(self.id))
@@ -489,8 +500,13 @@ pub(crate) fn tile_menu(view: &View, x: i32, y: i32, now: Instant) -> Vec<MenuRo
     for node in nodes {
         rows.extend(resource_rows(node));
     }
+    let stones = view
+        .you
+        .as_ref()
+        .map(|you| you.stones.as_slice())
+        .unwrap_or_default();
     for sprite in npcs.into_iter().chain(others) {
-        rows.extend(sprite.menu_rows());
+        rows.extend(sprite.menu_rows(stones));
     }
     for item in items {
         rows.extend(ground_menu(item));

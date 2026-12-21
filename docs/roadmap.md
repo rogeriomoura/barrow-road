@@ -237,6 +237,16 @@ with it. The elements, the names, and the mix chart are our own. This is not Rit
 target. One teacher, the hermit or someone on the shrine road. Recipes, the other
 shapes, and imbue come after a bolt reads well in a fight.
 
+**Done (first slice):** Casting is skill index 12. Oss teaches flame, tide, and
+spark in *Weather in the Hand* (`quests/stones.rs`). The queue holds three stones
+(`proto/casting.rs` has the mix rules and names both sides read): flame and tide
+cancel, tide and spark fizzle and sting the caster (never to death). A loaded
+queue turns a click on a foe into a bolt with a 6-tile reach (`world/casting.rs`),
+which goes through the same guards and kill path as melee. Flame burns for 3 ticks
+a stone, tide soaks for 10 a stone and puts out burns, a spark doubles on the
+soaked, and flame on the soaked only steams. The client has a stone bar
+(`hud/stones.rs`), bolts in flight and status drips and flames (`render/casting.rs`).
+
 **Open:** friendly fire. A spray that also hits whoever is standing in it, ally or
 not, and a death line such as "Ada was killed by Bram's casting." This may stay out.
 Decide it before the spray shape is built, not before the bolt.

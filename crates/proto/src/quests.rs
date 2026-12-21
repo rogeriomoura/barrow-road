@@ -1,7 +1,7 @@
 use crate::proto::{QuestId, QuestProgress, QuestStage, SideStage, Skill};
 
 impl QuestId {
-    pub const ALL: [QuestId; 16] = [
+    pub const ALL: [QuestId; 17] = [
         QuestId::Hides,
         QuestId::Lantern,
         QuestId::Herbs,
@@ -18,6 +18,7 @@ impl QuestId {
         QuestId::DeepCut,
         QuestId::WatchMail,
         QuestId::WardenBlade,
+        QuestId::Stones,
     ];
 
     pub fn index(self) -> usize {
@@ -51,6 +52,7 @@ pub fn title(quest: QuestId) -> &'static str {
         QuestId::DeepCut => "The Deep Cut",
         QuestId::WatchMail => "Mail for the Watch",
         QuestId::WardenBlade => "The Warden's Blade",
+        QuestId::Stones => "Weather in the Hand",
     }
 }
 
@@ -78,7 +80,8 @@ pub fn needs(id: QuestId) -> Needs {
             | QuestId::Waystone
             | QuestId::Timber
             | QuestId::Quarry
-            | QuestId::Catch => (&[], &[], false),
+            | QuestId::Catch
+            | QuestId::Stones => (&[], &[], false),
         };
     Needs {
         quests,
@@ -109,6 +112,7 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
         QuestId::DeepCut => &[(Skill::Mining, 200)],
         QuestId::WatchMail => &[(Skill::Defence, 200)],
         QuestId::WardenBlade => &[(Skill::Attack, 300), (Skill::Blacksmithing, 300)],
+        QuestId::Stones => &[(Skill::Casting, 250), (Skill::Hitpoints, 60)],
     }
 }
 

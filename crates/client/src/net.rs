@@ -1,5 +1,6 @@
 use std::io;
 
+use barrow_proto::casting::Element;
 use barrow_proto::gear::GearSlot;
 use barrow_proto::proto::{Appearance, ClientMsg, ItemKind, Recipe, ServerMsg};
 use barrow_proto::settings::SettingKey;
@@ -29,6 +30,9 @@ pub(crate) enum Cmd {
     Close,
     Appear { appearance: Appearance, done: bool },
     Respawn,
+    Stone { element: Element },
+    Unqueue,
+    Cast { npc: u64 },
 }
 
 pub(crate) enum Incoming {
@@ -138,6 +142,9 @@ async fn net_loop(
                     Cmd::Close => ClientMsg::Close,
                     Cmd::Appear { appearance, done } => ClientMsg::Appear { appearance, done },
                     Cmd::Respawn => ClientMsg::Respawn,
+                    Cmd::Stone { element } => ClientMsg::Stone { element },
+                    Cmd::Unqueue => ClientMsg::Unqueue,
+                    Cmd::Cast { npc } => ClientMsg::Cast { npc },
                 };
                 if write_msg(&mut write, &message).await.is_err() {
                     let _ = incoming.send(Incoming::Lost("Disconnected.".into()));

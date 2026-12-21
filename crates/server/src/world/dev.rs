@@ -1,5 +1,6 @@
 use serde::de::DeserializeOwned;
 
+use crate::casting::Element;
 use crate::proto::{
     xp_for_level, Channel, ItemKind, QuestId, QuestStage, ResourceKind, SideStage, SKILL_NAMES,
 };
@@ -89,10 +90,22 @@ impl World {
                     _ => self.log(id, Channel::System, "No such quest or stage."),
                 }
             }
+            ["cast", mix, npc] => {
+                let stones: Option<Vec<Element>> = mix.split(',').map(parse::<Element>).collect();
+                match (stones, npc.parse::<u64>()) {
+                    (Some(stones), Ok(npc)) => {
+                        for stone in stones {
+                            self.queue(id, stone);
+                        }
+                        self.cast(id, npc);
+                    }
+                    _ => self.log(id, Channel::System, "Dev: ::cast flame,tide,spark npc_id"),
+                }
+            }
             _ => self.log(
                 id,
                 Channel::System,
-                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count]",
+                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::cast stones npc",
             ),
         }
     }

@@ -1,5 +1,6 @@
 pub(crate) mod forge;
 pub(crate) mod marshal;
+pub(crate) mod stones;
 pub(crate) mod town;
 pub(crate) mod trades;
 

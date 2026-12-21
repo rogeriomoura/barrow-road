@@ -13,7 +13,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 16] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 17] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -54,6 +54,11 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 16] = [
         "warden blade",
         "a sound steel blade for Sela's mark",
     ),
+    (
+        QuestId::Stones,
+        "stones",
+        "soak a beast with tide, then hit it with a spark",
+    ),
 ];
 
 fn objective(progress: &QuestProgress, base: &str) -> String {
@@ -62,6 +67,7 @@ fn objective(progress: &QuestProgress, base: &str) -> String {
         QuestId::WardenBlade if progress.step >= WARDEN_MARKED => {
             "collect your marked blade from the Marshal".into()
         }
+        QuestId::Stones if progress.step >= 1 => "tell Oss the spark ran through".into(),
         _ => base.into(),
     }
 }

@@ -122,7 +122,13 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
         "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
         "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
         "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2),
-        "hermit" => count_offer(you, QuestId::Locket, ItemKind::Locket, 1),
+        "hermit" => count_offer(you, QuestId::Locket, ItemKind::Locket, 1).or_else(|| {
+            match progress_in(&you.journal, QuestId::Stones).map(|p| (p.stage, p.step)) {
+                None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::Stones),
+                Some((SideStage::Accepted, step)) if step >= 1 => Some(QuestMark::TurnIn),
+                _ => None,
+            }
+        }),
         "priest" => (journal_stage(you, QuestId::Waystone) == SideStage::NotStarted)
             .then_some(QuestMark::Available),
         "woodcutter" => count_offer(you, QuestId::Timber, ItemKind::Log, 6).or_else(|| {

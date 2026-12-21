@@ -21,10 +21,14 @@ pub(crate) enum HudIcon {
     Sword,
     Chest,
     Cog,
+    Flame,
+    Tide,
+    Spark,
+    Weather,
 }
 
 #[cfg(test)]
-pub(crate) const ALL_HUD_ICONS: [HudIcon; 16] = [
+pub(crate) const ALL_HUD_ICONS: [HudIcon; 20] = [
     HudIcon::Bag,
     HudIcon::Helm,
     HudIcon::Skills,
@@ -41,6 +45,10 @@ pub(crate) const ALL_HUD_ICONS: [HudIcon; 16] = [
     HudIcon::Sword,
     HudIcon::Chest,
     HudIcon::Cog,
+    HudIcon::Flame,
+    HudIcon::Tide,
+    HudIcon::Spark,
+    HudIcon::Weather,
 ];
 
 pub(crate) const GHOST: u32 = 0x40382d;
@@ -168,7 +176,95 @@ pub(crate) fn hud_layers(icon: HudIcon) -> Vec<(Shape, u32)> {
             layers.push((Ellipse((0.4, 0.36), (0.08, 0.04), -0.6), 0xe4ecf2));
             layers
         }
+        HudIcon::Flame => {
+            let mut layers = stone(0x5a3426);
+            layers.extend(flame((0.5, 0.52), 1.0));
+            layers
+        }
+        HudIcon::Tide => {
+            let mut layers = stone(0x263e56);
+            layers.extend(drop((0.5, 0.52), 1.0));
+            layers
+        }
+        HudIcon::Spark => {
+            let mut layers = stone(0x3c3a4a);
+            layers.extend(bolt((0.5, 0.5), 1.0));
+            layers
+        }
+        HudIcon::Weather => {
+            let mut layers = vec![(Circle((0.5, 0.5), 0.42), 0x2e2a36)];
+            layers.extend(flame((0.3, 0.6), 0.55));
+            layers.extend(drop((0.7, 0.6), 0.55));
+            layers.extend(bolt((0.5, 0.3), 0.55));
+            layers
+        }
     }
+}
+
+fn stone(face: u32) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    vec![
+        (Ellipse((0.5, 0.54), (0.42, 0.4), 0.0), 0x1e1a16),
+        (Ellipse((0.5, 0.5), (0.4, 0.38), 0.0), face),
+        (Ring((0.5, 0.5), 0.33, 0.025), 0xd2aa52),
+        (Ellipse((0.36, 0.3), (0.1, 0.05), -0.6), 0xffffff),
+    ]
+}
+
+fn at(center: (f32, f32), size: f32, x: f32, y: f32) -> (f32, f32) {
+    (center.0 + x * size, center.1 + y * size)
+}
+
+fn flame(center: (f32, f32), size: f32) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    let p = |x, y| at(center, size, x, y);
+    vec![
+        (Circle(p(0.0, 0.08), 0.15 * size), 0xf06a1c),
+        (tri(p(-0.15, 0.06), p(0.15, 0.06), p(0.02, -0.28)), 0xf06a1c),
+        (Circle(p(0.0, 0.12), 0.08 * size), 0xffd24a),
+        (tri(p(-0.08, 0.1), p(0.08, 0.1), p(0.01, -0.1)), 0xffd24a),
+    ]
+}
+
+fn drop(center: (f32, f32), size: f32) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    let p = |x, y| at(center, size, x, y);
+    vec![
+        (Circle(p(0.0, 0.08), 0.15 * size), 0x3aa0e8),
+        (tri(p(-0.14, 0.03), p(0.14, 0.03), p(0.0, -0.26)), 0x3aa0e8),
+        (
+            Ellipse(p(-0.05, 0.06), (0.04 * size, 0.06 * size), 0.3),
+            0xbfe6ff,
+        ),
+    ]
+}
+
+fn bolt(center: (f32, f32), size: f32) -> Vec<(Shape, u32)> {
+    let p = |x, y| at(center, size, x, y);
+    vec![
+        (
+            quad(p(0.04, -0.3), p(0.16, -0.3), p(0.04, -0.02), p(-0.1, 0.02)),
+            0xffe24a,
+        ),
+        (
+            quad(
+                p(-0.12, -0.02),
+                p(0.12, -0.04),
+                p(-0.06, 0.32),
+                p(-0.04, 0.04),
+            ),
+            0xffe24a,
+        ),
+        (
+            quad(
+                p(0.03, -0.24),
+                p(0.09, -0.24),
+                p(0.0, -0.04),
+                p(-0.03, -0.03),
+            ),
+            0xfffbd0,
+        ),
+    ]
 }
 
 fn tinted(kind: ItemKind) -> Vec<(Shape, u32)> {
