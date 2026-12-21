@@ -136,9 +136,7 @@ pub(crate) fn render_world(
     if within_reach(px, py, WAYSTONE_AT, reach) {
         draw_waystone(&mut p, WAYSTONE_AT.0, WAYSTONE_AT.1, false);
     }
-    if let Some(you) = view.you.as_ref() {
-        draw_quest_changes(&mut p, you, (px, py), reach);
-    }
+    draw_quest_changes(&mut p, view, (px, py), reach);
     let standing = view.you_motion.map(|motion| occupied(&motion, now, tick));
     if let Some(goal) = view.destination {
         if let Some(start) = standing {

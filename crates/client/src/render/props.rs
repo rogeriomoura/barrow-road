@@ -5,8 +5,9 @@ use crate::hud::tracker::side_stage;
 use crate::math::{round, P3};
 use crate::render::painter::{draw_box, draw_prism, Painter};
 use crate::render::raster::{Material, Paint, UP};
-use crate::render::terrain::{corner_z, surface_at, Side};
-use crate::view::chebyshev;
+use crate::render::scenery::light_windows;
+use crate::render::terrain::{corner_z, surface_at};
+use crate::view::{chebyshev, View};
 
 pub(crate) const LAMP_AT: (f32, f32) = (30.86, 6.82);
 pub(crate) const MILL_WHEEL_AT: (f32, f32) = (13.76, 42.55);
@@ -71,7 +72,10 @@ pub(crate) fn within_reach(px: i32, py: i32, at: (f32, f32), reach: i32) -> bool
     chebyshev(px, py, at.0.floor() as i32, at.1.floor() as i32) <= reach
 }
 
-pub(crate) fn draw_quest_changes(p: &mut Painter, you: &SelfView, player: (i32, i32), reach: i32) {
+pub(crate) fn draw_quest_changes(p: &mut Painter, view: &View, player: (i32, i32), reach: i32) {
+    let Some(you) = view.you.as_ref() else {
+        return;
+    };
     for change in world_changes(you) {
         let at = change_tile_f(change);
         if !within_reach(player.0, player.1, at, reach) {
@@ -85,7 +89,7 @@ pub(crate) fn draw_quest_changes(p: &mut Painter, you: &SelfView, player: (i32, 
             WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
             WorldChange::Ward => draw_waking_stone(p, at.0, at.1),
             WorldChange::Sluice => draw_sluice_braces(p, at.0, at.1),
-            WorldChange::Harvest => draw_harvest_hall(p),
+            WorldChange::Harvest => draw_harvest_hall(p, view),
             WorldChange::Banner => draw_town_banner(p, at.0, at.1),
         }
     }
@@ -445,7 +449,7 @@ fn draw_sluice_braces(p: &mut Painter, x: f32, y: f32) {
 
 /// The mill hall on a harvest night: lamplight in every window, lanterns by
 /// the door and sheaves against the wall.
-fn draw_harvest_hall(p: &mut Painter) {
+fn draw_harvest_hall(p: &mut Painter, view: &View) {
     let ((x0, y0), (x1, y1)) = MILL_HALL;
     let mut z = f32::MIN;
     for x in x0..=x1 + 1 {
@@ -453,27 +457,10 @@ fn draw_harvest_hall(p: &mut Painter) {
             z = z.max(corner_z(x, y));
         }
     }
-    let glow = Paint::of(Material::Glow(0xffc65a));
-    let inside = |x: i32, y: i32| (x0..=x1).contains(&x) && (y0..=y1).contains(&y);
-    let door = (x0, y1);
-    for x in x0..=x1 {
-        for y in y0..=y1 {
-            for side in Side::ALL {
-                let (dx, dy) = side.step();
-                if inside(x + dx, y + dy) || (side == Side::South && (x, y) == door) {
-                    continue;
-                }
-                for across in [(0.35, 0.485), (0.515, 0.65)] {
-                    for up in [(z + 0.71, z + 0.815), (z + 0.845, z + 0.95)] {
-                        p.face(&side.rect(x as f32, y as f32, across, up, 0.024), glow);
-                    }
-                }
-            }
-        }
-    }
+    light_windows(p, view, (x0, y0));
     let wall = y1 as f32 + 1.0;
     let wood = Paint::of(Material::Timber);
-    for x in [door.0 as f32 + 0.14, door.0 as f32 + 0.86] {
+    for x in [x0 as f32 + 0.14, x0 as f32 + 0.86] {
         draw_span(
             p,
             (x - 0.02, wall, z + 1.03),

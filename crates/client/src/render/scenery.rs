@@ -193,6 +193,22 @@ impl House {
         }
     }
 
+    fn each_window(&self, mut paint: impl FnMut(Side, (i32, i32))) {
+        let (x0, y0, x1, y1) = self.tiles;
+        for side in Side::ALL {
+            let (dx, dy) = side.step();
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let inside = (x0..=x1).contains(&(x + dx)) && (y0..=y1).contains(&(y + dy));
+                    let door = side == Side::South && self.is_door(x, y);
+                    if !inside && !door && self.glazed(side, x, y) {
+                        paint(side, (x, y));
+                    }
+                }
+            }
+        }
+    }
+
     fn glazed(&self, side: Side, x: i32, y: i32) -> bool {
         let sunny = matches!(side, Side::South | Side::East);
         sunny
@@ -740,6 +756,32 @@ pub(crate) fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool
     if (x, y) == (tiles.0, tiles.1) {
         House::of(view, tiles, ch, dim).draw(p);
     }
+}
+
+/// Lamplight behind every window of the house whose north-west tile this is.
+pub(crate) fn light_windows(p: &mut Painter, view: &View, (x, y): (i32, i32)) {
+    let ch = view.tile_at(x, y);
+    if !matches!(ch, 'H' | 'p') {
+        return;
+    }
+    let house = House::of(view, house_bounds(view, x, y, ch), ch, false);
+    let glow = Paint::of(Material::Glow(0xffc65a));
+    house.each_window(|side, (x, y)| {
+        let base = house.top - 0.49;
+        let out = if house.build == Build::Log {
+            0.074
+        } else {
+            0.024
+        };
+        for along in [(0.34, 0.49), (0.51, 0.66)] {
+            for (low, high) in [(0.04, 0.17), (0.19, 0.32)] {
+                p.face(
+                    &side.rect(x as f32, y as f32, along, (base + low, base + high), out),
+                    glow,
+                );
+            }
+        }
+    });
 }
 
 pub(crate) fn felled(view: &View, x: i32, y: i32) -> bool {
