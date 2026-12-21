@@ -126,7 +126,6 @@ pub(crate) struct StaticKey {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ShapeKey {
     pub(crate) center: (i32, i32),
-    pub(crate) radius: i32,
     pub(crate) map: (usize, usize),
     pub(crate) felled: u64,
 }
@@ -155,7 +154,6 @@ impl StaticKey {
             size: (scene.width, scene.height),
             shape: ShapeKey {
                 center,
-                radius: view.view_radius,
                 map: (view.tiles.as_ptr() as usize, view.tiles.len()),
                 felled: felled_print(&view.resources),
             },

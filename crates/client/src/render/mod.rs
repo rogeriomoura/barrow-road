@@ -29,6 +29,7 @@ use crate::render::actors::{
     draw_figure, draw_npc, monster_aim, player_aim, pose_for, pose_sprite, Kit, Stance,
 };
 use crate::render::casting::{body_height, draw_bolts, draw_charms, draw_puddle, draw_statuses};
+use crate::render::decor::draw_scatter;
 use crate::render::effects::{
     draw_fire, draw_marker, draw_path_mark, draw_tile_fill, draw_tile_outline,
 };
@@ -43,7 +44,10 @@ use crate::render::props::{
 use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey, MESH_CHUNK};
 use crate::render::scenery::{draw_furnace_fire, draw_resource};
 use crate::render::terrain::{draw_tile, draw_water, wet};
-use crate::view::{occupied, walk_path, View};
+use crate::view::{chebyshev, occupied, walk_path, View};
+
+/// Tufts, flowers and pebbles past this many tiles are too small to see.
+const SCATTER_REACH: i32 = 18;
 
 pub(crate) fn render_world(
     scene: &mut SceneBuffer,
@@ -73,7 +77,7 @@ pub(crate) fn render_world(
         .as_ref()
         .map(|you| (you.x, you.y))
         .unwrap_or((0, 0));
-    let reach = view.view_radius + 3;
+    let reach = ground::LAND_RADIUS;
     let x0 = (px - reach).max(0);
     let y0 = (py - reach).max(0);
     let x1 = (px + reach + 1).min(view.width);
@@ -90,6 +94,9 @@ pub(crate) fn render_world(
             for y in y0..y1 {
                 for x in x0..x1 {
                     draw_tile(&mut p, view, x, y, false);
+                    if chebyshev(px, py, x, y) <= SCATTER_REACH {
+                        draw_scatter(&mut p, view, x, y, false);
+                    }
                 }
             }
             draw_beyond(&mut p, view, (px, py), reach);

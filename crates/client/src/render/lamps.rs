@@ -49,7 +49,7 @@ impl Lamps {
         let Some(you) = view.you.as_ref() else {
             return;
         };
-        let reach = view.view_radius + 3;
+        let reach = ground::LAND_RADIUS;
         for y in (you.y - reach).max(0)..(you.y + reach + 1).min(view.height) {
             for x in (you.x - reach).max(0)..(you.x + reach + 1).min(view.width) {
                 let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -165,7 +165,7 @@ impl Lamps {
 fn someone_up(view: &View, origin: (i32, i32), minute: f32) -> bool {
     if origin.0 < TOWN.0 && origin.1 < TOWN.1 {
         return view
-            .doors
+            .homes
             .iter()
             .any(|door| door.lit && house_origin(view, door.x, door.y) == origin);
     }

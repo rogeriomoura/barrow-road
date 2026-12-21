@@ -4,6 +4,11 @@
 //! A character blocks movement exactly when [`blocks`] says so. The client
 //! uses the same characters for walls, water, and trees.
 
+/// How far the land is drawn in full, in tiles from the player. People,
+/// creatures, dropped items and talk stop at the server's own, shorter
+/// `VIEW_RADIUS`; past it the server tells only what changes the scenery.
+pub const LAND_RADIUS: i32 = 30;
+
 pub const FURNACE: char = 'F';
 pub const ANVIL: char = 'A';
 pub const TREES: [char; 3] = ['^', 'T', 'Y'];

@@ -88,13 +88,14 @@ impl World {
         self.log(id, Channel::System, line);
     }
 
+    /// Reaches as far as the land does, for the light in their windows.
     pub(crate) fn doors_in_view(&self, x: i32, y: i32) -> Vec<DoorView> {
         self.npcs
             .iter()
             .filter(|npc| npc.indoors())
             .filter_map(|npc| {
                 let door = npc.routine.as_ref()?.schedule.door;
-                map::in_view(x, y, door.0, door.1).then(|| DoorView {
+                map::on_the_land(x, y, door.0, door.1).then(|| DoorView {
                     npc: npc.id,
                     name: npc.title.clone(),
                     kind: npc.kind.noun().into(),

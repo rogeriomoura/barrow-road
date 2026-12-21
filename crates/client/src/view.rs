@@ -143,6 +143,9 @@ pub(crate) struct View {
     pub(crate) fires: Vec<FireView>,
     pub(crate) bolts: Vec<Bolt>,
     pub(crate) marks: Vec<GroundMark>,
+    /// Everyone at home as far as the land is drawn, for their windows.
+    pub(crate) homes: Vec<DoorView>,
+    /// The homes near enough to knock at.
     pub(crate) doors: Vec<DoorView>,
     pub(crate) folk: Vec<Whereabouts>,
     pub(crate) bank_desk: BankDesk,
@@ -192,6 +195,7 @@ impl View {
             fires: Vec::new(),
             bolts: Vec::new(),
             marks: Vec::new(),
+            homes: Vec::new(),
             doors: Vec::new(),
             folk: Vec::new(),
             bank_desk: BankDesk::default(),
@@ -271,7 +275,11 @@ impl View {
         self.note_swings(&snapshot, now);
         self.absorb_casts(&snapshot, now, tick);
         self.marks = snapshot.marks.clone();
+        self.homes = snapshot.doors.clone();
+        let (x, y) = (snapshot.you.x, snapshot.you.y);
         self.doors = snapshot.doors.clone();
+        self.doors
+            .retain(|door| chebyshev(x, y, door.x, door.y) <= self.view_radius);
         if !snapshot.folk.is_empty() {
             self.folk = snapshot.folk.clone();
         }

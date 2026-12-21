@@ -167,35 +167,14 @@ impl Backdrop {
                 line.fill(tones.forest.0);
                 return;
             }
+            // The hills above come down to this colour at the horizon.
+            let down = smooth(0.0, 0.2, drop);
             for (x, (pixel, ridge)) in line.iter_mut().zip(ridges).enumerate() {
-                let far_ang = ridge.far / focal;
-                let near_ang = ridge.near / focal;
-                let mountain_base = 0.016 + far_ang * 0.5;
-                let hill_base = mountain_base + 0.028 + near_ang * 1.6;
+                let slope = mix_color(tones.near_hills.0, tones.near_hills.1, ridge.near_lit);
+                let foot = mix_color(tones.haze, slope, 0.42);
                 let speck = (hash2(x as i32 / 8, y as i32 / 6) % 7) as f32 / 6.0;
-                if drop < mountain_base {
-                    let crest = 1.0 - drop / mountain_base;
-                    let rock = mix_color(
-                        tones.far_range.0,
-                        tones.far_range.1,
-                        ridge.far_lit * 0.7 + speck * 0.3,
-                    );
-                    *pixel = mix_color(tones.haze, rock, 0.4 + 0.55 * crest);
-                } else if drop < hill_base {
-                    let span = (hill_base - mountain_base).max(1e-3);
-                    let crest = 1.0 - (drop - mountain_base) / span;
-                    let rock = mix_color(
-                        tones.near_hills.0,
-                        tones.near_hills.1,
-                        ridge.near_lit * 0.65 + speck * 0.35,
-                    );
-                    *pixel = mix_color(tones.haze, rock, 0.5 + 0.45 * crest);
-                } else {
-                    let t = ((drop - hill_base) / 0.1).clamp(0.0, 1.0);
-                    let far_green = mix_color(tones.near_hills.1, tones.haze, 0.28);
-                    let wood = mix_color(tones.forest.1, tones.forest.0, speck);
-                    *pixel = mix_color(far_green, wood, 0.35 + 0.65 * t);
-                }
+                let wood = mix_color(tones.forest.1, tones.forest.0, 0.5 + (speck - 0.5) * down);
+                *pixel = mix_color(foot, wood, down);
             }
             return;
         }

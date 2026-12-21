@@ -150,14 +150,14 @@ fn night_is_dark_but_can_be_read_and_set_brighter() {
 fn a_house_is_lit_only_while_someone_in_it_is_up() {
     let mut shots = [vec![], vec![someone_home(false)], vec![someone_home(true)]].map(|doors| {
         let mut view = world_at(NIGHT);
-        view.doors = doors;
+        view.homes = doors;
         picture(&mut view)
     });
     assert!(shots[0] == shots[1], "a sleeper keeps no light");
     assert!(brightness(&shots[2]) > brightness(&shots[0]));
     shots = [vec![], vec![], vec![someone_home(true)]].map(|doors| {
         let mut view = world_at(NOON);
-        view.doors = doors;
+        view.homes = doors;
         picture(&mut view)
     });
     assert!(shots[0] == shots[2], "no lamp is lit by day");

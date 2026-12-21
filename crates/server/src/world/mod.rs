@@ -626,8 +626,11 @@ impl World {
             .resources
             .iter()
             .filter(|node| {
-                (node.down == 0 || map::is_wall(node.x, node.y))
-                    && map::in_view(x, y, node.x, node.y)
+                if node.down == 0 {
+                    map::in_view(x, y, node.x, node.y)
+                } else {
+                    map::is_wall(node.x, node.y) && map::on_the_land(x, y, node.x, node.y)
+                }
             })
             .map(|node| ResourceView {
                 id: node.id,
@@ -641,7 +644,7 @@ impl World {
         let fires = self
             .fires
             .iter()
-            .filter(|fire| map::in_view(x, y, fire.x, fire.y))
+            .filter(|fire| map::on_the_land(x, y, fire.x, fire.y))
             .map(|fire| FireView {
                 x: fire.x,
                 y: fire.y,

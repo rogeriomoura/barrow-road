@@ -2,7 +2,7 @@ use barrow_proto::ground;
 
 use crate::math::P3;
 use crate::math::{add, cross, dot, normalize, sub};
-use crate::render::decor::{draw_prop, draw_scatter};
+use crate::render::decor::{draw_crop, draw_prop};
 use crate::render::horizon::draw_forest_edge;
 use crate::render::painter::draw_box;
 use crate::render::painter::Painter;
@@ -232,8 +232,8 @@ pub(crate) fn draw_tile(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool)
             }
             if ground::blocks(ch) {
                 draw_prop(p, view, x, y, ch, dim);
-            } else {
-                draw_scatter(p, view, x, y, ch, dim);
+            } else if ch == 'r' {
+                draw_crop(p, x, y, dim);
             }
         }
     }

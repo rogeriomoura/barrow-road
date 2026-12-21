@@ -271,7 +271,7 @@ fn draw_standing_stone(p: &mut Painter, x: i32, y: i32, dim: bool) {
 
 /// Young plants standing along the furrows of a field tile, each row its own
 /// shade of green.
-fn draw_crop(p: &mut Painter, x: i32, y: i32, dim: bool) {
+pub(crate) fn draw_crop(p: &mut Painter, x: i32, y: i32, dim: bool) {
     for row in 0..3 {
         let line = y * 3 + row;
         let tone = mix_color(0x587f2c, 0x86973c, hashf(line, 5, 41));
@@ -1166,7 +1166,8 @@ fn draw_haystack(p: &mut Painter, x: i32, y: i32, dim: bool) {
 
 /// Small things on open ground: grass tufts, flowers, pebbles, reeds by the
 /// water. They never block and stay low so the tile under them reads clearly.
-pub(crate) fn draw_scatter(p: &mut Painter, view: &View, x: i32, y: i32, ch: char, dim: bool) {
+pub(crate) fn draw_scatter(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
+    let ch = view.tile_at(x, y);
     let roll = hashf(x, y, 77);
     let near_water = Side::ALL.into_iter().any(|side| {
         let (dx, dy) = side.step();
@@ -1208,7 +1209,6 @@ pub(crate) fn draw_scatter(p: &mut Painter, view: &View, x: i32, y: i32, ch: cha
                 draw_tuft(p, spot(1), 0x6a7a3a, roll, dim);
             }
         }
-        'r' => draw_crop(p, x, y, dim),
         'a' => {
             if roll < 0.35 {
                 draw_tuft(p, spot(0), 0x8a8a6e, roll, dim);

@@ -1,6 +1,7 @@
 use crate::clock::{GameTime, DAY_MINUTES, NOON};
+use crate::ground::LAND_RADIUS;
 use crate::map::{self, SPAWN_TILE};
-use crate::proto::{Channel, ItemKind, QuestId, SideStage};
+use crate::proto::{Channel, ItemKind, QuestId, ResourceKind, SideStage};
 use crate::world::npcs::{
     NpcKind, ID_MAREN, ID_MARSHAL, ID_NED, ID_NELL, ID_PELLIN, ID_ROWAN, ID_WILLA,
 };
@@ -500,4 +501,42 @@ fn people_find_someone_to_talk_to_on_most_days() {
         }
     }
     assert!((14..200).contains(&lines), "{lines} lines in a week");
+}
+
+#[test]
+fn the_land_is_told_further_off_than_the_people_on_it() {
+    let mut world = world("far_land");
+    let id = world.connect("Ada", "").unwrap().id;
+    let tree = world
+        .resources
+        .iter()
+        .position(|node| node.kind == ResourceKind::Tree)
+        .unwrap();
+    let at = (world.resources[tree].x, world.resources[tree].y);
+    let node = world.resources[tree].id;
+    let told = |world: &mut World, off: i32| {
+        let x = if at.0 > map::WIDTH / 2 {
+            at.0 - off
+        } else {
+            at.0 + off
+        };
+        place(world, id, x, at.1);
+        let snap = world.snapshot_for(id).unwrap();
+        snap.resources.iter().any(|seen| seen.id == node)
+    };
+    assert!(told(&mut world, map::VIEW_RADIUS));
+    assert!(
+        !told(&mut world, map::VIEW_RADIUS + 1),
+        "standing, as drawn"
+    );
+    world.resources[tree].down = 5;
+    assert!(told(&mut world, map::VIEW_RADIUS + 1), "a stump shows afar");
+    assert!(told(&mut world, LAND_RADIUS));
+    assert!(!told(&mut world, LAND_RADIUS + 1));
+    let folk = world.snapshot_for(id).unwrap();
+    let you = (folk.you.x, folk.you.y);
+    assert!(folk
+        .npcs
+        .iter()
+        .all(|npc| map::chebyshev((npc.x, npc.y), you) <= map::VIEW_RADIUS));
 }

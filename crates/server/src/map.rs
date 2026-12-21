@@ -262,6 +262,11 @@ pub fn chebyshev(a: (i32, i32), b: (i32, i32)) -> i32 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
 }
 
+/// Near enough for the client to draw what stands there, if not who.
+pub fn on_the_land(ax: i32, ay: i32, bx: i32, by: i32) -> bool {
+    chebyshev((ax, ay), (bx, by)) <= crate::ground::LAND_RADIUS
+}
+
 pub fn in_view(ax: i32, ay: i32, bx: i32, by: i32) -> bool {
     chebyshev((ax, ay), (bx, by)) <= VIEW_RADIUS
 }
