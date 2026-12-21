@@ -1576,6 +1576,12 @@ fn blocks_ground(
     if message_panel(layout).contains(position) || button_at(layout, position).is_some() {
         return true;
     }
+    if you
+        .and_then(|you| you.dialogue.as_ref())
+        .is_some_and(|dialogue| dialogue_chrome(layout, dialogue).frame.contains(position))
+    {
+        return true;
+    }
     if let Some(sheet) = sheet {
         if sheet_frame(layout, sheet, you).contains(position) {
             return true;
