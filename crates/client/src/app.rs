@@ -33,7 +33,7 @@ use crate::layout::{
     frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
 };
 use crate::net::{Cmd, Incoming};
-use crate::pick::{actor_at, ground_tile, interact, npc_on_tile};
+use crate::pick::{actor_at, click_actor, ground_tile, npc_on_tile};
 use crate::render::actors::fall_amount;
 use crate::render::composite::{composite, upscale};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
@@ -103,10 +103,7 @@ impl App {
             .you
             .as_ref()
             .is_some_and(|you| !you.stones.is_empty());
-        let cmd = match interact(id, kind) {
-            Cmd::Attack { npc } if loaded => Cmd::Cast { npc },
-            cmd => cmd,
-        };
+        let cmd = click_actor(id, kind, loaded);
         if !matches!(cmd, Cmd::Talk { .. }) {
             self.view.you_focus = Some(id);
         }

@@ -39,6 +39,7 @@ can do today, and each step carries a tag that says how much engine work it need
 | `redblade` | Sela | a tier-1 (iron) `Blade` | 40 + 8·grade | after `edge` → `bellows` (Arc A) |
 | `catch` | Nim, fisher (34,62) | 3 `Fish` (lends a rod) | 18 coins | → `supper` |
 | `supper` | Nim | 3 `CookedFish` | 30 coins | after `catch` |
+| `stones` | Oss, hermit (60,22) | hands over the element stones; soak a beast with tide, then hit it with a spark (`step` 1 once done) | none (Casting xp) | — |
 
 Every quest grants xp through `reward_xp` in `crates/proto/src/quests.rs`, in the
 skills the quest exercises (combat quests give combat xp, gathering and crafting quests

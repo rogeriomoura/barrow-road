@@ -210,3 +210,41 @@ fn a_mix_book_row_recalls_that_mix_and_the_bar_opens_the_book() {
         );
     }
 }
+
+#[test]
+fn holding_stones_turns_a_click_on_a_foe_into_a_cast_but_not_a_talk() {
+    use crate::net::Cmd;
+    use crate::pick::click_actor;
+    assert!(matches!(click_actor(5, "wolf", true), Cmd::Cast { npc: 5 }));
+    assert!(matches!(
+        click_actor(5, "wolf", false),
+        Cmd::Attack { npc: 5 }
+    ));
+    assert!(matches!(
+        click_actor(15, "hermit", true),
+        Cmd::Talk { npc: 15 }
+    ));
+}
+
+#[test]
+fn the_menu_offers_the_held_mix_first_on_a_foe_only() {
+    use std::time::Instant;
+
+    use crate::hud::menus::tile_menu;
+    use crate::tests::{actor, field_with_a_wall};
+    use crate::view::Sprite;
+    let now = Instant::now();
+    let mut view = field_with_a_wall();
+    let wolf = actor(40, "wolf", 3, 3);
+    let hermit = actor(41, "hermit", 1, 3);
+    view.npcs.insert(40, Sprite::from_actor(&wolf, now));
+    view.npcs.insert(41, Sprite::from_actor(&hermit, now));
+    let first = |view: &crate::view::View, x| tile_menu(view, x, 3, now)[0].plain();
+    view.you = Some(traveler(QuestStage::Accepted, vec![], vec![]));
+    assert!(first(&view, 3).starts_with("Attack"));
+    if let Some(you) = view.you.as_mut() {
+        you.stones = vec![Element::Flame, Element::Spark];
+    }
+    assert_eq!(first(&view, 3), "Cast Flashfire at wolf");
+    assert!(first(&view, 1).starts_with("Talk-to"));
+}

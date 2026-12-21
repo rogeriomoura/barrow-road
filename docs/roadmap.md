@@ -35,7 +35,8 @@ These facts shape every item below.
 - **Client.** `crates/client` is a software rasterizer on `softbuffer` and `winit`,
   with no GPU. Long raster work runs on a pool of workers. Static scenery is cached
   as pixels while the camera holds still, and as a world-space mesh while it moves.
-- **Skills.** There are 12 (`SKILL_COUNT`). Ranged is index 10 and Crafting is 11.
+- **Skills.** There are 13 (`SKILL_COUNT`). Ranged is index 10, Crafting is 11, and
+  Casting is 12.
   Adding one means updating `SKILL_NAMES`, `Skill`, `skills()`, `starting_xp`, the
   save padding, and the client skill sheet. **There is no Firemaking skill.**
   Lighting a fire grants Woodworking xp.
@@ -53,7 +54,7 @@ These facts shape every item below.
 | 7 | Accessibility basics | near | S | everyone |
 | 8 | Persistence on SQLite | mid | M | trading, audit logs, leaderboards |
 | 9 | Combat styles and special attacks | mid | M | combat depth, gear variety |
-| 9a | Elemental casting: a queued mix, a shape, and statuses the next tick can see | mid | M | a magician's loop that sits on the 600 ms tick |
+| 9a | Elemental casting: a queued mix, a shape, and statuses the next tick can see (done: all four steps) | mid | M | a magician's loop that sits on the 600 ms tick |
 | 10 | Crafting leftovers (tanning rack, a use for bones) and the Firemaking question. Hide armour, including on the figure, has shipped | mid | S–M | uses for `Hide`, `Bone`, logs |
 | 11 | Rites (a prayer-like system at the shrine) | mid | M | `Bone` sink, Arc B payoff |
 | 12 | Road Warden contracts (slayer-like) | mid | S–M | repeatable combat goals |
