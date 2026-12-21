@@ -2106,9 +2106,9 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
         Breed::Bear => {
             draw_ellipsoid(
                 p,
-                at((0.02, 0.0, 0.46), torso),
+                at((0.02, 0.0, 0.42), torso),
                 axes,
-                scale((0.3, 0.19, 0.19), s),
+                scale((0.3, 0.19, 0.2), s),
                 10,
                 5,
                 FULL_TURN,
@@ -2116,7 +2116,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             );
             draw_ellipsoid(
                 p,
-                at((0.13, 0.0, 0.57), torso),
+                at((0.13, 0.0, 0.54), torso),
                 axes,
                 scale((0.15, 0.14, 0.1), s),
                 8,
@@ -2126,7 +2126,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             );
             draw_ellipsoid(
                 p,
-                at((-0.19, 0.0, 0.46), torso),
+                at((-0.19, 0.0, 0.42), torso),
                 axes,
                 scale((0.15, 0.17, 0.17), s),
                 8,
@@ -2134,10 +2134,10 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 FULL_TURN,
                 fur,
             );
-            let head = at((0.37, 0.0, 0.5), head_shift);
+            let head = at((0.37, 0.0, 0.46), head_shift);
             draw_prism(
                 p,
-                at((0.2, 0.0, 0.52), torso),
+                at((0.2, 0.0, 0.48), torso),
                 head,
                 scale2(0.13, 0.12, s),
                 scale2(0.09, 0.085, s),
@@ -2200,7 +2200,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             }
             draw_ellipsoid(
                 p,
-                at((-0.34, 0.0, 0.5), torso),
+                at((-0.34, 0.0, 0.46), torso),
                 axes,
                 scale((0.035, 0.035, 0.035), s),
                 5,
@@ -2208,7 +2208,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                 FULL_TURN,
                 dark,
             );
-            Some((0.44, (0.19, -0.2, 0.115, 0.07, 1.5)))
+            Some((0.4, (0.19, -0.2, 0.115, 0.085, 1.6)))
         }
         Breed::Spider => {
             let head = at((0.12, 0.0, 0.27), head_shift);
