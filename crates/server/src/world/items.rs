@@ -484,7 +484,7 @@ pub(crate) fn item_phrase(kind: ItemKind, count: u32) -> String {
     }
 }
 
-fn stack_limit(kind: ItemKind) -> u32 {
+pub(crate) fn stackable(kind: ItemKind) -> bool {
     match kind {
         ItemKind::Seal
         | ItemKind::Locket
@@ -494,9 +494,9 @@ fn stack_limit(kind: ItemKind) -> u32 {
         | ItemKind::Rod
         | ItemKind::Blade
         | ItemKind::Mail
-        | ItemKind::Bow => 1,
-        ItemKind::Coin => u32::MAX,
-        ItemKind::Meat
+        | ItemKind::Bow => false,
+        ItemKind::Coin
+        | ItemKind::Meat
         | ItemKind::Hide
         | ItemKind::Herb
         | ItemKind::Bone
@@ -510,7 +510,7 @@ fn stack_limit(kind: ItemKind) -> u32 {
         | ItemKind::Bar
         | ItemKind::IronBar
         | ItemKind::SteelBar
-        | ItemKind::Arrow => 100,
+        | ItemKind::Arrow => true,
     }
 }
 
@@ -531,20 +531,11 @@ pub(crate) fn shift_slots(slots: &mut [Option<Stack>; SLOTS], from: usize, to: u
         slots[to] = slots[from].take();
         return;
     };
-    if source == dest {
-        let dest_count = slots[to].as_ref().unwrap().count;
-        let room = stack_limit(source.0).saturating_sub(dest_count);
-        if room > 0 {
-            let moved = slots[from].as_ref().unwrap().count.min(room);
-            slots[to].as_mut().unwrap().count += moved;
-            let clear = {
-                let source = slots[from].as_mut().unwrap();
-                source.count -= moved;
-                source.count == 0
-            };
-            if clear {
-                slots[from] = None;
-            }
+    if source == dest && stackable(source.0) {
+        let moved = slots[from].as_ref().unwrap().count;
+        if let Some(total) = slots[to].as_ref().unwrap().count.checked_add(moved) {
+            slots[to].as_mut().unwrap().count = total;
+            slots[from] = None;
             return;
         }
     }
@@ -577,37 +568,52 @@ pub(crate) fn add_stack(slots: &mut [Option<Stack>; SLOTS], kind: ItemKind, coun
     add_piece(slots, kind, count, 0, 0)
 }
 
-fn add_piece(
+pub(crate) fn add_piece(
     slots: &mut [Option<Stack>; SLOTS],
     kind: ItemKind,
-    mut count: u32,
+    count: u32,
     tier: u8,
     grade: u8,
 ) -> bool {
-    let limit = stack_limit(kind);
+    if !can_hold_piece(slots, kind, count, tier, grade) {
+        return false;
+    }
+    if count == 0 {
+        return true;
+    }
+    if !stackable(kind) {
+        let mut left = count;
+        for slot in slots.iter_mut().filter(|slot| slot.is_none()) {
+            if left == 0 {
+                break;
+            }
+            *slot = Some(Stack {
+                kind,
+                count: 1,
+                tier,
+                grade,
+            });
+            left -= 1;
+        }
+        return true;
+    }
     if let Some(stack) = slots
         .iter_mut()
         .flatten()
         .find(|stack| stack.kind == kind && stack.tier == tier && stack.grade == grade)
     {
-        let room = limit.saturating_sub(stack.count);
-        let added = count.min(room);
-        stack.count += added;
-        count -= added;
-    }
-    if count == 0 {
+        stack.count += count;
         return true;
     }
     if let Some(slot) = slots.iter_mut().find(|slot| slot.is_none()) {
         *slot = Some(Stack {
             kind,
-            count: count.min(limit),
+            count,
             tier,
             grade,
         });
-        return true;
     }
-    false
+    true
 }
 
 pub(crate) fn count_items(slots: &[Option<Stack>; SLOTS], kind: ItemKind) -> u32 {
@@ -626,21 +632,25 @@ pub(crate) fn can_hold(slots: &[Option<Stack>; SLOTS], kind: ItemKind, count: u3
 pub(crate) fn can_hold_piece(
     slots: &[Option<Stack>; SLOTS],
     kind: ItemKind,
-    mut count: u32,
+    count: u32,
     tier: u8,
     grade: u8,
 ) -> bool {
-    let limit = stack_limit(kind);
-    if let Some(stack) = slots
+    if count == 0 {
+        return true;
+    }
+    let free = slots.iter().filter(|slot| slot.is_none()).count();
+    if !stackable(kind) {
+        return free >= count as usize;
+    }
+    match slots
         .iter()
         .flatten()
         .find(|stack| stack.kind == kind && stack.tier == tier && stack.grade == grade)
     {
-        let room = limit.saturating_sub(stack.count);
-        let added = count.min(room);
-        count -= added;
+        Some(stack) => stack.count.checked_add(count).is_some(),
+        None => free > 0,
     }
-    count == 0 || slots.iter().any(|slot| slot.is_none())
 }
 
 pub(crate) fn take_items(

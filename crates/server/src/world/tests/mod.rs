@@ -8,6 +8,7 @@ pub(crate) mod quests;
 pub(crate) mod reach;
 pub(crate) mod saves;
 pub(crate) mod shop;
+pub(crate) mod stacks;
 
 use std::fs;
 

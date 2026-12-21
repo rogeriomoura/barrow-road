@@ -140,14 +140,16 @@ fn coins_keep_stacking_past_a_hundred() {
     );
     assert!(can_hold(&slots, ItemKind::Coin, 50_000));
     assert!(add_stack(&mut slots, ItemKind::Hide, 100));
-    let hides_before = count_items(&slots, ItemKind::Hide);
-    add_stack(&mut slots, ItemKind::Hide, 40);
-    assert!(count_items(&slots, ItemKind::Hide) <= hides_before + 40);
-    assert!(slots
-        .iter()
-        .flatten()
-        .filter(|stack| stack.kind == ItemKind::Hide)
-        .all(|stack| stack.count <= 100));
+    assert!(add_stack(&mut slots, ItemKind::Hide, 40));
+    assert_eq!(count_items(&slots, ItemKind::Hide), 140);
+    assert_eq!(
+        slots
+            .iter()
+            .flatten()
+            .filter(|stack| stack.kind == ItemKind::Hide)
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -202,7 +204,7 @@ fn shifting_coins_onto_coins_makes_one_pile() {
 }
 
 #[test]
-fn shifting_hides_respects_the_stack_limit_and_swaps_different_items() {
+fn shifting_hides_merges_the_whole_pile_and_swaps_different_items() {
     let mut slots = empty_slots();
     slots[0] = Some(Stack {
         kind: ItemKind::Hide,
@@ -219,8 +221,8 @@ fn shifting_hides_respects_the_stack_limit_and_swaps_different_items() {
         grade: 0,
     });
     shift_slots(&mut slots, 0, 1);
-    assert_eq!(slots[1].as_ref().unwrap().count, 100);
-    assert_eq!(slots[0].as_ref().unwrap().count, 20);
+    assert_eq!(slots[1].as_ref().unwrap().count, 120);
+    assert!(slots[0].is_none());
 
     slots[2] = Some(Stack {
         kind: ItemKind::Meat,
@@ -242,7 +244,7 @@ fn shifting_hides_respects_the_stack_limit_and_swaps_different_items() {
 
     shift_slots(&mut slots, 1, 5);
     assert!(slots[1].is_none());
-    assert_eq!(slots[5].as_ref().unwrap().count, 100);
+    assert_eq!(slots[5].as_ref().unwrap().count, 120);
 }
 
 #[test]
