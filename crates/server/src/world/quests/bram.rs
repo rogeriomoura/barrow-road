@@ -63,8 +63,8 @@ impl World {
         let held = self.items(id, ItemKind::Letter) > 0;
         match letter.stage {
             SideStage::NotStarted if self.can_start(id, QuestId::Letter) => topic(
-                "My sister's at the quarry. She won't write first.",
-                Some("I could take her a letter."),
+                "Quiet up here with the fire lit. Quiet enough to write.",
+                Some("Anything you want carried?"),
             ),
             SideStage::Accepted if !held => topic(
                 "You put the letter in the bank? It won't walk out by itself.",
@@ -134,7 +134,14 @@ impl World {
                     &["Goodbye."],
                 );
             }
-            "I could take her a letter." if self.can_start(id, QuestId::Letter) => {
+            "Anything you want carried?" if self.can_start(id, QuestId::Letter) => self.say_menu(
+                id,
+                npc_id,
+                "Bram",
+                "A letter. My sister's at the quarry. She won't write first.",
+                &["I'll take it to her.", "Not now."],
+            ),
+            "I'll take it to her." if self.can_start(id, QuestId::Letter) => {
                 if !self.give(id, ItemKind::Letter, 1) {
                     self.say_menu(
                         id,

@@ -723,14 +723,16 @@ fn brams_letter_goes_to_tam_and_her_reply_comes_back() {
     fill_pack(&mut world, id);
     talk_to(&mut world, id, ID_BRAM);
     assert!(offers(&world, id, "What does it come for?"));
-    pick(&mut world, id, "I could take her a letter.");
+    pick(&mut world, id, "Anything you want carried?");
+    pick(&mut world, id, "I'll take it to her.");
     assert_eq!(side(&world, id, QuestId::Letter), SideStage::NotStarted);
     world.players.get_mut(&id).unwrap().slots[7] = None;
     talk_to(&mut world, id, ID_BRAM);
-    pick(&mut world, id, "I could take her a letter.");
+    pick(&mut world, id, "Anything you want carried?");
+    pick(&mut world, id, "I'll take it to her.");
     assert_eq!(count(&world, id, ItemKind::Letter), 1);
     talk_to(&mut world, id, ID_BRAM);
-    assert!(!offers(&world, id, "I could take her a letter."));
+    assert!(!offers(&world, id, "Anything you want carried?"));
     assert!(!offers(&world, id, "She wrote back."));
 
     bank(&mut world, id, ItemKind::Letter);
