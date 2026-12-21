@@ -715,6 +715,19 @@ impl House {
     }
 }
 
+/// Wall and roof colours of the building on a tile, for its plain far shape.
+pub(crate) fn house_tones(view: &View, x: i32, y: i32) -> (u32, u32) {
+    let ch = view.tile_at(x, y);
+    match build_of(view, house_bounds(view, x, y, ch), ch) {
+        Build::Chapel => (0x8a8680, 0x5e6470),
+        Build::Town => (0xd8ccb0, 0x9a5a40),
+        Build::Cottage => (0xd8ccb0, 0x97804e),
+        Build::Log => (0x7d5c3a, 0x6f5238),
+        Build::Stone => (0x857f74, 0x5c6470),
+        Build::Mill => (0xd8ccb0, 0x6f5238),
+    }
+}
+
 /// The north-west tile of the building on a tile, which draws all of it.
 pub(crate) fn house_origin(view: &View, x: i32, y: i32) -> (i32, i32) {
     let (x0, y0, _, _) = house_bounds(view, x, y, view.tile_at(x, y));

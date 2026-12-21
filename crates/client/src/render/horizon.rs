@@ -6,11 +6,11 @@ use crate::math::{add, cross, dot, normalize, scale, sub, P3};
 use crate::render::materials::{mean_color, value_noise};
 use crate::render::painter::{draw_prism, Painter};
 use crate::render::raster::{light_at, Lens, Material, Paint};
-use crate::render::scenery::house_origin;
+use crate::render::scenery::{house_origin, house_tones};
 use crate::render::terrain::{
     corner_z, draw_standing, floor_material, floor_under, hashf, is_water, mound_rise,
 };
-use crate::theme::{hash2, mix_color};
+use crate::theme::{hash2, mix_color, shift_color};
 use crate::view::View;
 
 pub(crate) const HAZE: u32 = 0xc9d6df;
@@ -634,12 +634,14 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
         'W' => block(p, 1.7, 0.0, 0xa48e6e, 0xb9a88e),
         'K' => block(p, 2.4, 0.0, 0x857f74, 0x8a8478),
         'H' => {
-            block(p, 1.2, 0.0, 0xd8ccb0, 0x9a5a40);
-            block(p, 1.9, 0.35, 0x8f4e36, 0x9a5a40);
+            let (wall, roof) = house_tones(view, x, y);
+            block(p, 1.2, 0.0, wall, roof);
+            block(p, 1.9, 0.35, shift_color(roof, -11), roof);
         }
         'p' => {
-            block(p, 1.3, 0.0, 0x8a8680, 0x5e6470);
-            block(p, 2.0, 0.35, 0x535866, 0x5e6470);
+            let (wall, roof) = house_tones(view, x, y);
+            block(p, 1.3, 0.0, wall, roof);
+            block(p, 2.0, 0.35, shift_color(roof, -11), roof);
         }
         'B' => block(p, 1.0, 0.2, 0x55504b, mean_color(Material::Moss)),
         'R' => block(p, 0.9, 0.15, 0x5d5853, 0x55704a),

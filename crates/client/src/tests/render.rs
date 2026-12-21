@@ -19,6 +19,7 @@ use crate::render::raster::{
     Sky,
 };
 use crate::render::render_world;
+use crate::render::scenery::house_tones;
 use crate::render::terrain::{draw_tile, surface_at};
 use crate::tests::{field_with_a_wall, render_tiny, shopper, side, tiny_world};
 use crate::theme::BG;
@@ -639,4 +640,20 @@ fn a_house_is_drawn_once_from_its_first_tile() {
     for (x, y) in [(4, 3), (3, 4), (4, 4)] {
         assert!(tile_facets(&view, x, y).is_empty(), "{x},{y}");
     }
+}
+
+#[test]
+fn a_far_house_wears_the_roof_of_its_near_model() {
+    let beside = |other: char| {
+        open_ground(move |x, y| match (x, y) {
+            (3..=4, 3..=4) => 'H',
+            (5, 3..=4) => other,
+            _ => '.',
+        })
+    };
+    let roof = |other: char| house_tones(&beside(other), 4, 4).1;
+    let looks = [roof('.'), roof('W'), roof('K')];
+    assert_ne!(looks[0], looks[1]);
+    assert_ne!(looks[1], looks[2]);
+    assert_ne!(looks[0], looks[2]);
 }
