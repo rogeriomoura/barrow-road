@@ -52,6 +52,7 @@ A software rasterizer (no GPU).
 
 ### Other
 
+- `README.md` (players and newcomers: features, controls, quick start) and `CONTRIBUTING.md` (human contributors). When you add a player-visible feature, a control, or a server setting, update the README's feature list or controls table in the same commit.
 - `docs/`: design plans (storyline and roadmap). Read them before adding quests or features. `storyline.md` uses workspace paths; `roadmap.md` was written before the workspace split, so `src/world.rs` there means `crates/server/src/world/` and `src/bin/client.rs` means `crates/client/src/`.
 - `scripts/shots.sh` and `scripts/compare_shots.py`: render a fixed set of scenes and compare two builds pixel by pixel (see below).
 - `scripts/bench.sh`: time client frames on fixed scenes (see Measuring speed).
