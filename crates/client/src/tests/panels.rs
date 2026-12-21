@@ -32,6 +32,8 @@ fn skilled() -> Vec<SkillState> {
         Skill::Woodworking,
         Skill::Blacksmithing,
         Skill::Cooking,
+        Skill::Ranged,
+        Skill::Crafting,
     ]
     .into_iter()
     .map(|skill| SkillState {
@@ -119,7 +121,7 @@ fn the_skill_grid_holds_every_skill_and_hover_names_it() {
     let mut you = shopper(None);
     you.skills = skilled();
     let chrome = skills_chrome(&layout, Some(&you));
-    assert_eq!(chrome.cells.len(), 10);
+    assert_eq!(chrome.cells.len(), barrow_proto::proto::SKILL_COUNT);
     for (cell, _) in &chrome.cells {
         assert!(chrome.frame.contains(center(*cell)));
     }
