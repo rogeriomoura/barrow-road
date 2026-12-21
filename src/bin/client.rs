@@ -1328,15 +1328,15 @@ fn paint(
         paint_menu(buffer, width, height, menu, cursor);
     }
     if let Some((slot, Some(at))) = drag {
-        if let Some(kind) = view.you.as_ref().and_then(|you| {
+        if let Some((kind, tier)) = view.you.as_ref().and_then(|you| {
             you.slots
                 .iter()
                 .find(|item| item.index == slot && item.count > 0)
-                .map(|item| item.kind)
+                .map(|item| (item.kind, item.tier))
         }) {
             let side = SLOT_PX - 8;
-            paint_item_icon(
-                kind,
+            paint_icon(
+                Picture::Item(kind, tier),
                 HitBox {
                     x: at.x as i32 - side / 2,
                     y: at.y as i32 - side / 2,
@@ -8903,9 +8903,10 @@ fn draw_inventory(
         };
         let counted = item.count > 1 || item.kind == ItemKind::Coin;
         let icon = inset(cell, 2);
+        let picture = Picture::Item(item.kind, item.tier);
         if counted {
-            paint_item_icon(
-                item.kind,
+            paint_icon(
+                picture,
                 HitBox {
                     y: icon.y + 4,
                     h: icon.h - 3,
@@ -8919,7 +8920,7 @@ fn draw_inventory(
                 stack_color(item.count),
             );
         } else {
-            paint_item_icon(item.kind, icon);
+            paint_icon(picture, icon);
         }
     }
 }
@@ -8948,6 +8949,7 @@ enum Shape {
     Rect((f32, f32), (f32, f32), f32),
     Capsule((f32, f32), (f32, f32), f32),
     Arc((f32, f32), f32, f32, f32, f32),
+    Poly([(f32, f32); 4]),
 }
 
 impl Shape {
@@ -8976,6 +8978,33 @@ impl Shape {
                 let t = ((pax * bax + pay * bay) / (bax * bax + bay * bay)).clamp(0.0, 1.0);
                 ((pax - bax * t).powi(2) + (pay - bay * t).powi(2)).sqrt() - r
             }
+            Shape::Poly(points) => {
+                let mut nearest = f32::MAX;
+                let mut inside = false;
+                for i in 0..points.len() {
+                    let (ax, ay) = points[i];
+                    let (bx, by) = points[(i + points.len() - 1) % points.len()];
+                    let (ex, ey) = (bx - ax, by - ay);
+                    let (wx, wy) = (px - ax, py - ay);
+                    let length = ex * ex + ey * ey;
+                    if length > 1e-9 {
+                        let t = ((wx * ex + wy * ey) / length).clamp(0.0, 1.0);
+                        nearest = nearest.min((wx - ex * t).powi(2) + (wy - ey * t).powi(2));
+                    }
+                    let up = py >= ay;
+                    let down = py < by;
+                    let left = ex * wy > ey * wx;
+                    if (up && down && left) || (!up && !down && !left) {
+                        inside = !inside;
+                    }
+                }
+                let distance = nearest.sqrt();
+                if inside {
+                    -distance
+                } else {
+                    distance
+                }
+            }
             Shape::Arc((cx, cy), r, w, start, sweep) => {
                 let (dx, dy) = (px - cx, py - cy);
                 let turn = (dy.atan2(dx) - start).rem_euclid(std::f32::consts::TAU);
@@ -8995,6 +9024,16 @@ impl Shape {
 }
 
 const ICON_OUTLINE: u32 = 0x15110d;
+const METAL: u32 = 0x0100_0000;
+const METAL_LIGHT: u32 = 0x0100_0001;
+const METAL_DARK: u32 = 0x0100_0002;
+const WOOD: u32 = 0x0100_0010;
+const WOOD_DARK: u32 = 0x0100_0011;
+const HANDLE: u32 = 0x7a4a26;
+const HANDLE_DARK: u32 = 0x4e2e18;
+const STEEL: u32 = 0xc3ccd4;
+const BRASS_FITTING: u32 = 0xc9a24a;
+
 #[cfg(test)]
 const ALL_ITEMS: [ItemKind; 20] = [
     ItemKind::Coin,
@@ -9019,163 +9058,238 @@ const ALL_ITEMS: [ItemKind; 20] = [
     ItemKind::Arrow,
 ];
 
+fn metal_tint(tier: u8) -> [u32; 3] {
+    match tier {
+        0 => [0xaab4be, 0xeef3f6, 0x5f6973],
+        1 => [0xc8643a, 0xf4a882, 0x6e2a14],
+        2 => [0x5c6c94, 0xaebee2, 0x2a3350],
+        _ => [0xd2ab45, 0xfbe7a0, 0x7a5a16],
+    }
+}
+
+fn wood_tint(tier: u8) -> [u32; 2] {
+    match tier {
+        0 => [0xd0ad72, 0x8e6c3c],
+        1 => [0x7a4a2a, 0x48281a],
+        _ => [0x6a5444, 0x3a2a20],
+    }
+}
+
+fn tint(color: u32, tier: u8) -> u32 {
+    match color {
+        METAL => metal_tint(tier)[0],
+        METAL_LIGHT => metal_tint(tier)[1],
+        METAL_DARK => metal_tint(tier)[2],
+        WOOD => wood_tint(tier)[0],
+        WOOD_DARK => wood_tint(tier)[1],
+        plain => plain,
+    }
+}
+
+fn tri(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> Shape {
+    Shape::Poly([a, b, c, c])
+}
+
+fn quad(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> Shape {
+    Shape::Poly([a, b, c, d])
+}
+
 fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
     use Shape::*;
     match kind {
         ItemKind::Coin => {
             let mut layers = Vec::new();
-            for (cx, cy) in [(0.5, 0.76), (0.45, 0.6), (0.53, 0.44)] {
-                layers.push((Ellipse((cx, cy + 0.05), (0.32, 0.13), 0.0), 0xa8761c));
-                layers.push((Ellipse((cx, cy), (0.32, 0.13), 0.0), 0xf0c54a));
-                layers.push((Ellipse((cx, cy), (0.22, 0.08), 0.0), 0xd9a632));
+            for (cx, cy) in [(0.36, 0.76), (0.66, 0.72), (0.44, 0.56), (0.52, 0.38)] {
+                layers.push((Ellipse((cx, cy + 0.07), (0.25, 0.1), 0.0), 0x9a6a14));
+                layers.push((Ellipse((cx, cy), (0.25, 0.1), 0.0), 0xf3c94c));
+                layers.push((Ellipse((cx, cy), (0.15, 0.055), 0.0), 0xd9a632));
             }
-            layers.push((Ellipse((0.47, 0.41), (0.09, 0.03), 0.0), 0xfff1b0));
+            layers.push((Ellipse((0.47, 0.35), (0.08, 0.025), 0.0), 0xfff4c0));
             layers
         }
         ItemKind::Meat => vec![
-            (Capsule((0.58, 0.58), (0.8, 0.8), 0.07), 0xeee4cc),
-            (Circle((0.86, 0.79), 0.075), 0xeee4cc),
-            (Circle((0.79, 0.86), 0.075), 0xeee4cc),
-            (Ellipse((0.42, 0.42), (0.31, 0.24), 0.785), 0x8f3422),
-            (Ellipse((0.39, 0.39), (0.22, 0.15), 0.785), 0xc0553a),
-            (Ellipse((0.32, 0.3), (0.09, 0.04), 0.785), 0xe98c6c),
+            (Capsule((0.6, 0.6), (0.8, 0.8), 0.075), 0xf0e8d2),
+            (Circle((0.87, 0.8), 0.08), 0xf0e8d2),
+            (Circle((0.8, 0.87), 0.08), 0xf0e8d2),
+            (Ellipse((0.42, 0.42), (0.32, 0.25), 0.785), 0x9a3020),
+            (Ellipse((0.4, 0.4), (0.24, 0.17), 0.785), 0xc8503a),
+            (Capsule((0.3, 0.46), (0.46, 0.3), 0.025), 0xf0c8b0),
+            (Ellipse((0.3, 0.3), (0.08, 0.04), 0.785), 0xf08c70),
         ],
         ItemKind::Hide => vec![
-            (Ellipse((0.25, 0.27), (0.13, 0.08), 0.6), 0x80522d),
-            (Ellipse((0.75, 0.27), (0.13, 0.08), -0.6), 0x80522d),
-            (Ellipse((0.25, 0.79), (0.13, 0.08), -0.6), 0x80522d),
-            (Ellipse((0.75, 0.79), (0.13, 0.08), 0.6), 0x80522d),
-            (Ellipse((0.5, 0.88), (0.05, 0.09), 0.0), 0x80522d),
-            (Ellipse((0.5, 0.52), (0.29, 0.34), 0.0), 0x8d5c33),
-            (Ellipse((0.5, 0.5), (0.17, 0.22), 0.0), 0xab7848),
+            (Ellipse((0.24, 0.26), (0.14, 0.08), 0.6), 0x7a4c28),
+            (Ellipse((0.76, 0.26), (0.14, 0.08), -0.6), 0x7a4c28),
+            (Ellipse((0.24, 0.78), (0.14, 0.08), -0.6), 0x7a4c28),
+            (Ellipse((0.76, 0.78), (0.14, 0.08), 0.6), 0x7a4c28),
+            (Ellipse((0.5, 0.9), (0.05, 0.08), 0.0), 0x7a4c28),
+            (Ellipse((0.5, 0.52), (0.3, 0.35), 0.0), 0x926037),
+            (Ellipse((0.5, 0.5), (0.18, 0.23), 0.0), 0xb07e4c),
+            (Circle((0.42, 0.42), 0.04), 0x7a4c28),
+            (Circle((0.6, 0.58), 0.035), 0x7a4c28),
         ],
         ItemKind::Herb => vec![
-            (Capsule((0.5, 0.9), (0.5, 0.36), 0.028), 0x3b6328),
-            (Ellipse((0.35, 0.72), (0.15, 0.06), -0.5), 0x47893a),
-            (Ellipse((0.65, 0.64), (0.15, 0.06), 0.5), 0x47893a),
-            (Ellipse((0.33, 0.48), (0.17, 0.07), -0.7), 0x56a443),
-            (Ellipse((0.67, 0.4), (0.17, 0.07), 0.7), 0x56a443),
-            (Ellipse((0.5, 0.22), (0.07, 0.16), 0.0), 0x6cbc52),
+            (Capsule((0.5, 0.92), (0.5, 0.34), 0.032), 0x3b6328),
+            (Ellipse((0.33, 0.74), (0.17, 0.07), -0.5), 0x3f7f33),
+            (Ellipse((0.67, 0.65), (0.17, 0.07), 0.5), 0x47893a),
+            (Ellipse((0.31, 0.49), (0.19, 0.08), -0.7), 0x56a443),
+            (Ellipse((0.69, 0.4), (0.19, 0.08), 0.7), 0x56a443),
+            (Ellipse((0.5, 0.2), (0.08, 0.17), 0.0), 0x72c457),
         ],
         ItemKind::Bone => vec![
-            (Capsule((0.27, 0.73), (0.73, 0.27), 0.085), 0xe7dfc8),
-            (Circle((0.2, 0.71), 0.095), 0xe7dfc8),
-            (Circle((0.29, 0.8), 0.095), 0xe7dfc8),
-            (Circle((0.71, 0.2), 0.095), 0xe7dfc8),
-            (Circle((0.8, 0.29), 0.095), 0xe7dfc8),
+            (Capsule((0.28, 0.72), (0.72, 0.28), 0.075), 0xece4cc),
+            (Circle((0.19, 0.7), 0.11), 0xece4cc),
+            (Circle((0.3, 0.81), 0.11), 0xece4cc),
+            (Circle((0.7, 0.19), 0.11), 0xece4cc),
+            (Circle((0.81, 0.3), 0.11), 0xece4cc),
+            (Capsule((0.36, 0.6), (0.6, 0.36), 0.018), 0xfffaf0),
         ],
         ItemKind::Locket => vec![
-            (Ring((0.5, 0.33), 0.21, 0.035), 0xc99a2e),
-            (Ellipse((0.5, 0.63), (0.2, 0.24), 0.0), 0xd8a93a),
-            (Ellipse((0.5, 0.63), (0.13, 0.17), 0.0), 0xb3842a),
-            (Circle((0.5, 0.63), 0.065), 0xb3263a),
-            (Circle((0.47, 0.6), 0.022), 0xffd6dc),
+            (Ring((0.5, 0.3), 0.19, 0.04), 0xc99a2e),
+            (Ellipse((0.5, 0.63), (0.23, 0.27), 0.0), 0xe0b040),
+            (Ellipse((0.5, 0.63), (0.15, 0.19), 0.0), 0xb3842a),
+            (Circle((0.5, 0.63), 0.085), 0xc0283e),
+            (Circle((0.47, 0.6), 0.03), 0xffd6dc),
         ],
         ItemKind::Lantern => vec![
-            (Ring((0.5, 0.19), 0.11, 0.035), 0x3a3530),
-            (Rect((0.5, 0.33), (0.2, 0.05), 0.02), 0x4a443d),
-            (Rect((0.5, 0.59), (0.17, 0.22), 0.04), 0xffc54a),
-            (Ellipse((0.5, 0.62), (0.06, 0.11), 0.0), 0xfff4c6),
-            (Rect((0.5, 0.59), (0.016, 0.22), 0.0), 0x4a443d),
-            (Rect((0.35, 0.59), (0.026, 0.22), 0.0), 0x4a443d),
-            (Rect((0.65, 0.59), (0.026, 0.22), 0.0), 0x4a443d),
-            (Rect((0.5, 0.84), (0.22, 0.05), 0.02), 0x4a443d),
+            (Ring((0.5, 0.17), 0.1, 0.04), 0x3a3530),
+            (quad((0.3, 0.36), (0.7, 0.36), (0.6, 0.26), (0.4, 0.26)), 0x4a443d),
+            (Rect((0.5, 0.6), (0.18, 0.23), 0.04), 0xffc54a),
+            (Ellipse((0.5, 0.64), (0.07, 0.12), 0.0), 0xfff6d0),
+            (Rect((0.33, 0.6), (0.03, 0.23), 0.0), 0x4a443d),
+            (Rect((0.67, 0.6), (0.03, 0.23), 0.0), 0x4a443d),
+            (Rect((0.5, 0.86), (0.24, 0.05), 0.02), 0x4a443d),
         ],
         ItemKind::Seal => {
-            let mut layers = vec![(Circle((0.5, 0.5), 0.3), 0xa52a22)];
+            let mut layers = vec![(Circle((0.5, 0.5), 0.31), 0xa52a22)];
             for step in 0..8 {
                 let angle = step as f32 * std::f32::consts::FRAC_PI_4;
-                let at = (0.5 + angle.cos() * 0.29, 0.5 + angle.sin() * 0.29);
-                layers.push((Circle(at, 0.085), 0xa52a22));
+                let at = (0.5 + angle.cos() * 0.3, 0.5 + angle.sin() * 0.3);
+                layers.push((Circle(at, 0.09), 0xa52a22));
             }
-            layers.push((Ring((0.5, 0.5), 0.17, 0.045), 0x7a1c16));
-            layers.push((Circle((0.5, 0.5), 0.06), 0x7a1c16));
-            layers.push((Ellipse((0.39, 0.37), (0.08, 0.035), -0.5), 0xd8604f));
+            layers.push((Ring((0.5, 0.5), 0.18, 0.045), 0x7a1c16));
+            layers.push((tri((0.5, 0.38), (0.6, 0.58), (0.4, 0.58)), 0x7a1c16));
             layers
         }
         ItemKind::Axe => vec![
-            (Capsule((0.62, 0.86), (0.36, 0.22), 0.045), 0x6b4428),
-            (Capsule((0.28, 0.16), (0.52, 0.34), 0.07), 0xc5ccd2),
-            (Ellipse((0.3, 0.18), (0.08, 0.05), 0.6), 0xeef2f4),
-            (Rect((0.42, 0.28), (0.05, 0.04), 0.01), 0x8d939a),
+            (Capsule((0.24, 0.9), (0.66, 0.2), 0.05), HANDLE),
+            (Capsule((0.26, 0.86), (0.34, 0.73), 0.056), HANDLE_DARK),
+            (Rect((0.71, 0.31), (0.06, 0.06), 0.015), METAL_DARK),
+            (
+                quad((0.58, 0.18), (0.66, 0.34), (0.32, 0.5), (0.16, 0.22)),
+                METAL,
+            ),
+            (Ellipse((0.23, 0.36), (0.19, 0.075), 1.03), METAL),
+            (Arc((0.33, 0.3), 0.165, 0.035, 115f32.to_radians(), 110f32.to_radians()), METAL_LIGHT),
         ],
         ItemKind::Pickaxe => vec![
-            (Capsule((0.5, 0.9), (0.5, 0.28), 0.04), 0x6b4428),
-            (Capsule((0.18, 0.24), (0.82, 0.24), 0.035), 0xb7c0c8),
-            (Circle((0.16, 0.24), 0.055), 0xd5dbe0),
-            (Circle((0.84, 0.24), 0.055), 0x8d939a),
+            (Capsule((0.22, 0.88), (0.66, 0.27), 0.048), HANDLE),
+            (Capsule((0.24, 0.85), (0.31, 0.75), 0.054), HANDLE_DARK),
+            (
+                Arc((0.4, 0.64), 0.43, 0.11, 240f32.to_radians(), 130f32.to_radians()),
+                METAL,
+            ),
+            (tri((0.14, 0.32), (0.27, 0.2), (0.07, 0.12)), METAL),
+            (tri((0.79, 0.6), (0.9, 0.73), (0.95, 0.88)), METAL),
+            (Circle((0.645, 0.3), 0.07), METAL_DARK),
         ],
         ItemKind::Rod => vec![
-            (Capsule((0.22, 0.82), (0.78, 0.18), 0.028), 0x8a5a32),
-            (Circle((0.24, 0.74), 0.07), 0x3a342c),
-            (Ring((0.24, 0.74), 0.045, 0.02), 0xc9a24a),
-            (Capsule((0.78, 0.18), (0.7, 0.55), 0.012), 0xd8d2c4),
+            (Capsule((0.16, 0.88), (0.84, 0.14), 0.026), HANDLE),
+            (Capsule((0.16, 0.88), (0.32, 0.71), 0.05), 0xc9a878),
+            (Circle((0.34, 0.75), 0.085), 0x3a342c),
+            (Ring((0.34, 0.75), 0.05, 0.025), BRASS_FITTING),
+            (Capsule((0.84, 0.14), (0.84, 0.56), 0.012), 0xe8e2d4),
+            (Circle((0.84, 0.64), 0.075), 0xe8e2d4),
+            (Rect((0.84, 0.6), (0.075, 0.035), 0.0), 0xd43a2c),
         ],
         ItemKind::Log => vec![
-            (Capsule((0.18, 0.5), (0.82, 0.5), 0.2), 0x8a5a32),
-            (Ellipse((0.18, 0.5), (0.1, 0.2), 0.0), 0xd2b48a),
-            (Ellipse((0.82, 0.5), (0.1, 0.2), 0.0), 0xd2b48a),
-            (Ring((0.18, 0.5), 0.08, 0.02), 0x6b4428),
-            (Ring((0.82, 0.5), 0.08, 0.02), 0x6b4428),
+            (Capsule((0.2, 0.64), (0.74, 0.4), 0.2), 0x7a4a28),
+            (Capsule((0.26, 0.53), (0.62, 0.37), 0.02), 0x5a3418),
+            (Capsule((0.32, 0.75), (0.66, 0.6), 0.02), 0x5a3418),
+            (Ellipse((0.76, 0.4), (0.11, 0.2), -0.42), 0xdcbc8c),
+            (Ellipse((0.76, 0.4), (0.06, 0.12), -0.42), 0xc49a64),
+            (Circle((0.76, 0.4), 0.025), 0x8a5a32),
         ],
         ItemKind::Ore => vec![
-            (Circle((0.42, 0.58), 0.22), 0x5c564e),
-            (Circle((0.64, 0.46), 0.16), 0x6e675e),
-            (Circle((0.55, 0.7), 0.12), 0x3e3a36),
-            (Ellipse((0.36, 0.48), (0.06, 0.03), -0.4), 0xc47a3a),
-            (Circle((0.62, 0.4), 0.03), 0xe0a060),
+            (Circle((0.38, 0.6), 0.24), 0x4a4540),
+            (Circle((0.64, 0.5), 0.2), 0x57514a),
+            (Circle((0.52, 0.72), 0.17), 0x3a3632),
+            (Circle((0.5, 0.36), 0.14), 0x524c45),
+            (Ellipse((0.34, 0.52), (0.08, 0.045), -0.4), METAL),
+            (Ellipse((0.63, 0.44), (0.06, 0.04), 0.5), METAL_LIGHT),
+            (Ellipse((0.5, 0.7), (0.07, 0.035), 0.2), METAL),
+            (Circle((0.48, 0.33), 0.035), METAL_LIGHT),
         ],
         ItemKind::Fish => vec![
-            (Ellipse((0.48, 0.52), (0.28, 0.14), -0.3), 0x6a8e9a),
-            (Ellipse((0.78, 0.62), (0.1, 0.08), 0.8), 0x4e7480),
-            (Circle((0.32, 0.46), 0.035), 0x1c2428),
-            (Circle((0.31, 0.45), 0.012), 0xf4f7f8),
-            (Ellipse((0.46, 0.48), (0.08, 0.03), -0.3), 0x9ec4cc),
+            (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x4e7480),
+            (Ellipse((0.45, 0.5), (0.33, 0.17), 0.0), 0x7a9eaa),
+            (Ellipse((0.47, 0.56), (0.26, 0.08), 0.0), 0xc4dade),
+            (tri((0.36, 0.36), (0.56, 0.34), (0.48, 0.22)), 0x4e7480),
+            (Circle((0.24, 0.46), 0.04), 0x1c2428),
+            (Circle((0.23, 0.45), 0.014), 0xf4f7f8),
+            (Arc((0.33, 0.5), 0.1, 0.02, -50f32.to_radians(), 100f32.to_radians()), 0x4e7480),
         ],
         ItemKind::CookedFish => vec![
-            (Ellipse((0.46, 0.54), (0.3, 0.16), 0.4), 0xc45a28),
-            (Ellipse((0.22, 0.38), (0.1, 0.08), -0.6), 0x8a3418),
-            (Ellipse((0.5, 0.5), (0.12, 0.05), 0.4), 0xe8a060),
-            (Circle((0.62, 0.58), 0.03), 0x4a2418),
+            (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x7a3212),
+            (Ellipse((0.45, 0.5), (0.33, 0.17), 0.0), 0xc8642a),
+            (Ellipse((0.47, 0.42), (0.24, 0.06), 0.0), 0xf0a860),
+            (Capsule((0.3, 0.62), (0.4, 0.36), 0.022), 0x5a2410),
+            (Capsule((0.44, 0.65), (0.54, 0.36), 0.022), 0x5a2410),
+            (Capsule((0.58, 0.63), (0.66, 0.4), 0.022), 0x5a2410),
+            (Circle((0.24, 0.47), 0.035), 0x2a1408),
         ],
         ItemKind::Bar => vec![
-            (Rect((0.5, 0.58), (0.34, 0.12), 0.04), 0x6a645c),
-            (Rect((0.5, 0.5), (0.34, 0.12), 0.03), 0xd8d0c4),
-            (Rect((0.5, 0.44), (0.28, 0.04), 0.02), 0xf4f0e6),
-            (Rect((0.28, 0.5), (0.04, 0.1), 0.01), 0xa0988c),
+            (quad((0.1, 0.56), (0.62, 0.78), (0.62, 0.88), (0.1, 0.66)), METAL_DARK),
+            (quad((0.62, 0.78), (0.9, 0.56), (0.9, 0.64), (0.62, 0.88)), METAL_DARK),
+            (quad((0.1, 0.56), (0.38, 0.34), (0.9, 0.56), (0.62, 0.78)), METAL),
+            (quad((0.24, 0.55), (0.4, 0.42), (0.76, 0.57), (0.6, 0.7)), METAL_LIGHT),
         ],
         ItemKind::Blade => vec![
-            (Capsule((0.5, 0.86), (0.5, 0.18), 0.045), 0xd5dde4),
-            (Capsule((0.32, 0.72), (0.68, 0.72), 0.04), 0x6b4428),
-            (Circle((0.5, 0.84), 0.05), 0xc9a24a),
-            (Ellipse((0.46, 0.4), (0.03, 0.16), 0.0), 0xf4f7fa),
+            (
+                quad((0.36, 0.56), (0.78, 0.14), (0.9, 0.1), (0.86, 0.22)),
+                METAL,
+            ),
+            (quad((0.36, 0.56), (0.78, 0.14), (0.86, 0.22), (0.44, 0.64)), METAL),
+            (Capsule((0.42, 0.58), (0.8, 0.2), 0.014), METAL_DARK),
+            (Capsule((0.26, 0.46), (0.54, 0.74), 0.042), BRASS_FITTING),
+            (Capsule((0.2, 0.8), (0.38, 0.62), 0.045), 0x5a3420),
+            (Circle((0.17, 0.83), 0.06), BRASS_FITTING),
         ],
         ItemKind::Mail => vec![
-            (Ellipse((0.5, 0.58), (0.28, 0.32), 0.0), 0x8d98a4),
-            (Circle((0.38, 0.48), 0.07), 0xb7c2cc),
-            (Circle((0.58, 0.48), 0.07), 0xb7c2cc),
-            (Circle((0.48, 0.64), 0.07), 0x6e7882),
-            (Circle((0.62, 0.66), 0.06), 0xd5dee6),
-            (Rect((0.5, 0.28), (0.16, 0.05), 0.02), 0x5c656e),
+            (Capsule((0.24, 0.3), (0.12, 0.6), 0.09), METAL),
+            (Capsule((0.76, 0.3), (0.88, 0.6), 0.09), METAL),
+            (Rect((0.5, 0.56), (0.25, 0.33), 0.08), METAL),
+            (Ellipse((0.5, 0.24), (0.11, 0.07), 0.0), 0x2a2622),
+            (Ring((0.4, 0.46), 0.045, 0.02), METAL_DARK),
+            (Ring((0.6, 0.46), 0.045, 0.02), METAL_DARK),
+            (Ring((0.5, 0.6), 0.045, 0.02), METAL_DARK),
+            (Ring((0.38, 0.72), 0.045, 0.02), METAL_DARK),
+            (Ring((0.62, 0.72), 0.045, 0.02), METAL_DARK),
+            (Rect((0.5, 0.86), (0.25, 0.035), 0.01), METAL_DARK),
+            (Capsule((0.32, 0.36), (0.32, 0.8), 0.02), METAL_LIGHT),
         ],
         ItemKind::Bow => vec![
-            (Capsule((0.32, 0.16), (0.28, 0.84), 0.045), 0x8a5a32),
-            (Capsule((0.68, 0.16), (0.72, 0.84), 0.045), 0x6b4428),
-            (Capsule((0.32, 0.16), (0.68, 0.16), 0.018), 0xe7dfc8),
-            (Capsule((0.28, 0.84), (0.72, 0.84), 0.018), 0xe7dfc8),
-            (Capsule((0.34, 0.2), (0.66, 0.8), 0.012), 0xf4f0e4),
+            (Capsule((0.16, 0.16), (0.84, 0.84), 0.013), 0xeee6d0),
+            (
+                Arc((0.163, 0.837), 0.677, 0.09, 269.7f32.to_radians(), 90.6f32.to_radians()),
+                WOOD,
+            ),
+            (Capsule((0.6, 0.32), (0.68, 0.4), 0.055), WOOD_DARK),
+            (Circle((0.16, 0.16), 0.045), WOOD_DARK),
+            (Circle((0.84, 0.84), 0.045), WOOD_DARK),
         ],
         ItemKind::Arrow => vec![
-            (Capsule((0.18, 0.78), (0.78, 0.22), 0.03), 0xc4a574),
-            (Circle((0.82, 0.18), 0.07), 0xd5dde4),
-            (Ellipse((0.16, 0.7), (0.08, 0.04), 0.8), 0xe8e0c8),
-            (Ellipse((0.22, 0.84), (0.08, 0.04), -0.5), 0xe8e0c8),
-            (Circle((0.78, 0.16), 0.025), 0x8d939a),
+            (Capsule((0.14, 0.7), (0.66, 0.18), 0.024), WOOD),
+            (tri((0.62, 0.14), (0.86, 0.06), (0.74, 0.3)), STEEL),
+            (quad((0.08, 0.62), (0.2, 0.6), (0.24, 0.66), (0.12, 0.74)), 0xd84a3a),
+            (Capsule((0.32, 0.86), (0.82, 0.36), 0.024), WOOD),
+            (tri((0.78, 0.32), (0.96, 0.26), (0.88, 0.46)), STEEL),
+            (quad((0.24, 0.8), (0.36, 0.78), (0.42, 0.84), (0.3, 0.92)), 0xf0ead8),
         ],
     }
 }
 
 fn shade_by_height(color: u32, v: f32) -> u32 {
+
     if v < 0.45 {
         mix_color(color, 0xffffff, (0.45 - v) * 0.4)
     } else {
@@ -9212,7 +9326,7 @@ struct Ink {
 
 fn rasterize_picture(picture: Picture, side: usize) -> IconBitmap {
     match picture {
-        Picture::Item(kind, _) => rasterize_icon(kind, side),
+        Picture::Item(kind, tier) => rasterize_icon(kind, tier, side),
         Picture::Mark(mark) => rasterize_layers(
             &mark_layers(mark),
             side,
@@ -9321,32 +9435,21 @@ fn rasterize_layers(layers: &[(Shape, u32)], side: usize, ink: &Ink) -> IconBitm
     IconBitmap { side, pixels }
 }
 
-fn rasterize_icon(kind: ItemKind, side: usize) -> IconBitmap {
-    let layers = icon_layers(kind);
-    let texel = 1.0 / side.max(1) as f32;
-    let outline = (texel * 1.3).max(0.03);
-    let cover = |distance: f32| (0.5 - distance / texel).clamp(0.0, 1.0);
-    let mut pixels = Vec::with_capacity(side * side);
-    for y in 0..side {
-        for x in 0..side {
-            let point = ((x as f32 + 0.5) * texel, (y as f32 + 0.5) * texel);
-            let mut nearest = f32::MAX;
-            let mut color = ICON_OUTLINE;
-            let mut paint = 0.0f32;
-            for &(shape, base) in &layers {
-                let distance = shape.distance(point);
-                nearest = nearest.min(distance);
-                let alpha = cover(distance);
-                if alpha > 0.0 {
-                    color = mix_color(color, shade_by_height(base, point.1), alpha);
-                    paint = paint + alpha * (1.0 - paint);
-                }
-            }
-            let alpha = cover(nearest - outline).max(paint);
-            pixels.push((color, (alpha * 255.0).round() as u8));
-        }
-    }
-    IconBitmap { side, pixels }
+fn rasterize_icon(kind: ItemKind, tier: u8, side: usize) -> IconBitmap {
+    let layers: Vec<(Shape, u32)> = icon_layers(kind)
+        .into_iter()
+        .map(|(shape, color)| (shape, tint(color, tier)))
+        .collect();
+    rasterize_layers(
+        &layers,
+        side,
+        &Ink {
+            outline: 0.035,
+            edge: ICON_OUTLINE,
+            shadow: 0.04,
+            glow: None,
+        },
+    )
 }
 
 struct IconRun {
@@ -11449,10 +11552,86 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "writes target/icon_sheet.png for checking icons by eye"]
+    fn icon_sheet() {
+        let sizes = [24usize, 48, 96];
+        let cell = 104usize;
+        let columns = sizes.len() + 3;
+        let (w, h) = (cell * columns, cell * ALL_ITEMS.len());
+        let mut sheet = vec![0x2a261fu32; w * h];
+        for (row, kind) in ALL_ITEMS.into_iter().enumerate() {
+            let pictures = sizes
+                .iter()
+                .map(|side| (0u8, *side))
+                .chain((1..=3).map(|tier| (tier, 48)));
+            for (column, (tier, side)) in pictures.enumerate() {
+                let icon = rasterize_icon(kind, tier, side);
+                let size = FrameSize {
+                    width: w as u32,
+                    height: h as u32,
+                    scale: 1,
+                    screen_w: w as u32,
+                    screen_h: h as u32,
+                };
+                let at = (
+                    (column * cell + (cell - side) / 2) as i32,
+                    (row * cell + (cell - side) / 2) as i32,
+                );
+                blit_icon(&mut sheet, size, at, &icon);
+            }
+        }
+        std::fs::write("target/icon_sheet.png", encode_png(&sheet, w as u32, h as u32)).unwrap();
+    }
+
+    #[test]
+    fn gear_bars_and_ore_take_their_tier_color_and_plain_items_do_not() {
+        for kind in [
+            ItemKind::Blade,
+            ItemKind::Mail,
+            ItemKind::Bar,
+            ItemKind::Ore,
+            ItemKind::Bow,
+            ItemKind::Arrow,
+            ItemKind::Axe,
+            ItemKind::Pickaxe,
+        ] {
+            let plain = rasterize_icon(kind, 0, 32).pixels;
+            for tier in 1..=2 {
+                assert_ne!(plain, rasterize_icon(kind, tier, 32).pixels, "{kind:?} {tier}");
+            }
+        }
+        for kind in [ItemKind::Coin, ItemKind::Fish, ItemKind::Seal, ItemKind::Herb] {
+            assert_eq!(
+                rasterize_icon(kind, 0, 32).pixels,
+                rasterize_icon(kind, 2, 32).pixels,
+                "{kind:?}"
+            );
+        }
+        assert_ne!(
+            Picture::Item(ItemKind::Blade, 0).key(),
+            Picture::Item(ItemKind::Blade, 1).key()
+        );
+    }
+
+    #[test]
+    fn polygon_and_arc_shapes_are_signed_distances() {
+        let square = quad((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8));
+        assert!((square.distance((0.5, 0.5)) + 0.3).abs() < 1e-5);
+        assert!((square.distance((1.0, 0.5)) - 0.2).abs() < 1e-5);
+        let wedge = tri((0.1, 0.9), (0.9, 0.9), (0.5, 0.1));
+        assert!(wedge.distance((0.5, 0.7)) < 0.0);
+        assert!(wedge.distance((0.1, 0.1)) > 0.0);
+        let arc = Shape::Arc((0.5, 0.5), 0.3, 0.1, 180f32.to_radians(), 180f32.to_radians());
+        assert!(arc.distance((0.5, 0.2)) < 0.0);
+        assert!(arc.distance((0.5, 0.8)) > 0.2);
+        assert!((arc.distance((0.2, 0.5)) + 0.05).abs() < 1e-4);
+    }
+
+    #[test]
     fn every_item_has_its_own_picture() {
         let mut seen = std::collections::HashSet::new();
         for kind in ALL_ITEMS {
-            let icon = rasterize_icon(kind, 32);
+            let icon = rasterize_icon(kind, 0, 32);
             let painted = icon.pixels.iter().filter(|(_, alpha)| *alpha > 128).count();
             assert!(
                 painted > 32 * 32 / 8,
