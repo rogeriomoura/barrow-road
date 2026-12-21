@@ -1,12 +1,14 @@
 use crate::map::{is_wall, SPAWN_TILE};
-use crate::proto::{xp_for_level, ItemKind, QuestId, Recipe, ResourceKind, SideStage, Skill};
+use crate::proto::{xp_for_level, Gear, ItemKind, QuestId, Recipe, ResourceKind, SideStage, Skill};
 use crate::quests::{EELS_FOR_NIM, RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
 
+use crate::world::bank::stow;
 use crate::world::gathering::{EEL_SPOTS, GATHER_TICKS};
 use crate::world::npcs::{NpcKind, ID_DORR, ID_HOB, ID_NIM};
 use crate::world::quests::SLUICE;
 use crate::world::tests::{
-    count, give, heard, mark, node_at, options, pick, place, quiet_mobs, said, side, talk_to, world,
+    count, dropped, give, heard, mark, node_at, options, pick, place, quiet_mobs, said, side,
+    talk_to, world,
 };
 use crate::world::World;
 
@@ -326,7 +328,7 @@ fn smoked_eel_heals_eighteen_and_raw_eel_is_not_food() {
 }
 
 #[test]
-fn hob_opens_his_counter_after_the_harvest_supper() {
+fn the_harvest_supper_opens_a_counter_at_the_mill() {
     let mut world = world("harvest");
     let id = worker(&mut world, "Ada", &BEFORE_RACE);
     mark(&mut world, id, QuestId::Millrace, SideStage::Done);
@@ -391,4 +393,41 @@ fn the_whole_arc_survives_a_save() {
     assert_eq!(count(&world, id, ItemKind::Eel), 2);
     assert_eq!(count(&world, id, ItemKind::SmokedEel), 3);
     assert_eq!(count(&world, id, ItemKind::Bread), 4);
+}
+
+#[test]
+fn a_rod_in_the_bank_is_not_lent_again() {
+    let mut world = world("eel-banked");
+    let id = worker(&mut world, "Ada", &BEFORE_EELS);
+    train(&mut world, id, Skill::Fishing, 15);
+    stow(
+        &mut world.players.get_mut(&id).unwrap().bank,
+        Gear {
+            kind: ItemKind::Rod,
+            tier: 0,
+            grade: 0,
+        },
+        1,
+    );
+    talk_to(&mut world, id, ID_NIM);
+    pick(&mut world, id, "How many do you want?");
+    pick(&mut world, id, "I'll catch four.");
+    assert!(said(&world, id).contains("You have a rod put by"));
+    assert_eq!(side(&world, id, QuestId::Eels), SideStage::Accepted);
+    assert_eq!(count(&world, id, ItemKind::Rod), 0);
+    talk_to(&mut world, id, ID_NIM);
+    assert!(!offers(&world, id, "Lend me a rod."));
+}
+
+#[test]
+fn a_full_pack_leaves_the_race_coins_at_your_feet() {
+    let mut world = world("race-full");
+    let id = worker(&mut world, "Ada", &BEFORE_RACE);
+    mark(&mut world, id, QuestId::Millrace, SideStage::Accepted);
+    world.progress_mut(id, QuestId::Millrace).unwrap().step = WOKEN;
+    fill(&mut world, id, ItemKind::Mail);
+    talk_to(&mut world, id, ID_HOB);
+    pick(&mut world, id, "The gate is braced.");
+    assert_eq!(side(&world, id, QuestId::Millrace), SideStage::Done);
+    assert_eq!(dropped(&world, ItemKind::Coin).unwrap().count, 40);
 }

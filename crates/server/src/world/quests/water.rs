@@ -187,7 +187,7 @@ impl World {
                 };
                 self.nim_says(
                     id,
-                    "Over the bridge, south and east of the shrine. The dead walk there, so don't linger.",
+                    "North and east of here, just south of the shrine. The dead walk close by, so don't linger.",
                     options,
                 );
             }
@@ -218,6 +218,11 @@ impl World {
     }
 
     fn lend_eel_rod(&mut self, id: u64) {
+        if self.items(id, ItemKind::Rod) == 0 && self.banked(id, ItemKind::Rod) > 0 {
+            self.set_side(id, QuestId::Eels, SideStage::Accepted);
+            self.nim_says(id, "You have a rod put by. Fetch it first.", &["Goodbye."]);
+            return;
+        }
         let text = match self.lend(id, QuestId::Eels, ItemKind::Rod) {
             Lend::Given => "Take my spare rod. Watch the water for a dark back turning.",
             Lend::HadOne => "Watch the water for a dark back turning. Then cast.",
