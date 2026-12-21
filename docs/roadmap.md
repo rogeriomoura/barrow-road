@@ -410,7 +410,8 @@ changes with the time of day. Measure the light pass with `scripts/bench.sh`.
 
 ### 14a. Town life: daily schedules
 **Done:** steps 1 and 2 below, the town's seven with doors, sleep and knocking
-(`world/schedule.rs`, `world/routine.rs`). Steps 3 to 5 are still to do.
+(`world/schedule.rs`, `world/routine.rs`), and step 3, variation and chatter
+(`world/meetings.rs`). Steps 4 and 5 are still to do.
 
 **Why:** Townsfolk wander the same few tiles for ever. If each has a day of their own,
 the town becomes a place with habits a player can learn. It also makes quest lines true:
