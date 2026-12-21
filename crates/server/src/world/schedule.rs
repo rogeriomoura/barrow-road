@@ -14,6 +14,9 @@ pub(crate) struct Schedule {
     pub(crate) who: u64,
     /// The house tile their door is set in.
     pub(crate) door: (i32, i32),
+    /// What they say first to a knock, when up and when woken.
+    pub(crate) knocked: &'static str,
+    pub(crate) woken: &'static str,
     /// In order of their start, all within one day. The last one runs on past
     /// midnight until the first one starts again.
     pub(crate) blocks: &'static [Block],
@@ -28,14 +31,20 @@ pub(crate) struct Block {
 pub(crate) enum Post {
     /// By their spawn tile, wandering the way anyone without a schedule does.
     Usual,
+    /// Indoors and awake.
     Home,
+    /// Indoors and asleep.
+    Bed,
     /// Within `reach` steps of a tile.
-    Near {
-        at: (i32, i32),
-        reach: i32,
-    },
+    Near { at: (i32, i32), reach: i32 },
     /// Walking a beat, from each tile to the next and round again.
     Round(&'static [(i32, i32)]),
+}
+
+impl Post {
+    pub(crate) fn indoors(self) -> bool {
+        matches!(self, Self::Home | Self::Bed)
+    }
 }
 
 /// A block in force: which day's it is, its place in the list, where to be.
@@ -70,18 +79,22 @@ static SCHEDULES: [Schedule; 7] = [
     Schedule {
         who: ID_MARSHAL,
         door: map::WATCH_HOUSE_DOOR,
+        knocked: "The latch is off. Come in.",
+        woken: "Mm. A moment. My boots.",
         blocks: &[
             from(6, 0, GATE),
             from(11, 0, Post::Usual),
             from(18, 0, WALL_WALK),
-            from(22, 0, Post::Home),
+            from(22, 0, Post::Bed),
         ],
     },
     Schedule {
         who: ID_ROWAN,
         door: map::WATCH_HOUSE_DOOR,
+        knocked: "It's open. It's always open.",
+        woken: "I wasn't asleep. What is it?",
         blocks: &[
-            from(6, 15, Post::Home),
+            from(6, 15, Post::Bed),
             from(10, 45, Post::Usual),
             from(18, 0, GATE),
             from(21, 0, NIGHT_WATCH),
@@ -90,51 +103,66 @@ static SCHEDULES: [Schedule; 7] = [
     Schedule {
         who: ID_NELL,
         door: map::NELLS_DOOR,
+        knocked: "Come in, the kettle's on.",
+        woken: "Who's that at this hour? Oh. You.",
         blocks: &[
             from(6, 45, WELL),
             from(10, 0, NEDS_STALL),
             from(11, 0, Post::Usual),
             from(16, 30, WELL),
             from(20, 0, Post::Home),
+            from(22, 0, Post::Bed),
         ],
     },
     Schedule {
         who: ID_NED,
         door: map::NEDS_DOOR,
+        knocked: "Shop's shut, but the box is by the door.",
+        woken: "Coin wakes me faster than a cockerel.",
         blocks: &[
             from(7, 0, NEDS_CRATES),
             from(9, 0, Post::Usual),
             from(18, 0, SQUARE),
             from(21, 0, Post::Home),
+            from(22, 45, Post::Bed),
         ],
     },
     Schedule {
         who: ID_WILLA,
         door: map::WILLAS_DOOR,
+        knocked: "Mind the bottles by the step.",
+        woken: "I had just shut my eyes.",
         blocks: &[
             from(5, 0, HERB_MEADOW),
             from(9, 45, Post::Usual),
             from(17, 0, CHAPEL_YARD),
             from(20, 45, Post::Home),
+            from(23, 20, Post::Bed),
         ],
     },
     Schedule {
         who: ID_PELLIN,
         door: map::CHAPEL_DOOR,
+        knocked: "The door is never barred.",
+        woken: "I was asleep. The door is never barred.",
         blocks: &[
             from(5, 0, CHAPEL_YARD),
             from(9, 50, Post::Usual),
             from(18, 0, CHAPEL_YARD),
             from(21, 0, Post::Home),
+            from(22, 0, Post::Bed),
         ],
     },
     Schedule {
         who: ID_MAREN,
         door: map::MARENS_DOOR,
+        knocked: "After hours, then. The keys are with me.",
+        woken: "The keys are under my pillow. Wait there.",
         blocks: &[
             from(7, 0, WELL),
             from(8, 0, Post::Usual),
             from(19, 50, Post::Home),
+            from(22, 30, Post::Bed),
         ],
     },
 ];

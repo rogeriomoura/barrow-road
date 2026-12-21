@@ -1,8 +1,13 @@
 use crate::clock::{GameTime, DAY_MINUTES, NOON};
 use crate::map::{self, SPAWN_TILE};
-use crate::world::npcs::{NpcKind, ID_NED, ID_NELL, ID_WILLA};
+use crate::proto::{ItemKind, QuestId, SideStage};
+use crate::world::npcs::{
+    NpcKind, ID_MAREN, ID_MARSHAL, ID_NED, ID_NELL, ID_PELLIN, ID_ROWAN, ID_WILLA,
+};
 use crate::world::schedule::{schedules, Post};
-use crate::world::tests::{options, place, speak, stand, talk_to, world};
+use crate::world::tests::{
+    count, give, heard, options, pick, place, said, side, speak, stand, talk_to, world,
+};
 use crate::world::{Clock, World};
 
 const DAY_TICKS: u64 = DAY_MINUTES as u64 * 10 / 3;
@@ -128,11 +133,12 @@ fn a_week_of_days_can_be_walked_by_everyone() {
                 plans[slot] = own.plan;
                 blocks += 1;
             }
+            assert!(!own.indoors || plan.post.indoors(), "{} hid", when());
             if own.arrived {
                 let (x, y) = own.schedule.door;
                 let there = match plan.post {
                     Post::Usual => map::chebyshev(here, (npc.home_x, npc.home_y)) <= 6,
-                    Post::Home => here == (x, y + 1),
+                    Post::Home | Post::Bed => here == (x, y + 1),
                     Post::Near { at, reach } => map::chebyshev(here, at) <= reach,
                     Post::Round(_) => true,
                 };
@@ -248,4 +254,128 @@ fn someone_without_a_schedule_wanders_by_their_spawn_tile_all_day() {
         let home = (npc.home_x, npc.home_y);
         assert!(map::chebyshev((npc.x, npc.y), home) <= 6);
     }
+}
+
+#[test]
+fn someone_indoors_leaves_the_view_and_a_door_stands_in_for_them() {
+    let mut world = world("indoors");
+    let id = world.connect("Ada", "").unwrap().id;
+    let seen = |world: &mut World| {
+        let snap = world.snapshot_for(id).unwrap();
+        let npcs: Vec<u64> = snap.npcs.iter().map(|npc| npc.id).collect();
+        (npcs, snap.doors)
+    };
+    let (npcs, doors) = seen(&mut world);
+    assert!(npcs.contains(&ID_MARSHAL) && doors.is_empty());
+    world.wind(Clock::Held(at(1, 21 * 60 + 58)));
+    for _ in 0..3 {
+        world.step();
+    }
+    set(&mut world, at(1, 22 * 60 + 30));
+    for _ in 0..40 {
+        world.step();
+    }
+    let (npcs, doors) = seen(&mut world);
+    assert!(!npcs.contains(&ID_MARSHAL) && npcs.contains(&ID_ROWAN));
+    let door = doors.iter().find(|door| door.npc == ID_MARSHAL).unwrap();
+    assert_eq!((door.x, door.y), map::WATCH_HOUSE_DOOR);
+    assert!(!door.lit, "asleep by now");
+    let willa = doors.iter().find(|door| door.npc == ID_WILLA).unwrap();
+    assert!(willa.lit, "Willa's lamp burns late");
+    set(&mut world, at(2, 6 * 60 + 30));
+    world.step();
+    let (npcs, doors) = seen(&mut world);
+    assert!(npcs.contains(&ID_MARSHAL), "up and out");
+    assert!(!doors.iter().any(|door| door.npc == ID_MARSHAL));
+}
+
+#[test]
+fn a_knock_opens_the_usual_menu_with_a_sleepier_greeting() {
+    let mut world = world("knock");
+    let id = world.connect("Ada", "").unwrap().id;
+    talk_to(&mut world, id, ID_WILLA);
+    let (by_day, menu) = (said(&world, id), options(&world, id));
+    world.close_talk(id);
+    for (hour, awake) in [(22, true), (2, false)] {
+        world.wind(Clock::Held(at(1, hour * 60)));
+        let (x, y) = map::WILLAS_DOOR;
+        place(&mut world, id, x + 1, y + 3);
+        speak(&mut world, id, ID_WILLA);
+        let own = world.npcs[index_of(&world, ID_WILLA)]
+            .routine
+            .as_ref()
+            .unwrap()
+            .schedule;
+        let greeting = if awake { own.knocked } else { own.woken };
+        assert_eq!(said(&world, id), format!("{greeting} {by_day}"));
+        assert_eq!(options(&world, id), menu);
+        assert!(heard(&world, id, &format!("Willa: {greeting}")));
+        assert!(heard(&world, id, "You knock for Willa."));
+        pick(&mut world, id, &menu[0]);
+        assert!(
+            !said(&world, id).starts_with(greeting),
+            "only the first line"
+        );
+        world.close_talk(id);
+    }
+}
+
+#[test]
+fn a_quest_can_be_taken_and_handed_in_at_the_door_in_the_middle_of_the_night() {
+    let mut world = world("night-quest");
+    let id = world.connect("Ada", "").unwrap().id;
+    world.wind(Clock::Held(at(1, 3 * 60)));
+    talk_to(&mut world, id, ID_WILLA);
+    pick(&mut world, id, "Which leaves?");
+    pick(&mut world, id, "I'll bring them.");
+    assert_eq!(side(&world, id, QuestId::Herbs), SideStage::Accepted);
+    give(&mut world, id, 1, ItemKind::Herb, 2, 0, 0);
+    talk_to(&mut world, id, ID_WILLA);
+    pick(&mut world, id, "Take them.");
+    assert_eq!(side(&world, id, QuestId::Herbs), SideStage::Done);
+}
+
+#[test]
+fn the_bank_and_the_shop_trade_through_the_night() {
+    let mut world = world("night-trade");
+    let id = world.connect("Ada", "").unwrap().id;
+    world.wind(Clock::Held(at(1, 2 * 60)));
+    let (x, y) = map::MARENS_DOOR;
+    place(&mut world, id, x, y + 3);
+    speak(&mut world, id, ID_MAREN);
+    let coins = count(&world, id, ItemKind::Coin);
+    world.deposit(id, 0, 5);
+    world.step();
+    assert_eq!(world.banked(id, ItemKind::Coin), 5);
+    assert_eq!(count(&world, id, ItemKind::Coin), coins - 5);
+    assert_eq!(world.bank_shown(id).len(), 1, "the bank stays open");
+    talk_to(&mut world, id, ID_NED);
+    world.choose(id, 0);
+    world.buy(id, ItemKind::Meat);
+    assert_eq!(count(&world, id, ItemKind::Meat), 1);
+}
+
+#[test]
+fn news_of_where_everyone_is_covers_the_whole_valley_every_few_ticks() {
+    let mut world = world("news");
+    let id = world.connect("Ada", "").unwrap().id;
+    world.wind(Clock::Held(at(1, 60)));
+    let mut told = 0;
+    for _ in 0..10 {
+        world.step();
+        let folk = world.snapshot_for(id).unwrap().folk;
+        if folk.is_empty() {
+            continue;
+        }
+        told += 1;
+        assert!(folk.iter().all(|who| who.kind != "wolf"));
+        let pellin = folk.iter().find(|who| who.npc == ID_PELLIN).unwrap();
+        let (x, y) = map::CHAPEL_DOOR;
+        assert_eq!((pellin.x, pellin.y), (x, y + 1));
+        assert!(
+            folk.iter().any(|who| who.kind == "mason"),
+            "far off as well"
+        );
+    }
+    assert_eq!(told, 2);
 }

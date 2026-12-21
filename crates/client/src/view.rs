@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use barrow_proto::casting::{Element, Shape, Status};
 use barrow_proto::clock::GameTime;
+use barrow_proto::folk::{DoorView, Whereabouts};
 use barrow_proto::gear::Worn;
 use barrow_proto::ground;
 use barrow_proto::proto::Appearance;
@@ -137,6 +138,8 @@ pub(crate) struct View {
     pub(crate) fires: Vec<FireView>,
     pub(crate) bolts: Vec<Bolt>,
     pub(crate) marks: Vec<GroundMark>,
+    pub(crate) doors: Vec<DoorView>,
+    pub(crate) folk: Vec<Whereabouts>,
     pub(crate) bank_desk: BankDesk,
 }
 
@@ -179,6 +182,8 @@ impl View {
             fires: Vec::new(),
             bolts: Vec::new(),
             marks: Vec::new(),
+            doors: Vec::new(),
+            folk: Vec::new(),
             bank_desk: BankDesk::default(),
         }
     }
@@ -249,6 +254,10 @@ impl View {
         self.note_swings(&snapshot, now);
         self.absorb_casts(&snapshot, now, tick);
         self.marks = snapshot.marks.clone();
+        self.doors = snapshot.doors.clone();
+        if !snapshot.folk.is_empty() {
+            self.folk = snapshot.folk.clone();
+        }
         if snapshot.you.hp <= 0 {
             if self.you_down.is_none() {
                 self.you_down = Some(now);

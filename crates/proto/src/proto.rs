@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::casting::{Element, Shape, Status};
 use crate::clock::GameTime;
+use crate::folk::{DoorView, Whereabouts};
 use crate::gear::{GearSlot, Worn};
 use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
@@ -398,6 +399,12 @@ pub struct Snapshot {
     /// The hour of the world, the same for everyone.
     #[serde(default)]
     pub time: GameTime,
+    /// Doors in view that someone is at home behind.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub doors: Vec<DoorView>,
+    /// Sent every few ticks. Empty means no news, not that everyone has left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folk: Vec<Whereabouts>,
 }
 
 /// A status lying on a tile: a puddle left by a tide bolt soaks whoever
@@ -684,6 +691,8 @@ mod tests {
             casts: vec![],
             marks: vec![],
             time: GameTime::default(),
+            doors: vec![],
+            folk: vec![],
         }));
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -892,6 +901,8 @@ mod tests {
             casts: vec![],
             marks: vec![],
             time: GameTime::default(),
+            doors: vec![],
+            folk: vec![],
         })))
         .unwrap();
         let object = value.as_object_mut().unwrap();

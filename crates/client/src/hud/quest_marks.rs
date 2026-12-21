@@ -9,6 +9,7 @@ use barrow_proto::quests::{
 };
 
 use crate::camera::Camera;
+use crate::hud::doors::door_marks;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{scene_to_window, HitBox, Layout, Viewport};
 use crate::view::View;
@@ -44,6 +45,9 @@ pub(crate) fn paint_quest_marks(
             .map(|rect| (rect, mark))
         })
         .collect();
+    marks.extend(door_marks(view).into_iter().filter_map(|(spot, mark)| {
+        quest_mark_box(layout, camera, focus, viewport, spot, time_secs).map(|rect| (rect, mark))
+    }));
     marks.sort_by_key(|(rect, _)| rect.w);
     for (rect, mark) in marks {
         paint_icon(Picture::Mark(mark), rect);

@@ -6,6 +6,7 @@
 pub mod anim;
 pub mod casting;
 pub mod clock;
+pub mod folk;
 pub mod gear;
 pub mod ground;
 pub mod look;

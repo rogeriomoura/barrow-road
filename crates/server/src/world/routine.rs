@@ -2,14 +2,25 @@
 
 use std::collections::VecDeque;
 
+use crate::folk::{DoorView, Whereabouts};
 use crate::map;
+use crate::proto::Channel;
 
 use crate::world::dialogue::TALK_RANGE;
 use crate::world::movement::STEP_DIRS;
+use crate::world::npcs::Npc;
 use crate::world::schedule::{day_roll, schedule_of, Plan, Post, Schedule};
 use crate::world::{Intent, World};
 
 const PAUSE_TICKS: u32 = 4;
+const NEWS_TICKS: u64 = 5;
+
+/// A player with a word for someone: talking already, or on the way.
+pub(crate) struct Caller {
+    npc: u64,
+    at: (i32, i32),
+    talking: bool,
+}
 
 /// Someone with a schedule, and how far along it they are.
 pub(crate) struct Routine {
@@ -17,6 +28,8 @@ pub(crate) struct Routine {
     pub(crate) plan: Option<Plan>,
     /// At the block's place, and going about their business there.
     pub(crate) arrived: bool,
+    /// Behind their door. Their tile is the doorstep, so a knock is a talk.
+    pub(crate) indoors: bool,
     path: VecDeque<(i32, i32)>,
     wait: u32,
     beat: usize,
@@ -28,6 +41,7 @@ impl Routine {
             schedule,
             plan: None,
             arrived: false,
+            indoors: false,
             path: VecDeque::new(),
             wait: 0,
             beat: 0,
@@ -35,7 +49,75 @@ impl Routine {
     }
 }
 
+impl Npc {
+    pub(crate) fn indoors(&self) -> bool {
+        self.routine.as_ref().is_some_and(|own| own.indoors)
+    }
+
+    fn asleep(&self) -> bool {
+        self.routine
+            .as_ref()
+            .is_some_and(|own| own.plan.is_some_and(|plan| plan.post == Post::Bed))
+    }
+}
+
 impl World {
+    /// Readies what someone indoors says to the player at their door.
+    pub(crate) fn knock(&mut self, id: u64, npc_id: u64) {
+        let Some(npc) = self
+            .npcs
+            .iter()
+            .find(|npc| npc.id == npc_id && npc.indoors())
+        else {
+            return;
+        };
+        let line = format!("You knock for {}.", npc.title);
+        self.greeting = npc.routine.as_ref().map(|own| {
+            if npc.asleep() {
+                own.schedule.woken
+            } else {
+                own.schedule.knocked
+            }
+        });
+        self.log(id, Channel::System, line);
+    }
+
+    pub(crate) fn doors_in_view(&self, x: i32, y: i32) -> Vec<DoorView> {
+        self.npcs
+            .iter()
+            .filter(|npc| npc.indoors())
+            .filter_map(|npc| {
+                let door = npc.routine.as_ref()?.schedule.door;
+                map::in_view(x, y, door.0, door.1).then(|| DoorView {
+                    npc: npc.id,
+                    name: npc.title.clone(),
+                    kind: npc.kind.noun().into(),
+                    x: door.0,
+                    y: door.1,
+                    lit: !npc.asleep(),
+                })
+            })
+            .collect()
+    }
+
+    /// Everyone who talks, wherever they are, every few ticks.
+    pub(crate) fn whereabouts(&self) -> Vec<Whereabouts> {
+        if !self.tick.is_multiple_of(NEWS_TICKS) {
+            return Vec::new();
+        }
+        self.npcs
+            .iter()
+            .filter(|npc| npc.alive && !npc.kind.hostile())
+            .map(|npc| Whereabouts {
+                npc: npc.id,
+                name: npc.title.clone(),
+                kind: npc.kind.noun().into(),
+                x: npc.x,
+                y: npc.y,
+            })
+            .collect()
+    }
+
     /// Puts everyone with a schedule where this hour has them, for a server
     /// that has just started or a clock that has just been moved.
     pub(crate) fn settle(&mut self) {
@@ -51,6 +133,7 @@ impl World {
             if let Some(routine) = &mut npc.routine {
                 routine.plan = Some(plan);
                 routine.arrived = true;
+                routine.indoors = plan.post.indoors();
                 routine.path.clear();
                 routine.wait = 0;
                 routine.beat = beat;
@@ -72,7 +155,7 @@ impl World {
         let (day, block) = plan.key;
         match plan.post {
             Post::Usual => (home, 0),
-            Post::Home => (
+            Post::Home | Post::Bed => (
                 npc.routine.as_ref().map_or(home, |routine| {
                     let (x, y) = routine.schedule.door;
                     (x, y + 1)
@@ -93,7 +176,6 @@ impl World {
 
     /// One tick in the life of someone with a schedule.
     pub(crate) fn follow_routine(&mut self, index: usize) {
-        let id = self.npcs[index].id;
         if self.in_conversation(index) {
             return;
         }
@@ -108,7 +190,7 @@ impl World {
             .routine
             .as_ref()
             .is_some_and(|own| own.arrived);
-        if (!arrived || plan.post != Post::Usual) && self.hailed(id) {
+        if (!arrived || plan.post != Post::Usual) && self.hailed(index) {
             return;
         }
         if !arrived {
@@ -121,14 +203,20 @@ impl World {
         }
         match plan.post {
             Post::Usual => self.npc_wander(index),
-            Post::Home => {}
+            Post::Home | Post::Bed => {
+                if let Some(routine) = &mut self.npcs[index].routine {
+                    routine.indoors = true;
+                }
+            }
             Post::Near { at, reach } => self.potter(index, at, reach),
             Post::Round(beat) => self.walk_beat(index, beat),
         }
     }
 
     fn start_block(&mut self, index: usize, plan: Plan, was: Option<Plan>) {
-        let stays = was.is_some_and(|was| was.post == plan.post);
+        let stays = was.is_some_and(|was| {
+            was.post == plan.post || (was.post.indoors() && plan.post.indoors())
+        });
         let (tile, beat) = self.station(index, plan);
         let route = if stays {
             None
@@ -142,6 +230,7 @@ impl World {
                 npc.wander = None;
                 npc.wander_wait = 0;
                 routine.arrived = false;
+                routine.indoors = false;
                 routine.beat = beat;
                 routine.wait = 0;
                 routine.path = VecDeque::from(route.unwrap_or_default());
@@ -253,24 +342,44 @@ impl World {
         ground
     }
 
+    /// Notes who is talking to whom, or on the way to, once for the whole tick.
+    pub(crate) fn note_callers(&mut self) {
+        self.callers.clear();
+        for player in self.players.values() {
+            let at = (player.x, player.y);
+            let caller = match (&player.dialogue, player.intent) {
+                (Some(talk), _) => Caller {
+                    npc: talk.npc,
+                    at,
+                    talking: true,
+                },
+                (None, Intent::Talk(npc)) => Caller {
+                    npc,
+                    at,
+                    talking: false,
+                },
+                _ => continue,
+            };
+            self.callers.push(caller);
+        }
+    }
+
     fn in_conversation(&self, index: usize) -> bool {
-        let npc = &self.npcs[index];
-        self.players.values().any(|player| {
-            player.dialogue.as_ref().is_some_and(|talk| {
-                talk.npc == npc.id
-                    && map::chebyshev((player.x, player.y), (npc.x, npc.y)) <= TALK_RANGE
-            })
-        })
+        self.called_on(index, true, TALK_RANGE)
     }
 
     /// A walker is as quick as a player, so one who is being chased for a
     /// word stops and waits for it.
-    fn hailed(&self, npc_id: u64) -> bool {
-        let Some((_, _, at)) = self.npc_brief(npc_id) else {
-            return false;
-        };
-        self.players.values().any(|player| {
-            player.intent == Intent::Talk(npc_id) && map::in_view(player.x, player.y, at.0, at.1)
+    fn hailed(&self, index: usize) -> bool {
+        self.called_on(index, false, map::VIEW_RADIUS)
+    }
+
+    fn called_on(&self, index: usize, talking: bool, reach: i32) -> bool {
+        let npc = &self.npcs[index];
+        self.callers.iter().any(|caller| {
+            caller.npc == npc.id
+                && caller.talking == talking
+                && map::chebyshev(caller.at, (npc.x, npc.y)) <= reach
         })
     }
 }

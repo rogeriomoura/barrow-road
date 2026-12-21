@@ -337,6 +337,7 @@ pub(crate) struct Effect {
 
 impl World {
     pub(crate) fn npcs_act(&mut self) {
+        self.note_callers();
         for index in 0..self.npcs.len() {
             self.npc_act(index);
         }

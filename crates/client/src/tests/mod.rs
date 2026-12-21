@@ -2,6 +2,7 @@ pub(crate) mod actors;
 pub(crate) mod bank;
 pub(crate) mod create;
 pub(crate) mod dialogue;
+pub(crate) mod doors;
 pub(crate) mod hud;
 pub(crate) mod icons;
 pub(crate) mod loot;
@@ -109,6 +110,8 @@ pub(crate) fn tiny_world() -> View {
             casts: vec![],
             marks: vec![],
             time: GameTime::default(),
+            doors: vec![],
+            folk: vec![],
         }))),
         Instant::now(),
     );

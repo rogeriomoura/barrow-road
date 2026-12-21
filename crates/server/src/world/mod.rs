@@ -62,6 +62,7 @@ use crate::world::npcs::{
 };
 use crate::world::npcs::{wild_spawns, Effect};
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
+use crate::world::routine::Caller;
 use crate::world::saves::{
     bank_from_save, hash_password, password_allowed, password_matches, read_save, skills_from_save,
     slots_from_save, valid_name,
@@ -147,6 +148,9 @@ pub struct World {
     pub(crate) dev: bool,
     pub(crate) clock: Clock,
     pub(crate) now: GameTime,
+    /// What the person being knocked for says before their usual words.
+    pub(crate) greeting: Option<&'static str>,
+    pub(crate) callers: Vec<Caller>,
 }
 
 impl World {
@@ -203,6 +207,8 @@ impl World {
             dev: std::env::var_os("BARROW_DEV").is_some(),
             clock: Clock::Held(GameTime::default()),
             now: GameTime::default(),
+            greeting: None,
+            callers: Vec::new(),
         };
         world.settle();
         world
@@ -532,6 +538,7 @@ impl World {
             .iter()
             .filter(|npc| {
                 (npc.alive || corpse_visible(npc))
+                    && !npc.indoors()
                     && map::in_view(x, y, npc.x, npc.y)
                     && shown_to(you.quest, &you.journal, npc.kind)
             })
@@ -620,6 +627,8 @@ impl World {
             casts,
             marks,
             time: self.now,
+            doors: self.doors_in_view(x, y),
+            folk: self.whereabouts(),
         })
     }
 
