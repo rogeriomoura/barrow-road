@@ -4,6 +4,7 @@ use crate::proto::{ItemKind, QuestId, QuestProgress, QuestStage, SideStage};
 use crate::quests::stage_in;
 
 use crate::world::combat::MELEE;
+use crate::world::routine::Routine;
 use crate::world::statuses::has;
 use crate::world::World;
 
@@ -322,6 +323,7 @@ pub(crate) struct Npc {
     pub(crate) watch_ticks: u32,
     pub(crate) talked: u8,
     pub(crate) statuses: Vec<Effect>,
+    pub(crate) routine: Option<Routine>,
 }
 
 /// A status on a body until `ticks` run out. `by` is the player whose cast
@@ -351,7 +353,8 @@ impl World {
         if has(effects, Status::Chilled) && !(self.tick + self.npcs[index].id).is_multiple_of(2) {
             return;
         }
-        if self.npcs[index].kind == NpcKind::Banker {
+        if self.npcs[index].routine.is_some() {
+            self.follow_routine(index);
             return;
         }
         if !self.npcs[index].kind.hostile() {
@@ -417,8 +420,12 @@ impl World {
         }
     }
 
-    fn npc_wander(&mut self, index: usize) {
+    /// Wanders within the kind's zone, near the spawn tile. The banker stands.
+    pub(crate) fn npc_wander(&mut self, index: usize) {
         let kind = self.npcs[index].kind;
+        if kind == NpcKind::Banker {
+            return;
+        }
         let pos = (self.npcs[index].x, self.npcs[index].y);
         let home = (self.npcs[index].home_x, self.npcs[index].home_y);
         if !in_zone(kind, pos.0, pos.1) {
@@ -681,5 +688,6 @@ pub(crate) fn npc(id: u64, kind: NpcKind, tile: (i32, i32), title: &str) -> Npc 
         watch_ticks: 0,
         talked: 0,
         statuses: Vec::new(),
+        routine: Routine::of(id),
     }
 }

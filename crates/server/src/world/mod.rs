@@ -15,7 +15,9 @@ mod items;
 mod movement;
 mod npcs;
 mod quests;
+mod routine;
 mod saves;
+mod schedule;
 mod settings;
 mod shapes;
 mod shop;
@@ -182,7 +184,7 @@ impl World {
             npc(ID_THANE, NpcKind::Thane, (32, 22), "Hollow Thane"),
         ];
         npcs.extend(wild_spawns());
-        Self {
+        let mut world = Self {
             tick: 0,
             next_player_id: 1,
             players: HashMap::new(),
@@ -201,7 +203,9 @@ impl World {
             dev: std::env::var_os("BARROW_DEV").is_some(),
             clock: Clock::Held(GameTime::default()),
             now: GameTime::default(),
-        }
+        };
+        world.settle();
+        world
     }
 
     pub fn handle(&mut self, command: Command) {

@@ -84,7 +84,7 @@ impl World {
             .find(|&(x, y)| in_zone(kind, x, y) && self.passable(x, y))
     }
 
-    fn path_to(&self, start: (i32, i32), goal: (i32, i32)) -> Option<Vec<(i32, i32)>> {
+    pub(crate) fn path_to(&self, start: (i32, i32), goal: (i32, i32)) -> Option<Vec<(i32, i32)>> {
         if !self.passable(goal.0, goal.1) {
             return None;
         }
