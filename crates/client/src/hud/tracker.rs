@@ -141,6 +141,13 @@ pub(crate) fn side_quests() -> &'static [(QuestId, &'static str, &'static str)] 
     &SIDE_QUESTS
 }
 
+pub(crate) fn side_objective(journal: &[QuestProgress], id: QuestId, base: &str) -> String {
+    match progress_in(journal, id) {
+        Some(progress) => objective(progress, base),
+        None => base.into(),
+    }
+}
+
 pub(crate) fn main_objective(stage: QuestStage) -> String {
     match stage {
         QuestStage::NotStarted => "talk to the marshal in town".into(),

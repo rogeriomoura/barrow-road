@@ -134,14 +134,8 @@ fn the_quest_list_groups_quests_by_state_and_colours_them() {
     let mut you = shopper(None);
     you.quest = QuestStage::SealFound;
     you.journal = vec![
-        QuestProgress {
-            id: QuestId::Hides,
-            stage: SideStage::Done,
-        },
-        QuestProgress {
-            id: QuestId::Timber,
-            stage: SideStage::Accepted,
-        },
+        QuestProgress::new(QuestId::Hides, SideStage::Done),
+        QuestProgress::new(QuestId::Timber, SideStage::Accepted),
     ];
     let chrome = journal_chrome(&layout, Some(&you));
     let headings: Vec<&str> = chrome
@@ -163,8 +157,8 @@ fn the_quest_list_groups_quests_by_state_and_colours_them() {
     };
     assert_eq!(color_of("Barrow Road"), Some(QUEST_OPEN));
     assert_eq!(color_of("Timber"), Some(QUEST_OPEN));
-    assert_eq!(color_of("Hides"), Some(QUEST_DONE));
-    assert_eq!(color_of("Lantern"), Some(QUEST_TODO));
+    assert_eq!(color_of("Hides for the Mill"), Some(QUEST_DONE));
+    assert_eq!(color_of("A Lantern for Bram"), Some(QUEST_TODO));
     assert_eq!(quest_title("redblade"), "Redblade");
     for row in &chrome.rows {
         assert!(chrome.frame.contains(center(row.hit)));
@@ -195,10 +189,7 @@ fn the_tracker_shows_what_to_do_next_instead_of_not_started() {
     assert!(lines[0].bold);
     assert_eq!(lines[1].text, "Talk to the marshal in town");
     you.quest = QuestStage::Done;
-    you.journal = vec![QuestProgress {
-        id: QuestId::Catch,
-        stage: SideStage::Accepted,
-    }];
+    you.journal = vec![QuestProgress::new(QuestId::Catch, SideStage::Accepted)];
     let lines = objective_lines(&you, 400);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].text, "Three fish for Nim");

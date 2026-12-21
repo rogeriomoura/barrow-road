@@ -1,10 +1,11 @@
 use barrow_proto::proto::{QuestStage, SelfView, SideStage};
+use barrow_proto::quests::title;
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::inventory::ItemHover;
 use crate::hud::quest_marks::quest_label;
 use crate::hud::sheets::{sheet_box, sheet_room, SHEET_PAD};
-use crate::hud::tracker::{main_objective, side_quests, side_stage};
+use crate::hud::tracker::{main_objective, side_objective, side_quests, side_stage};
 use crate::hud::widgets::{paint_chrome, paint_title, TITLE_H};
 use crate::layout::{HitBox, Layout};
 use crate::text::{draw_text, draw_text_bold, text_width, LINE};
@@ -47,11 +48,14 @@ pub(crate) fn journal_entries(you: Option<&SelfView>) -> Vec<(String, SideStage,
         stage => quest_label(stage).to_string(),
     };
     let mut entries = vec![("Barrow Road".to_string(), main_stage, note)];
-    for (id, name, objective) in side_quests() {
+    for (id, _, objective) in side_quests() {
         let stage = you
             .map(|you| side_stage(&you.journal, *id))
             .unwrap_or(SideStage::NotStarted);
-        entries.push((quest_title(name), stage, objective.to_string()));
+        let note = you
+            .map(|you| side_objective(&you.journal, *id, objective))
+            .unwrap_or_else(|| objective.to_string());
+        entries.push((title(*id).to_string(), stage, note));
     }
     entries
 }
