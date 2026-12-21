@@ -32,7 +32,7 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
 
 - **Walk, talk, and fight on a tick.** One world thread advances the game every 600 ms. Clients only send intents: walk, attack, talk, gather, make.
 - **Train twelve skills.** Attack, Strength, Defence, Hitpoints, Ranged, Woodcutting, Mining, Fishing, Woodworking, Blacksmithing, Cooking, and Crafting. The client shows xp drops and level-ups.
-- **Cut, mine, fish, and make.**
+- **Cut, mine, fish, and craft.**
   - Trees come in pale, thorn, and ironwood. Copper, tin, iron, and coal smelt into bronze, iron, and steel bars at a furnace, and bars are smithed into blades, mail, helms, greaves, and shields at an anvil.
   - Hides are stitched into caps, chaps, and bodies anywhere. Studded and scaled leather add an iron or steel bar.
   - Bows and arrows are fletched. Fish are cooked over a fire.
