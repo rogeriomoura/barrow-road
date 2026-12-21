@@ -195,7 +195,7 @@ impl World {
                     id,
                     npc_id,
                     "Sela",
-                    "Iron, or steel if your arm is that far along. Mine the rust-dark rock, melt the ore in my furnace, and hammer the bar on the anvil.",
+                    "Iron, or steel if your arm is that far along. The cut has no iron. Mine the rust-dark rock at the ruined tower north of the shrine, melt it in my furnace, and hammer the bar on the anvil. Brutes hold that tower, so go armed.",
                     &["Goodbye."],
                 );
             }
@@ -414,7 +414,7 @@ impl World {
                 &["Take the iron blade.", "Not now."],
             ),
             (SideStage::Done, SideStage::Accepted) => (
-                "Bronze will not hold that gate. Mine iron ore, smelt it in my furnace, and smith an iron blade.",
+                "Bronze will not hold that gate. Mine iron at the ruined tower north of the shrine, smelt it in my furnace, and smith an iron blade.",
                 &["Goodbye."],
             ),
             (SideStage::Done, SideStage::Done) => {

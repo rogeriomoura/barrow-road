@@ -71,6 +71,15 @@ pub(crate) fn boost(world: &mut World, id: u64) {
     player.xp[1] = strong;
 }
 
+/// Lays every monster down for a long while, for tests that work beside
+/// guarded rock.
+pub(crate) fn quiet_mobs(world: &mut World) {
+    for npc in world.npcs.iter_mut().filter(|npc| npc.kind.hostile()) {
+        npc.alive = false;
+        npc.respawn_in = 100_000;
+    }
+}
+
 pub(crate) fn wolves_on(world: &World, id: u64) -> Vec<u64> {
     world
         .npcs

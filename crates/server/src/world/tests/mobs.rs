@@ -210,3 +210,21 @@ fn a_wight_always_leaves_bones_and_often_coal() {
     let snap = world.snapshot_for(id).unwrap();
     assert!(snap.npcs.iter().all(|npc| npc.id != ID_WIGHT));
 }
+
+#[test]
+fn the_reference_shot_tile_stays_out_of_every_zone_s_view() {
+    let world = world("quiet");
+    let quiet = (85, 60);
+    assert!(!map::is_wall(quiet.0, quiet.1));
+    for npc in &world.npcs {
+        for x in quiet.0 - map::VIEW_RADIUS..=quiet.0 + map::VIEW_RADIUS {
+            for y in quiet.1 - map::VIEW_RADIUS..=quiet.1 + map::VIEW_RADIUS {
+                assert!(
+                    !in_zone(npc.kind, x, y),
+                    "{:?} can roam to {x},{y}",
+                    npc.kind
+                );
+            }
+        }
+    }
+}

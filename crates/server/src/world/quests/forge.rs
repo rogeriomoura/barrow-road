@@ -226,7 +226,7 @@ impl World {
         let text: String;
         let options: &[&str] = match deep.stage {
             SideStage::NotStarted if self.can_start(id, QuestId::DeepCut) => {
-                text = "Sela wants coal. There's a black seam at the back of the cut.".into();
+                text = "Sela wants coal. The cut has none left. The black seams are round the old barrow now.".into();
                 &["How much does she need?", "Not now."]
             }
             SideStage::NotStarted if self.side(id, QuestId::Bellows) == SideStage::Done => {
@@ -242,7 +242,7 @@ impl World {
             }
             SideStage::Accepted => {
                 text = format!(
-                    "{} of six so far. The black seams are at the back of the cut, east of Sela.",
+                    "{} of six so far. The seams ring the old barrow, south of the bone yard. Wights keep them.",
                     deep.count
                 );
                 &["Goodbye."]
@@ -265,7 +265,7 @@ impl World {
                 id,
                 npc_id,
                 "Tam",
-                "Six lumps. Mind the loose rock.",
+                "Six lumps. Dig them round the old barrow, south of the bone yard. Wights and spiders keep that coal, so go armed.",
                 &["I'll dig the coal.", "Not now."],
             ),
             "I'll dig the coal." if self.can_start(id, QuestId::DeepCut) => {

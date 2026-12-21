@@ -58,8 +58,23 @@ and `wood_name`:
 | T3+ | — | — | — | `u32::MAX` (unreachable) |
 
 Smelting needs a furnace (`F`) and smithing needs an anvil (`A`). There is one pair at
-the quarry, (92,31) and (92,33), and one in town, (9,11) and (9,9). Coal rocks are at
-(99,32) and (100,37). Logs are untiered: tree tier only gates Woodcutting and xp.
+the quarry, (92,31) and (92,33), and one in town, (9,11) and (9,9). Logs are untiered:
+tree tier only gates Woodcutting and xp.
+
+Ore gets harder to reach as it gets better. Each tier sits by mobs strong enough to make
+the trip a fight (rocks are `ROCKS` in `crates/server/src/map.rs`, mobs `WILDS` in
+`crates/server/src/world/npcs.rs`):
+
+| Ore | Where | Rocks | Kept by |
+| --- | --- | --- | --- |
+| copper, tin | the town pit, a gravel cut just south of the town gate | (6,15) (9,17) copper, (8,15) (6,18) tin | wolves (3) roam just east |
+| copper, tin | Sela's quarry | (94,34) (93,36) (98,35) copper, (96,33) (95,36) (97,37) tin | nobody |
+| iron | the ruined watchtower north of the shrine road | (42,8) (52,10) (45,14) | bandit brutes (13) at the tower, dire wolves (14) east of it |
+| coal | the flanks of the sealed barrow mound, south of the bone yard | (50,37) (61,37) (53,42) (58,42) | barrow wights (27) on the mound, barrow spiders (21) around it |
+
+Other wild mobs: foxes (4, shy) around the farmstead, and a bear (18, shy) at the forest
+edge past the ironwood, east of Holt. Beasts drop hides; the brutes drop iron ore, the
+spiders and wights coal, and the wights an iron bar now and then.
 
 ## 2. The lore that ties it together
 
@@ -150,12 +165,14 @@ Furnaces, anvils, coal, and T2 (steel) smelting already ship. Everything else us
 - **Steps:**
   1. Talk to Tam. **[works today]** Tam already uses the `talk_neighbor` title dispatch.
      Give her a quest branch there.
-  2. Mine 6 `Coal` from the black seams at (99,32) and (100,37). **[works today]**
+  2. Mine 6 `Coal` from the black seams round the barrow mound, (50,37), (61,37), (53,42)
+     and (58,42), past the wights and spiders that keep them. **[works today]**
   3. Bring the coal to Tam. **[works today]**
 - **Rewards:** 30 coins. 200 Mining xp. **[small]**
 - **Dialogue:**
-  - Tam: "Sela wants coal. There's a black seam at the back of the cut."
-  - Tam: "Six lumps. Mind the loose rock."
+  - Tam: "Sela wants coal. The cut has none left. The black seams are round the old barrow now."
+  - Tam: "Six lumps. Dig them round the old barrow, south of the bone yard. Wights and spiders
+    keep that coal, so go armed."
   - Tam (done): "That'll feed the furnace a week."
 
 #### A3 `watch_mail`

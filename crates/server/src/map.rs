@@ -110,15 +110,27 @@ const TREES: [(i32, i32, u8); 37] = [
     (88, 22, 2),
 ];
 
-const ROCKS: [(i32, i32, u8); 8] = [
+/// Copper and tin in the town pit and the quarry; iron at the ruined
+/// watchtower, kept by bandit brutes; coal on the barrow's flanks, kept by
+/// wights and spiders.
+const ROCKS: [(i32, i32, u8); 17] = [
+    (6, 15, 0),
+    (9, 17, 0),
+    (8, 15, 1),
+    (6, 18, 1),
     (94, 34, 0),
     (93, 36, 0),
+    (98, 35, 0),
     (96, 33, 1),
     (95, 36, 1),
-    (98, 35, 2),
-    (97, 37, 2),
-    (99, 32, 3),
-    (100, 37, 3),
+    (97, 37, 1),
+    (42, 8, 2),
+    (52, 10, 2),
+    (45, 14, 2),
+    (50, 37, 3),
+    (61, 37, 3),
+    (53, 42, 3),
+    (58, 42, 3),
 ];
 
 pub const FURNACES: [(i32, i32); 2] = [(92, 31), (9, 11)];
@@ -573,7 +585,7 @@ fn feature(x: i32, y: i32) -> Option<char> {
 const SEALED_DOOR: (i32, i32) = (55, 35);
 const JETTY: [(i32, i32); 5] = [(36, 64), (36, 65), (36, 66), (37, 66), (38, 66)];
 
-const PROPS: [(i32, i32, char); 80] = [
+const PROPS: [(i32, i32, char); 82] = [
     (5, 5, 'O'),
     (8, 9, 'M'),
     (9, 5, 'M'),
@@ -654,6 +666,8 @@ const PROPS: [(i32, i32, char); 80] = [
     (62, 57, 'X'),
     (64, 31, 'o'),
     (69, 32, 'o'),
+    (10, 15, 'X'),
+    (5, 19, 's'),
 ];
 
 fn keep_wall(x: i32, y: i32) -> bool {
@@ -718,7 +732,8 @@ fn gravel(x: i32, y: i32) -> bool {
     let quarry = in_box(x, y, 95, 31, 100, 38);
     let ruin = in_box(x, y, 45, 7, 49, 11);
     let breach = x == 28 && (8..=9).contains(&y);
-    quarry || ruin || breach
+    let town_pit = in_box(x, y, 5, 14, 10, 19);
+    quarry || ruin || breach || town_pit
 }
 
 fn fields(x: i32, y: i32) -> bool {

@@ -6,7 +6,9 @@ use crate::quests::{can_start, WARDEN_MARKED};
 use crate::world::items::empty_slots;
 use crate::world::npcs::{ID_MARSHAL, ID_SELA, ID_TAM};
 use crate::world::quests::shown_journal;
-use crate::world::tests::{count, give, mark, node_at, place, side, speak, stand, world};
+use crate::world::tests::{
+    count, give, mark, node_at, place, quiet_mobs, side, speak, stand, world,
+};
 use crate::world::World;
 
 const OLD_SAVE: &str = include_str!("fixtures/old_twelve_quests.json");
@@ -105,8 +107,9 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     pick(&mut world, id, "I'll dig the coal.");
     assert_eq!(side(&world, id, QuestId::DeepCut), SideStage::Accepted);
     assert_eq!(count(&world, id, ItemKind::Pickaxe), 1);
-    place(&mut world, id, 98, 32);
-    let seam = node_at(&world, 99, 32);
+    quiet_mobs(&mut world);
+    place(&mut world, id, 49, 37);
+    let seam = node_at(&world, 50, 37);
     world.gather(id, seam);
     for _ in 0..60 {
         if count(&world, id, ItemKind::Coal) > 0 {
