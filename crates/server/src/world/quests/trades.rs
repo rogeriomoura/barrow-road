@@ -200,7 +200,7 @@ impl World {
                 );
             }
             "Take the iron blade." => self.turn_in_blade(id, npc_id, true),
-            _ => self.clear_dialogue(id),
+            _ => self.choose_sela_forge(id, npc_id, choice),
         }
     }
 
@@ -417,7 +417,10 @@ impl World {
                 "Bronze will not hold that gate. Mine iron ore, smelt it in my furnace, and smith an iron blade.",
                 &["Goodbye."],
             ),
-            (SideStage::Done, SideStage::Done) => ("The waystone sits steady now.", &["Goodbye."]),
+            (SideStage::Done, SideStage::Done) => {
+                self.talk_sela_forge(id, npc_id);
+                return;
+            }
         };
         self.say_menu(id, npc_id, "Sela", text, options);
     }

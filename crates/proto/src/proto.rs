@@ -59,6 +59,10 @@ pub enum QuestId {
     Edge,
     Supper,
     Redblade,
+    Bellows,
+    DeepCut,
+    WatchMail,
+    WardenBlade,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +77,25 @@ pub enum SideStage {
 pub struct QuestProgress {
     pub id: QuestId,
     pub stage: SideStage,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub step: u8,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub count: u32,
+}
+
+impl QuestProgress {
+    pub fn new(id: QuestId, stage: SideStage) -> Self {
+        Self {
+            id,
+            stage,
+            step: 0,
+            count: 0,
+        }
+    }
+}
+
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

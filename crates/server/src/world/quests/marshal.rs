@@ -32,7 +32,10 @@ impl World {
                 &["Goodbye."],
             ),
             QuestStage::CaptainDown => ("Word is the captain fell.", &["He's dead.", "Not now."]),
-            QuestStage::Done => ("Rest while you can.", &["Goodbye."]),
+            QuestStage::Done => {
+                self.talk_marshal_forge(id);
+                return;
+            }
         };
         self.say_menu(id, ID_MARSHAL, "Marshal", text, options);
     }
@@ -96,7 +99,7 @@ impl World {
                     &["Goodbye."],
                 );
             }
-            _ => self.clear_dialogue(id),
+            _ => self.choose_marshal_forge(id, choice),
         }
     }
 }

@@ -1,0 +1,148 @@
+{
+  "v": 2,
+  "x": 90,
+  "y": 29,
+  "hp": 14,
+  "quest": "done",
+  "journal": [
+    {
+      "id": "hides",
+      "stage": "done"
+    },
+    {
+      "id": "lantern",
+      "stage": "done"
+    },
+    {
+      "id": "herbs",
+      "stage": "done"
+    },
+    {
+      "id": "locket",
+      "stage": "done"
+    },
+    {
+      "id": "waystone",
+      "stage": "done"
+    },
+    {
+      "id": "timber",
+      "stage": "done"
+    },
+    {
+      "id": "quarry",
+      "stage": "done"
+    },
+    {
+      "id": "catch",
+      "stage": "not_started"
+    },
+    {
+      "id": "watch",
+      "stage": "not_started"
+    },
+    {
+      "id": "edge",
+      "stage": "done"
+    },
+    {
+      "id": "supper",
+      "stage": "not_started"
+    },
+    {
+      "id": "redblade",
+      "stage": "accepted"
+    }
+  ],
+  "waystone_seen": true,
+  "inventory": [],
+  "slots": [
+    {
+      "kind": "coin",
+      "count": 215,
+      "tier": 0,
+      "grade": 0
+    },
+    {
+      "kind": "locket",
+      "count": 1,
+      "tier": 0,
+      "grade": 0
+    },
+    {
+      "kind": "seal",
+      "count": 1,
+      "tier": 0,
+      "grade": 0
+    },
+    {
+      "kind": "hide",
+      "count": 2,
+      "tier": 0,
+      "grade": 0
+    },
+    {
+      "kind": "locket",
+      "count": 1,
+      "tier": 0,
+      "grade": 0
+    },
+    {
+      "kind": "axe",
+      "count": 1,
+      "tier": 0,
+      "grade": 0
+    },
+    {
+      "kind": "log",
+      "count": 1,
+      "tier": 0,
+      "grade": 0
+    },
+    {
+      "kind": "pickaxe",
+      "count": 1,
+      "tier": 0,
+      "grade": 0
+    },
+    {
+      "kind": "blade",
+      "count": 1,
+      "tier": 0,
+      "grade": 0
+    },
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+  ],
+  "skills": [
+    4696,
+    4696,
+    1416,
+    4698,
+    21,
+    42,
+    0,
+    5,
+    150,
+    0
+  ],
+  "weapon": {
+    "kind": "blade",
+    "tier": 0,
+    "grade": 0
+  },
+  "armor": {
+    "kind": "mail",
+    "tier": 0,
+    "grade": 0
+  }
+}

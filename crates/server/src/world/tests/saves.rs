@@ -4,7 +4,7 @@ use crate::map::SPAWN_TILE;
 use crate::proto::{xp_for_level, ItemKind, QuestId, QuestStage, SideStage};
 
 use crate::world::items::{add_stack, count_items, gear_phrase, item_name};
-use crate::world::quests::{quest_index, shown_journal};
+use crate::world::quests::shown_journal;
 use crate::world::saves::SaveFile;
 use crate::world::tests::{count, pos, world};
 use crate::world::World;
@@ -62,20 +62,23 @@ fn an_old_save_pads_skills_and_journal_entries() {
     let id = world.connect("Ada").unwrap().id;
     let player = &world.players[&id];
     assert_eq!(player.xp, [4, 5, 6, hp_xp, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(player.journal[quest_index(QuestId::Hides)], SideStage::Done);
     assert_eq!(
-        player.journal[quest_index(QuestId::Timber)],
+        player.journal[QuestId::Hides.index()].stage,
+        SideStage::Done
+    );
+    assert_eq!(
+        player.journal[QuestId::Timber.index()].stage,
         SideStage::NotStarted
     );
     assert_eq!(
-        player.journal[quest_index(QuestId::Quarry)],
+        player.journal[QuestId::Quarry.index()].stage,
         SideStage::NotStarted
     );
     assert_eq!(
-        player.journal[quest_index(QuestId::Catch)],
+        player.journal[QuestId::Catch.index()].stage,
         SideStage::NotStarted
     );
-    assert_eq!(player.journal.len(), 12);
+    assert_eq!(player.journal.len(), QuestId::ALL.len());
     let shown = shown_journal(&player.journal);
     assert!(shown.iter().any(|quest| quest.id == QuestId::Hides));
     assert!(shown.iter().all(|quest| quest.id != QuestId::Timber));

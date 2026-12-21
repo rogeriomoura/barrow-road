@@ -6,3 +6,4 @@
 pub mod anim;
 pub mod ground;
 pub mod proto;
+pub mod quests;

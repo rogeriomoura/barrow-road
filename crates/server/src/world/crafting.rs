@@ -1,6 +1,6 @@
 use crate::ground;
 use crate::map::{self};
-use crate::proto::{Channel, ItemKind, QuestId, Recipe, SideStage};
+use crate::proto::{Channel, ItemKind, QuestId, Recipe};
 
 use crate::world::items::{
     add_stack, can_hold, can_hold_piece, item_name, item_phrase, take_items,
@@ -333,7 +333,7 @@ impl World {
             self.log(id, Channel::System, "Your pack is full.");
             return;
         }
-        self.set_side(id, quest, SideStage::Done);
+        self.complete_quest(id, quest);
         self.say_menu(id, npc, name, text, &["Goodbye."]);
     }
 
