@@ -45,7 +45,7 @@ kill $SERVER_PID
 ```
 
 - Then open `target/a.png` and look at it. If your agent cannot view images, say so in your report instead of claiming the visuals are fine.
-- Shot flags: `--size WxH`, `--scale N`, `--say TEXT` (repeatable, sent in order), `--use SLOT` (repeatable; uses a bag slot, which equips gear), `--talk NPC_ID`, `--choose N` (repeatable), `--sheet inventory|equipment|skills|quests`, `--cursor X,Y` (shows hover; in logical pixels, i.e. divided by `--scale`), `--yaw`, `--pitch`, `--distance` (8 is closest), `--wait MS`.
+- Shot flags: `--size WxH`, `--scale N`, `--say TEXT` (repeatable, sent in order), `--use SLOT` (repeatable; uses a bag slot, which equips gear), `--talk NPC_ID`, `--choose N` (repeatable), `--sheet inventory|equipment|skills|quests`, `--cursor X,Y` (shows hover; in logical pixels, i.e. divided by `--scale`), `--yaw`, `--pitch`, `--distance` (8 is closest), `--wait MS`, `--time SECS` (fixes the animation clock so water, fire, and idle motion render the same every run).
 - Dev chat commands (only when the server runs with `BARROW_DEV` set): `::tp x y`, `::give kind [count] [tier] [grade]` with a snake_case `ItemKind` (e.g. `tin_ore`, `iron_bar`), `::level skill n` (e.g. `::level blacksmithing 30`), `::fell x y` (fells the tree or empties the rock on that tile, to see stumps). Gear (blade, mail, bow) needs tier and grade. Bag slot 0 holds the starting coins, so the first given item usually lands in slot 1.
 - NPC ids for `--talk` are the `ID_*` constants in `world.rs`. `--talk` waits until that NPC's dialogue is open, so `--choose` after it works.
 - `cargo test --release --bin client icon_sheet -- --ignored` writes `target/icon_sheet.png`: every item icon at 24/48/96px plus metal tiers. Check it after touching icons.

@@ -10775,6 +10775,7 @@ struct ShotPlan {
     cursor: Option<(f64, f64)>,
     camera: Camera,
     wait: Duration,
+    time: Option<f32>,
 }
 
 fn shot_plan(args: &[String]) -> Option<ShotPlan> {
@@ -10791,6 +10792,7 @@ fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         cursor: None,
         camera: Camera::new(),
         wait: Duration::from_millis(2500),
+        time: None,
     };
     let mut found = false;
     let mut iter = args.iter();
@@ -10834,6 +10836,7 @@ fn shot_plan(args: &[String]) -> Option<ShotPlan> {
                 plan.camera.distance = value().parse().unwrap_or(plan.camera.distance)
             }
             "--wait" => plan.wait = Duration::from_millis(value().parse().unwrap_or(2500)),
+            "--time" => plan.time = value().parse().ok(),
             _ => {}
         }
     }
@@ -10902,7 +10905,8 @@ fn take_shot(name: String, addr: String, plan: ShotPlan) {
         "",
         cursor,
         now,
-        now.saturating_duration_since(epoch).as_secs_f32(),
+        plan.time
+            .unwrap_or_else(|| now.saturating_duration_since(epoch).as_secs_f32()),
         plan.sheet,
         None,
         None,
