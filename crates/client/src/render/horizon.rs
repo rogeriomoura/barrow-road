@@ -22,6 +22,7 @@ const FOREST: (u32, u32) = (0x223a1e, 0x3b5a2b);
 const CLEARING: u32 = 0x5f7f3a;
 const NEEDLES: u32 = 0x284a26;
 const WATER: u32 = 0x2e6482;
+const FAR_VEIL: f32 = 0.32;
 const CLOUD_TEXELS: usize = 256;
 const CLOUD_SCALE: f32 = 90.0;
 const WHITE: Paint = Paint {
@@ -359,11 +360,21 @@ fn tint(light: P3, color: u32) -> P3 {
 /// A flat-lit polygon in one colour, carried in the light so far land costs
 /// no texture lookups.
 fn shade(p: &mut Painter, corners: &[P3], color: u32) {
+    veil(p, corners, color, 0.0);
+}
+
+/// [`shade`], with part of the haze laid over it after lighting, so faces
+/// turned from the sun do not go black in the distance.
+fn veil(p: &mut Painter, corners: &[P3], color: u32, haze: f32) {
     let normal = normalize(cross(
         sub(corners[1], corners[0]),
         sub(corners[2], corners[0]),
     ));
-    let light = tint(light_at(normal), color);
+    let lit = tint(light_at(normal), color);
+    let light = add(
+        scale(lit, 1.0 - haze),
+        scale(tint((1.0, 1.0, 1.0), HAZE), haze),
+    );
     for i in 1..corners.len().saturating_sub(1) {
         p.tri([corners[0], corners[i], corners[i + 1]], [light; 3], WHITE);
     }
@@ -550,13 +561,14 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
         let (y0, y1) = (yf + ins(3), yf + 1.0 - ins(2));
         let h = z + height;
         let base = z - 0.2;
-        shade(
+        veil(
             p,
             &[(x0, y0, h), (x1, y0, h), (x1, y1, h), (x0, y1, h)],
             top,
+            FAR_VEIL * 0.4,
         );
         if open[0] {
-            shade(
+            veil(
                 p,
                 &[
                     (xf + 1.0, yf, base),
@@ -565,10 +577,11 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
                     (x1, y0, h),
                 ],
                 side,
+                FAR_VEIL,
             );
         }
         if open[1] {
-            shade(
+            veil(
                 p,
                 &[
                     (xf, yf, base),
@@ -577,10 +590,11 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
                     (xf, yf + 1.0, base),
                 ],
                 side,
+                FAR_VEIL,
             );
         }
         if open[2] {
-            shade(
+            veil(
                 p,
                 &[
                     (xf, yf + 1.0, base),
@@ -589,10 +603,11 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
                     (xf + 1.0, yf + 1.0, base),
                 ],
                 side,
+                FAR_VEIL,
             );
         }
         if open[3] {
-            shade(
+            veil(
                 p,
                 &[
                     (xf, yf, base),
@@ -601,6 +616,7 @@ fn draw_landmark(p: &mut Painter, view: &View, x: i32, y: i32, near: bool) {
                     (x0, y0, h),
                 ],
                 side,
+                FAR_VEIL,
             );
         }
     };

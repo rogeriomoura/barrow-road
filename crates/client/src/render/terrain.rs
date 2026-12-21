@@ -591,6 +591,49 @@ fn across(side: Side) -> bool {
     matches!(side, Side::North | Side::South)
 }
 
+/// Which side of a rampart faces what it guards: the keep's court is walled
+/// on most sides, and the town lies west of its wall.
+fn guarded(view: &View, x: i32, y: i32, ch: char, side: Side) -> bool {
+    if ch == 'W' {
+        return side == Side::West;
+    }
+    let (dx, dy) = side.step();
+    let (cx, cy) = (x + dx, y + dy);
+    let walled = |side: &Side| {
+        let (dx, dy) = side.step();
+        (1..=9).any(|k| view.tile_at(cx + dx * k, cy + dy * k) == ch)
+    };
+    Side::ALL.iter().filter(|side| walled(side)).count() >= 3
+}
+
+struct Masonry {
+    stone: Paint,
+    cap: Paint,
+    walk: Paint,
+}
+
+/// A battlement tooth with a capstone lapping over it.
+fn merlon(p: &mut Painter, (low, high): (P3, P3), masonry: &Masonry) {
+    let lap = 0.025;
+    let lid = high.2 - 0.05;
+    slab(
+        p,
+        (low.0, low.1, high.0, high.1),
+        (low.2, lid),
+        masonry.stone,
+        masonry.cap,
+        |_| true,
+    );
+    slab(
+        p,
+        (low.0 - lap, low.1 - lap, high.0 + lap, high.1 + lap),
+        (lid, high.2),
+        masonry.cap,
+        masonry.cap,
+        |_| true,
+    );
+}
+
 fn draw_rampart(p: &mut Painter, view: &View, x: i32, y: i32, ch: char, dim: bool) {
     let z = ground::elevation(x, y);
     let (xf, yf) = (x as f32, y as f32);
@@ -605,54 +648,28 @@ fn draw_rampart(p: &mut Painter, view: &View, x: i32, y: i32, ch: char, dim: boo
     let flank = Side::ALL.iter().any(|&side| gate(side));
     let tower = corner || flank || joined <= 1;
     let keep = ch == 'K';
-    let stone = Paint::dim(
-        if keep {
-            Material::Ashlar
-        } else {
-            Material::TownWall
-        },
-        dim,
-    );
-    let cap = Paint::dim(Material::Flat(if keep { 0x8a8478 } else { 0xb9a88e }), dim);
-    let dark = Paint::dim(Material::Flat(0x1e1b18), dim);
-    let merlon = |p: &mut Painter, low: P3, high: P3| draw_box(p, low, high, stone);
+    let flat = |keep_tone: u32, town_tone: u32| {
+        Paint::dim(
+            Material::Cloth(if keep { keep_tone } else { town_tone }),
+            dim,
+        )
+    };
+    let masonry = Masonry {
+        stone: Paint::dim(
+            if keep {
+                Material::Ashlar
+            } else {
+                Material::TownWall
+            },
+            dim,
+        ),
+        cap: flat(0x837d72, 0xa08c70),
+        walk: flat(0x5f5a52, 0x7d6d57),
+    };
+    let stone = masonry.stone;
     if tower {
-        let top = z + if keep { 3.0 } else { 2.3 } + hashf(x, y, 1) * 0.2;
-        let o = 0.1;
-        slab(
-            p,
-            (xf - o, yf - o, xf + 1.0 + o, yf + 1.0 + o),
-            (z - 0.3, top),
-            stone,
-            cap,
-            |_| true,
-        );
-        slab(
-            p,
-            (xf - o - 0.05, yf - o - 0.05, xf + 1.05 + o, yf + 1.05 + o),
-            (top - 0.1, top),
-            cap,
-            cap,
-            |_| true,
-        );
-        for side in Side::ALL {
-            for along in [(-0.15, 0.15), (0.42, 0.58), (0.85, 1.15)] {
-                let (low, high) = side_box(xf, yf, side, along, 0.2, (top, top + 0.26));
-                let push = |v: P3| match side {
-                    Side::East => (v.0 + o, v.1, v.2),
-                    Side::West => (v.0 - o, v.1, v.2),
-                    Side::South => (v.0, v.1 + o, v.2),
-                    Side::North => (v.0, v.1 - o, v.2),
-                };
-                merlon(p, push(low), push(high));
-            }
-            if !same(side) {
-                p.face(
-                    &side.rect(xf, yf, (0.46, 0.54), (z + 1.1, z + 1.6), o + 0.01),
-                    dark,
-                );
-            }
-        }
+        draw_tower(p, (xf, yf, z), &masonry, (keep, flank), &same, dim);
+        let top = z + if keep { 3.1 } else { 2.4 };
         for side in [Side::East, Side::South] {
             if !gate(side) {
                 continue;
@@ -663,15 +680,26 @@ fn draw_rampart(p: &mut Painter, view: &View, x: i32, y: i32, ch: char, dim: boo
             } else {
                 (xf - 0.05, yf + 1.0, xf + 1.05, yf + 1.0 + dy as f32)
             };
-            let wall_top = top - 0.5;
+            let wall_top = top - 0.6;
             slab(
                 p,
                 (lx0, ly0, lx1, ly1),
                 (z + 1.55, wall_top),
                 stone,
-                cap,
+                masonry.walk,
                 |_| true,
             );
+            for face in [turned(side), opposite(turned(side))] {
+                let (low, high) = side_box(
+                    (x + dx) as f32,
+                    (y + dy) as f32,
+                    face,
+                    (0.0, 1.0),
+                    0.12,
+                    (wall_top, wall_top + 0.2),
+                );
+                draw_box(p, low, high, masonry.cap);
+            }
             p.face(
                 &[
                     (lx0, ly0, z + 1.55),
@@ -682,40 +710,164 @@ fn draw_rampart(p: &mut Painter, view: &View, x: i32, y: i32, ch: char, dim: boo
                 stone,
             );
         }
-        if keep && flank {
-            let cloth = Paint::dim(Material::Cloth(0x7a2228), dim);
+        if flank {
+            let cloth = Paint::dim(Material::Cloth(if keep { 0x7a2228 } else { 0x2f5a86 }), dim);
             let trim = Paint::dim(Material::Flat(0xc9a24a), dim);
             for side in Side::ALL {
                 if gate(side) || gate(opposite(side)) || same(side) {
                     continue;
                 }
-                let (low, high) =
-                    side_box(xf, yf, side, (0.3, 0.7), -0.13, (top - 1.25, top - 0.2));
-                draw_box(p, low, high, cloth);
-                let (low, high) =
-                    side_box(xf, yf, side, (0.3, 0.7), -0.14, (top - 0.55, top - 0.47));
-                draw_box(p, low, high, trim);
+                for (depth, rise, paint) in [
+                    (-0.13, (top - 1.35, top - 0.45), cloth),
+                    (-0.14, (top - 0.8, top - 0.72), trim),
+                    (-0.14, (top - 1.4, top - 1.33), trim),
+                ] {
+                    let (low, high) = side_box(xf, yf, side, (0.3, 0.7), depth, rise);
+                    draw_box(p, low, high, paint);
+                }
             }
         }
         return;
     }
-    let top = z + if keep { 2.3 } else { 1.65 } + hashf(x, y, 2) * 0.12;
+    let top = z + if keep { 2.35 } else { 1.7 };
     slab(
         p,
         (xf, yf, xf + 1.0, yf + 1.0),
         (z - 0.3, top),
         stone,
-        cap,
+        masonry.walk,
         |side| !same(side),
     );
     for side in Side::ALL {
         if same(side) || gate(side) {
             continue;
         }
-        for along in [(0.08, 0.36), (0.6, 0.88)] {
-            let (low, high) = side_box(xf, yf, side, along, 0.24, (top, top + 0.24));
-            merlon(p, low, high);
+        let part = |along: (f32, f32), depth: f32, rise: (f32, f32)| {
+            side_box(xf, yf, side, along, depth, (top + rise.0, top + rise.1))
+        };
+        let (low, high) = part((0.0, 1.0), -0.04, (-0.16, -0.08));
+        draw_box(p, low, high, masonry.cap);
+        let (low, high) = part((0.0, 1.0), 0.15, (0.0, 0.13));
+        slab(
+            p,
+            (low.0, low.1, high.0, high.1),
+            (low.2, high.2),
+            stone,
+            masonry.cap,
+            |_| true,
+        );
+        if guarded(view, x, y, ch, side) {
+            continue;
         }
+        for along in [(0.1, 0.4), (0.6, 0.9)] {
+            merlon(p, part(along, 0.15, (0.13, 0.36)), &masonry);
+        }
+    }
+}
+
+/// A square tower with a jutting head: a guarded gate's towers carry a
+/// pitched roof in town, the rest a battlement.
+fn draw_tower(
+    p: &mut Painter,
+    (xf, yf, z): P3,
+    masonry: &Masonry,
+    (keep, flank): (bool, bool),
+    same: &dyn Fn(Side) -> bool,
+    dim: bool,
+) {
+    let Masonry { stone, cap, walk } = *masonry;
+    let square = |out: f32| (xf - out, yf - out, xf + 1.0 + out, yf + 1.0 + out);
+    let top = z + if keep { 3.1 } else { 2.4 };
+    slab(p, square(0.1), (z - 0.3, top - 0.32), stone, cap, |_| true);
+    slab(p, square(0.17), (top - 0.32, top - 0.24), cap, cap, |_| {
+        true
+    });
+    slab(p, square(0.15), (top - 0.24, top), stone, walk, |_| true);
+    let dark = Paint::dim(Material::Flat(0x1e1b18), dim);
+    for side in Side::ALL {
+        if !same(side) {
+            p.face(
+                &side.rect(xf, yf, (0.46, 0.54), (z + 1.1, z + 1.6), 0.11),
+                dark,
+            );
+        }
+    }
+    let roofed = flank && !keep;
+    let part = |side: Side, along: (f32, f32), rise: (f32, f32)| {
+        let (dx, dy) = side.step();
+        let (low, high) = side_box(xf, yf, side, along, 0.16, (top + rise.0, top + rise.1));
+        let out = |v: P3| (v.0 + dx as f32 * 0.15, v.1 + dy as f32 * 0.15, v.2);
+        (out(low), out(high))
+    };
+    for side in Side::ALL {
+        let (low, high) = part(side, (-0.15, 1.15), (0.0, 0.14));
+        slab(
+            p,
+            (low.0, low.1, high.0, high.1),
+            (low.2, high.2),
+            stone,
+            cap,
+            |_| true,
+        );
+        if !roofed {
+            merlon(p, part(side, (0.36, 0.64), (0.14, 0.4)), masonry);
+        }
+    }
+    let (reach, thick, high) = if roofed {
+        (0.13, 0.12, 0.42)
+    } else {
+        (0.15, 0.26, 0.44)
+    };
+    for (sx, sy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        let (cx, cy) = (
+            xf - reach + sx * (1.0 + 2.0 * reach - thick),
+            yf - reach + sy * (1.0 + 2.0 * reach - thick),
+        );
+        merlon(
+            p,
+            ((cx, cy, top + 0.14), (cx + thick, cy + thick, top + high)),
+            masonry,
+        );
+    }
+    if !roofed {
+        return;
+    }
+    let slate = Paint::dim(Material::Cloth(0x4a5768), dim);
+    let (x0, y0, x1, y1) = square(0.24);
+    let (eave, peak) = (top + high - 0.02, top + high + 0.72);
+    let apex = (xf + 0.5, yf + 0.5, peak);
+    let ring = [
+        (x0, y0, eave),
+        (x1, y0, eave),
+        (x1, y1, eave),
+        (x0, y1, eave),
+    ];
+    for k in 0..4 {
+        p.face(&[ring[k], ring[(k + 1) % 4], apex], slate);
+    }
+    p.face(&[ring[3], ring[2], ring[1], ring[0]], dark);
+    let pole = Paint::dim(Material::Timber, dim);
+    let (cx, cy) = (apex.0, apex.1);
+    draw_box(
+        p,
+        (cx - 0.02, cy - 0.02, peak - 0.1),
+        (cx + 0.02, cy + 0.02, peak + 0.45),
+        pole,
+    );
+    draw_box(
+        p,
+        (cx - 0.01, cy + 0.02, peak + 0.22),
+        (cx + 0.01, cy + 0.4, peak + 0.43),
+        Paint::dim(Material::Cloth(0x2f5a86), dim),
+    );
+}
+
+fn turned(side: Side) -> Side {
+    match side {
+        Side::East => Side::South,
+        Side::South => Side::West,
+        Side::West => Side::North,
+        Side::North => Side::East,
     }
 }
 
