@@ -54,6 +54,14 @@ impl Camera {
     }
 }
 
+/// The eye, then the right, up and forward unit vectors.
+pub(crate) type Axes = (
+    (f32, f32, f32),
+    (f32, f32, f32),
+    (f32, f32, f32),
+    (f32, f32, f32),
+);
+
 pub(crate) fn focus_point(view: &View, now: Instant) -> (f32, f32, f32) {
     let Some(motion) = &view.you_motion else {
         return (4.5, 7.5, 0.45);
@@ -73,15 +81,7 @@ impl Camera {
         )
     }
 
-    pub(crate) fn axes(
-        self,
-        focus: (f32, f32, f32),
-    ) -> (
-        (f32, f32, f32),
-        (f32, f32, f32),
-        (f32, f32, f32),
-        (f32, f32, f32),
-    ) {
+    pub(crate) fn axes(self, focus: (f32, f32, f32)) -> Axes {
         let eye = self.eye(focus);
         let forward = normalize(sub(focus, eye));
         let right = normalize(cross(forward, (0.0, 0.0, 1.0)));

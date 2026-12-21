@@ -23,3 +23,12 @@ opt-level = 3
 
 [profile.dev.package.barrow-client]
 opt-level = 3
+
+# Warnings are errors in every crate and target: a build that warns does not build.
+[workspace.lints.rust]
+warnings = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+# HUD and render painters take (buffer, width, height, ...) by design.
+too_many_arguments = "allow"

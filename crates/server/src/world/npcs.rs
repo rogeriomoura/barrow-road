@@ -108,11 +108,14 @@ pub(crate) fn wild_spawns() -> Vec<Npc> {
 /// What a kill leaves: a coin range, then items as (kind, count, percent).
 pub(crate) struct Loot {
     pub(crate) coins: (u32, u32),
-    pub(crate) items: &'static [(ItemKind, u32, u32)],
+    pub(crate) items: Drops,
 }
 
+/// Item drops as (kind, count, percent chance).
+pub(crate) type Drops = &'static [(ItemKind, u32, u32)];
+
 pub(crate) const fn loot_table(kind: NpcKind) -> Loot {
-    let (coins, items): ((u32, u32), &'static [(ItemKind, u32, u32)]) = match kind {
+    let (coins, items): ((u32, u32), Drops) = match kind {
         NpcKind::Fox => ((0, 2), &[(ItemKind::Hide, 1, 60)]),
         NpcKind::DireWolf => (
             (2, 6),

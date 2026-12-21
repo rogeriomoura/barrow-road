@@ -313,10 +313,13 @@ pub(crate) enum Overlay {
     Text(TextRun),
 }
 
+/// A rasterized icon is cached by its picture key and pixel size.
+type IconKey = ((u8, u8, u8), usize);
+
 thread_local! {
     pub(crate) static ICON_RUNS: std::cell::RefCell<Vec<IconRun>> = const { std::cell::RefCell::new(Vec::new()) };
     pub(crate) static OVERLAYS: std::cell::RefCell<Vec<Overlay>> = const { std::cell::RefCell::new(Vec::new()) };
-    static ICONS: std::cell::RefCell<HashMap<((u8, u8, u8), usize), IconBitmap>> = std::cell::RefCell::new(HashMap::new());
+    static ICONS: std::cell::RefCell<HashMap<IconKey, IconBitmap>> = std::cell::RefCell::new(HashMap::new());
 }
 
 pub(crate) fn paint_item_icon(kind: ItemKind, rect: HitBox) {

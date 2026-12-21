@@ -86,10 +86,12 @@ cargo build --release                  # builds all three crates; ./target/relea
 cargo test --release                   # every crate's tests (proto, server, client)
 cargo test --release -p barrow-road    # only the server; -p barrow-client or -p barrow-proto for the others
 cargo fmt --all -- --check             # must pass
+cargo clippy --release --all-targets   # must pass
+scripts/check.sh                       # all of the gate: fmt, clippy over every target, tests
 cargo run --release                    # starts the server
 ```
 
-All of these must pass with no new warnings before you commit. The client has two known dead-code warnings (`Unequip`, `coin_total`); do not add more. The repo is rustfmt-clean: run `cargo fmt --all` before committing and keep it clean. Add tests for new rules in the matching `world/tests/` file and for pure client helpers in the matching `crates/client/src/tests/` file.
+Warnings are errors. `Cargo.toml` denies every rustc warning and every clippy lint (`[workspace.lints]`, which each crate opts into), so a change that warns does not build; fix the cause, never `#[allow]` it away. The one workspace-wide exception is `clippy::too_many_arguments`, because HUD and render painters take `(buffer, width, height, ...)` by design. Plain `cargo build` does not run clippy, so run `scripts/check.sh` (or at least `scripts/check.sh --quick`, which skips tests) before every commit. Install the pre-commit hook once per clone with `git config core.hooksPath .githooks`; it runs the quick check. CI (`.github/workflows/check.yml`) runs the full script on every push to main and every pull request. The toolchain is pinned in `rust-toolchain.toml`, so local runs and CI see the same lints. The repo is rustfmt-clean: run `cargo fmt --all` before committing and keep it clean. Add tests for new rules in the matching `world/tests/` file and for pure client helpers in the matching `crates/client/src/tests/` file.
 
 Functions, types, and constants are `pub(crate)` only when another module uses them; struct fields shared across modules are `pub(crate)`. Import what you use by name (`use crate::render::painter::Painter;`), not with globs.
 

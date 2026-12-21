@@ -214,7 +214,7 @@ impl View {
                 }
                 None => self.status = "The server sent a map this client could not read.".into(),
             },
-            Incoming::Packet(ServerMsg::Snapshot(snapshot)) => self.apply_snapshot(snapshot, now),
+            Incoming::Packet(ServerMsg::Snapshot(snapshot)) => self.apply_snapshot(*snapshot, now),
         }
     }
 

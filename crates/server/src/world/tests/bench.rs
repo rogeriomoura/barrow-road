@@ -134,7 +134,7 @@ fn tick_bench() {
         let published = Instant::now();
         for inbox in &mut inboxes {
             while let Ok(snap) = inbox.try_recv() {
-                bytes += serde_json::to_string(&ServerMsg::Snapshot(snap))
+                bytes += serde_json::to_string(&ServerMsg::Snapshot(Box::new(snap)))
                     .unwrap()
                     .len();
             }

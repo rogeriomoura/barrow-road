@@ -25,14 +25,6 @@ use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
 use crate::theme::{DIM, HOVER, INK, PARCHMENT, QUEST_TODO, TIP_BG, TIP_EDGE};
 use crate::view::View;
 
-pub(crate) fn coin_total(slots: &[barrow_proto::proto::SlotState]) -> u32 {
-    slots
-        .iter()
-        .filter(|slot| slot.kind == ItemKind::Coin)
-        .map(|slot| slot.count)
-        .sum()
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UiAction {
     Buy(ItemKind),

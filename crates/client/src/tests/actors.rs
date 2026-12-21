@@ -244,7 +244,9 @@ pub(crate) fn sheet_cell(
     color
 }
 
-fn sheet_models() -> Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> {
+type DrawModel = Box<dyn Fn(&mut Painter, P3, &anim::Pose)>;
+
+fn sheet_models() -> Vec<(String, DrawModel)> {
     let gear = |kind, tier| {
         Some(Gear {
             kind,
@@ -252,7 +254,7 @@ fn sheet_models() -> Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> {
             grade: 0,
         })
     };
-    let mut models: Vec<(String, Box<dyn Fn(&mut Painter, P3, &anim::Pose)>)> = Vec::new();
+    let mut models: Vec<(String, DrawModel)> = Vec::new();
     let fine = Some(Gear {
         kind: ItemKind::Blade,
         tier: 2,

@@ -54,7 +54,8 @@ Read [docs/storyline.md](docs/storyline.md) before writing quests or placing NPC
 ## Code style
 
 - `cargo fmt --all` before committing; `cargo fmt --all -- --check` must pass.
-- No new compiler warnings.
+- No warnings at all, from rustc or clippy, in any crate or test target. `Cargo.toml` denies them, so a change that warns does not build. Fix the cause rather than adding an `#[allow]`.
+- Install the pre-commit hook once: `git config core.hooksPath .githooks`. It runs `scripts/check.sh --quick` (fmt and clippy) before each commit.
 - No comments unless the code is unclear without one: no narration, banners, or comments that restate the code.
 - Keep items `pub(crate)` only when another module uses them, and import by name rather than with globs.
 - Keep edits to widely shared files (`proto.rs`, `world/mod.rs`, `render/mod.rs`, `frame.rs`, `app.rs`) small; put the logic in your own module.
@@ -68,10 +69,10 @@ Read [docs/storyline.md](docs/storyline.md) before writing quests or placing NPC
 - Before opening a pull request, all of these must pass:
 
   ```sh
-  cargo build --release
-  cargo test --release
-  cargo fmt --all -- --check
+  scripts/check.sh    # cargo fmt --check, cargo clippy --all-targets (warnings denied), cargo test
   ```
+
+  CI runs the same script on every pull request.
 
 - In the pull request description, say what changed and why, how you tested it, and attach screenshots for anything visible.
 

@@ -345,7 +345,7 @@ pub enum ServerMsg {
         tiles: String,
     },
     #[serde(rename = "snapshot")]
-    Snapshot(Snapshot),
+    Snapshot(Box<Snapshot>),
     #[serde(rename = "error")]
     Error { text: String },
 }
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn snapshot_round_trips() {
-        let msg = ServerMsg::Snapshot(Snapshot {
+        let msg = ServerMsg::Snapshot(Box::new(Snapshot {
             tick: 3,
             you: SelfView {
                 id: 1,
@@ -651,7 +651,7 @@ mod tests {
             fires: vec![],
             casts: vec![],
             marks: vec![],
-        });
+        }));
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
             panic!("expected snapshot");
@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_without_ground_items_still_reads() {
-        let mut value = serde_json::to_value(ServerMsg::Snapshot(Snapshot {
+        let mut value = serde_json::to_value(ServerMsg::Snapshot(Box::new(Snapshot {
             tick: 1,
             you: SelfView {
                 id: 1,
@@ -857,7 +857,7 @@ mod tests {
             fires: vec![],
             casts: vec![],
             marks: vec![],
-        }))
+        })))
         .unwrap();
         let object = value.as_object_mut().unwrap();
         object.remove("ground");

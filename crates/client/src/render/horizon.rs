@@ -335,7 +335,7 @@ fn land_tone(view: &View, x: i32, y: i32, span: i32) -> u32 {
             count += 1;
         }
     }
-    let speck = (hash2(x * 5 + 1, y * 7 + 3) % 9) as u32;
+    let speck = hash2(x * 5 + 1, y * 7 + 3) % 9;
     let mean = |channel: u32| ((channel / count) + speck).saturating_sub(4).min(255);
     (mean(sum[0]) << 16) | (mean(sum[1]) << 8) | mean(sum[2])
 }

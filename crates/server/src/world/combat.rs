@@ -394,7 +394,7 @@ impl World {
 
     pub(crate) fn die(&mut self, id: u64, killer: &str) {
         let article = match killer.chars().next() {
-            Some(c) if matches!(c, 'a' | 'e' | 'i' | 'o' | 'u') => "an",
+            Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
             _ => "a",
         };
         let Some(player) = self.players.get_mut(&id) else {
