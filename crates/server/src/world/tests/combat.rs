@@ -387,3 +387,27 @@ fn a_dead_mob_stays_in_view_long_enough_to_fall() {
     let after = world.snapshot_for(id).unwrap();
     assert!(after.npcs.iter().all(|npc| npc.id != ID_BANDIT));
 }
+
+#[test]
+fn a_fallen_player_is_left_alone_until_they_respawn() {
+    let mut world = world("fallen");
+    let id = world.connect("Ada", "").unwrap().id;
+    let (x, y) = {
+        let rat = world.npcs.iter().find(|npc| npc.id == ID_RAT).unwrap();
+        (rat.x, rat.y)
+    };
+    place(&mut world, id, x + 1, y);
+    world.die(id, "rat");
+    world.players.get_mut(&id).unwrap().down_for = 0;
+    world.players.get_mut(&id).unwrap().inbox.clear();
+    let rat = world.npcs.iter_mut().find(|npc| npc.id == ID_RAT).unwrap();
+    rat.target = Some(id);
+    rat.attack_cooldown = 0;
+    for _ in 0..6 {
+        world.step();
+    }
+    assert!(!heard(&world, id, "You fall."));
+    assert!(!heard(&world, id, "hits you"));
+    let rat = world.npcs.iter().find(|npc| npc.id == ID_RAT).unwrap();
+    assert_eq!(rat.target, None);
+}

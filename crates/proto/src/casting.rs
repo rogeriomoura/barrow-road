@@ -69,6 +69,17 @@ impl Status {
             Status::Charged => "charged",
         }
     }
+
+    /// What the next cast does with this status, for hover text.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Status::Soaked => "a spark hits it twice as hard; flame only steams; frost freezes it",
+            Status::Burning => "takes a point each tick; tide or frost puts it out",
+            Status::Chilled => "acts every other tick; flame melts it",
+            Status::Frozen => "cannot move or strike; flame melts it",
+            Status::Charged => "the next spark arcs from it to every foe beside it",
+        }
+    }
 }
 
 /// What a queue becomes when it is loosed: a bolt at one foe, a spray at

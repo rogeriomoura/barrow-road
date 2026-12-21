@@ -64,6 +64,10 @@ impl World {
                     (Some(index), Ok(level)) => {
                         if let Some(player) = self.players.get_mut(&id) {
                             player.xp[index] = xp_for_level(level.clamp(1, 99));
+                            if index == 3 {
+                                player.max_hp = level.clamp(1, 99) as i32;
+                                player.hp = player.max_hp;
+                            }
                         }
                     }
                     _ => self.log(id, Channel::System, "No such skill."),

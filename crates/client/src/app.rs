@@ -773,6 +773,9 @@ impl ApplicationHandler for App {
                             self.say.push(' ');
                         }
                     }
+                    Key::Named(NamedKey::Escape) if self.menu.is_some() => {
+                        self.menu = None;
+                    }
                     Key::Named(NamedKey::Escape) => {
                         let (talking, holding) =
                             self.view.you.as_ref().map_or((false, false), |you| {

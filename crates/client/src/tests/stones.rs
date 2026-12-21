@@ -248,3 +248,19 @@ fn the_menu_offers_the_held_mix_first_on_a_foe_only() {
     assert_eq!(first(&view, 3), "Cast Flashfire at wolf");
     assert!(first(&view, 1).starts_with("Talk-to"));
 }
+
+#[test]
+fn your_statuses_sit_beside_the_plate_and_block_the_ground() {
+    use crate::hud::status::{status_chips, status_plate};
+    let layout = layout(1100, 760);
+    let mut you = traveler(QuestStage::Accepted, vec![], vec![]);
+    assert!(status_chips(&layout, &you).is_empty());
+    you.statuses = vec![Status::Soaked, Status::Chilled];
+    let chips = status_chips(&layout, &you);
+    let plate = status_plate(&layout, &you).frame;
+    assert_eq!(chips.len(), 2);
+    for (chip, _) in &chips {
+        assert!(chip.x >= plate.x + plate.w);
+        assert!(blocks_ground(&layout, None, Some(&you), center(*chip)));
+    }
+}

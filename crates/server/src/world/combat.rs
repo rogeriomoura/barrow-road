@@ -307,8 +307,9 @@ impl World {
         if self
             .players
             .get(&player_id)
-            .is_some_and(|player| player.down_for > 0)
+            .is_none_or(|player| player.hp <= 0 || player.down_for > 0)
         {
+            self.npcs[index].target = None;
             return;
         }
         let kind = self.npcs[index].kind;
@@ -382,7 +383,11 @@ impl World {
         if !player.settings.auto_retaliate || !idle || player.dialogue.is_some() {
             return;
         }
-        player.intent = Intent::Attack(npc_id);
+        player.intent = if player.stones.is_empty() {
+            Intent::Attack(npc_id)
+        } else {
+            Intent::Cast(npc_id)
+        };
         player.path.clear();
         player.labor = 0;
     }

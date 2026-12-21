@@ -356,7 +356,8 @@ impl World {
                 .players
                 .get(&player_id)
                 .map(|player| {
-                    captain_shown(player.quest, kind)
+                    player.hp > 0
+                        && captain_shown(player.quest, kind)
                         && map::chebyshev(home, (player.x, player.y)) <= LEASH
                 })
                 .unwrap_or(false);
@@ -526,7 +527,7 @@ impl World {
                 continue;
             }
             let dist = map::chebyshev(pos, (player.x, player.y));
-            if dist > radius || self.engaged_elsewhere(index, player.id) {
+            if dist > radius || player.hp <= 0 || self.engaged_elsewhere(index, player.id) {
                 continue;
             }
             if best

@@ -211,6 +211,7 @@ pub(crate) fn paint_stones(
     layout: &Layout,
     you: &SelfView,
     cursor: Option<PhysicalPosition<f64>>,
+    book_open: bool,
 ) {
     let Some(bar) = stone_bar(layout, you) else {
         return;
@@ -289,8 +290,20 @@ pub(crate) fn paint_stones(
             .map_or("", |(key, _)| *key);
         draw_text(cell.x + cell.w - 8, cell.y + cell.h - 11, key, DIM);
     }
-    let lit = cursor.is_some_and(|position| bar.book.contains(position));
+    let lit = book_open || cursor.is_some_and(|position| bar.book.contains(position));
     paint_raised(buffer, width, height, bar.book, lit);
+    if book_open {
+        fill_rect(
+            buffer,
+            width,
+            height,
+            bar.book.x + 3,
+            bar.book.y + bar.book.h - 3,
+            bar.book.w - 6,
+            1,
+            GOLD,
+        );
+    }
     let side = bar.book.w - 4;
     paint_icon(
         Picture::Hud(HudIcon::Book),

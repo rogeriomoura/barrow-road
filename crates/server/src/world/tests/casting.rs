@@ -759,3 +759,19 @@ fn the_mix_book_survives_a_save() {
         vec![vec![Element::Flame, Element::Spark]]
     );
 }
+
+#[test]
+fn a_held_queue_answers_a_blow() {
+    let mut world = world("stones-retaliate");
+    let id = caster(&mut world, "Ada", 40);
+    rat_on_dry_ground(&mut world, id);
+    sturdy_rat(&mut world);
+    let tile = rat_tile(&world);
+    place(&mut world, id, tile.0 + 1, tile.1);
+    world.queue(id, Element::Tide);
+    let index = world.npcs.iter().position(|npc| npc.id == ID_RAT).unwrap();
+    world.hit_player(index, id);
+    assert_eq!(world.players[&id].intent, Intent::Cast(ID_RAT));
+    world.step();
+    assert!(rat_has(&world, Status::Soaked));
+}

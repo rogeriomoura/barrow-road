@@ -92,7 +92,8 @@ pub(crate) fn paint(
         paint_log(buffer, width, height, view, &layout);
     }
     if let Some(you) = view.you.as_ref() {
-        paint_stones(buffer, width, height, &layout, you, cursor);
+        let book_open = sheet == Some(Sheet::Mixes);
+        paint_stones(buffer, width, height, &layout, you, cursor, book_open);
         paint_sheet(buffer, width, height, &layout, you, sheet);
     }
     paint_buttons(buffer, width, height, &layout, sheet);

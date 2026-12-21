@@ -147,6 +147,12 @@ pub(crate) fn paint_hover(
             if !you.stones.is_empty() && sprite.kind != "player" && !peaceful(&sprite.kind) {
                 label.parts[0] = (format!("Cast {} at ", mix_name(&you.stones)), INK);
             }
+            if !sprite.statuses.is_empty() {
+                let names: Vec<&str> = sprite.statuses.iter().map(|status| status.name()).collect();
+                label
+                    .parts
+                    .push((format!("  {}", names.join(", ")), 0x8fd0ff));
+            }
             label
         }
         None => match hovered_loot(view, camera, focus, viewport, layout, position) {
