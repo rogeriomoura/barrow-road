@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::casting::{Element, Shape, Status};
+use crate::chat::{Audience, Said, Voice};
 use crate::clock::GameTime;
+use crate::folk::{DoorView, Whereabouts};
 use crate::gear::{GearSlot, Worn};
 use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
@@ -364,6 +366,10 @@ pub enum ClientMsg {
     Deposit { slot: u8, count: u32 },
     #[serde(rename = "withdraw")]
     Withdraw { piece: Gear, count: u32 },
+    /// A line for anyone but the players nearby. It is not a field on `Say`:
+    /// an older server would ignore the field and say a whisper aloud.
+    #[serde(rename = "speak")]
+    Speak { to: Audience, text: String },
     #[serde(rename = "style")]
     Style { style: FightStyle },
     #[serde(rename = "special")]
@@ -411,6 +417,12 @@ pub struct Snapshot {
     /// The hour of the world, the same for everyone.
     #[serde(default)]
     pub time: GameTime,
+    /// Doors in view that someone is at home behind.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub doors: Vec<DoorView>,
+    /// Sent every few ticks. Empty means no news, not that everyone has left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folk: Vec<Whereabouts>,
 }
 
 /// A status lying on a tile: a puddle left by a tide bolt soaks whoever
@@ -486,6 +498,30 @@ pub enum Channel {
 pub struct Message {
     pub channel: Channel,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Said>,
+}
+
+impl Message {
+    pub fn new(channel: Channel, text: impl Into<String>) -> Self {
+        Self {
+            channel,
+            text: text.into(),
+            said: None,
+        }
+    }
+
+    /// What became of a line the player typed. No filter hides it.
+    pub fn notice(text: impl Into<String>) -> Self {
+        Self {
+            said: Some(Said {
+                voice: Voice::Notice,
+                who: String::new(),
+                own: true,
+            }),
+            ..Self::new(Channel::System, text)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -688,10 +724,7 @@ mod tests {
                 ward: vec![],
                 imbue: vec![],
             }],
-            messages: vec![Message {
-                channel: Channel::Chat,
-                text: "hi".into(),
-            }],
+            messages: vec![Message::new(Channel::Chat, "hi")],
             hits: vec![],
             xp_gains: vec![],
             ground: vec![],
@@ -700,6 +733,8 @@ mod tests {
             casts: vec![],
             marks: vec![],
             time: GameTime::default(),
+            doors: vec![],
+            folk: vec![],
         }));
         let json = serde_json::to_string(&msg).unwrap();
         let ServerMsg::Snapshot(back) = serde_json::from_str(&json).unwrap() else {
@@ -924,6 +959,8 @@ mod tests {
             casts: vec![],
             marks: vec![],
             time: GameTime::default(),
+            doors: vec![],
+            folk: vec![],
         })))
         .unwrap();
         let object = value.as_object_mut().unwrap();

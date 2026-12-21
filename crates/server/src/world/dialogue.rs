@@ -73,33 +73,6 @@ impl World {
         }
     }
 
-    pub fn say(&mut self, id: u64, text: String) {
-        let Some(speaker) = self.players.get(&id) else {
-            return;
-        };
-        let text = clean_say(&text);
-        if text.is_empty() {
-            return;
-        }
-        if self.dev {
-            if let Some(rest) = text.strip_prefix("::") {
-                self.dev_command(id, rest);
-                return;
-            }
-        }
-        let origin = (speaker.x, speaker.y);
-        let line = format!("{}: {text}", speaker.name);
-        let hearers: Vec<u64> = self
-            .players
-            .values()
-            .filter(|player| map::in_view(origin.0, origin.1, player.x, player.y))
-            .map(|player| player.id)
-            .collect();
-        for hearer in hearers {
-            self.log(hearer, Channel::Chat, line.clone());
-        }
-    }
-
     pub(crate) fn pursue_talk(&mut self, id: u64, pos: (i32, i32), npc_id: u64) {
         let Some((kind, alive, npc_pos)) = self.npc_brief(npc_id) else {
             self.log(id, Channel::System, "Nobody there.");
@@ -116,7 +89,9 @@ impl World {
             return;
         }
         if map::chebyshev(pos, npc_pos) <= TALK_RANGE {
+            self.knock(id, npc_id);
             self.resolve_talk(id, npc_id, kind);
+            self.greeting = None;
         } else if let Some(step) = self.first_step(pos, npc_pos, TALK_RANGE) {
             self.move_player(id, step);
         } else {
@@ -235,12 +210,16 @@ impl World {
         shop: Vec<Offer>,
         options: Vec<String>,
     ) {
+        let text = match self.greeting.take() {
+            Some(greeting) => format!("{greeting} {text}"),
+            None => text.to_string(),
+        };
         self.log(id, Channel::Dialogue, format!("{name}: {text}"));
         if let Some(player) = self.players.get_mut(&id) {
             player.dialogue = Some(Dialogue {
                 npc,
                 name: name.to_string(),
-                text: text.to_string(),
+                text,
                 shop,
                 buys: Vec::new(),
                 options,
@@ -303,18 +282,4 @@ impl World {
         };
         self.say_menu(id, npc_id, &title, text, options);
     }
-}
-
-fn clean_say(text: &str) -> String {
-    let mut out = String::new();
-    for ch in text.trim().chars() {
-        if ch.is_control() {
-            continue;
-        }
-        out.push(ch);
-        if out.chars().count() >= 80 {
-            break;
-        }
-    }
-    out
 }

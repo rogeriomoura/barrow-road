@@ -275,6 +275,16 @@ fn paint_minimap(
             0,
         );
     }
+    for door in &view.doors {
+        let marked =
+            stage.is_some_and(|stage| quest_marks(stage).iter().any(|kind| door.kind == *kind));
+        if marked {
+            let at = (door.x as f32 + 0.5, door.y as f32 + 0.5);
+            stamp(canvas, chrome, basis, origin, at, HOVER, 2);
+            let ink = actor_ink(&door.kind, safe);
+            stamp(canvas, chrome, basis, origin, at, ink, 0);
+        }
+    }
     for sprite in view.others.values() {
         let (x, y) = sprite.motion.at(now, tick);
         stamp(canvas, chrome, basis, origin, (x + 0.5, y + 0.5), OTHER, 1);

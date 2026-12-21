@@ -383,7 +383,7 @@ impl World {
     /// Like OSRS: an idle or working player strikes back; one walking,
     /// talking, picking something up or already fighting does not.
     fn retaliate(&mut self, id: u64, npc_id: u64) {
-        let working = self.work_of(id).is_some();
+        let working = self.at_work(id);
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };

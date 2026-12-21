@@ -1,31 +1,15 @@
 use barrow_proto::proto::{Channel, Message};
 use winit::dpi::PhysicalPosition;
 
-use crate::hud::chat::{channel_color, log_lines};
+use crate::hud::chat::{log_lines, ChatDesk, LogKind};
 use crate::hud::sheets::blocks_ground;
 use crate::layout::{layout, message_panel, FrameSize, HitBox, HUD_INSET, LOG_H};
 use crate::tests::center;
 use crate::text::{
     clear_text, draw_text, flush_text, hide_text_under, text_width, text_width_bold, wrap, LINE,
-    TEXT_RUNS,
+    PLAIN, TEXT_RUNS,
 };
-use crate::theme::{INK, PANEL_BOTTOM, PANEL_TOP, WELL};
-
-#[test]
-fn each_message_channel_has_its_own_color() {
-    let channels = [
-        Channel::System,
-        Channel::Combat,
-        Channel::Loot,
-        Channel::Dialogue,
-        Channel::Chat,
-    ];
-    let colors: std::collections::HashSet<u32> = channels.into_iter().map(channel_color).collect();
-    assert_eq!(colors.len(), channels.len());
-    for background in [PANEL_TOP, PANEL_BOTTOM, WELL] {
-        assert!(!colors.contains(&background));
-    }
-}
+use crate::theme::INK;
 
 #[test]
 fn wrapped_lines_fit_the_width_and_keep_every_word() {
@@ -58,19 +42,13 @@ fn the_message_panel_sits_on_the_bottom_left() {
     assert!(panel.x + panel.w < layout.view_w / 2 + 80);
     let rows = ((panel.h - 16) / LINE).max(0) as usize;
     let log = vec![
-        Message {
-            channel: Channel::Chat,
-            text: "one".into(),
-        },
-        Message {
-            channel: Channel::Loot,
-            text: "two".into(),
-        },
+        Message::new(Channel::Chat, "one"),
+        Message::new(Channel::Loot, "two"),
     ];
-    let lines = log_lines(&log, panel.w - 16);
-    assert!(lines.len() <= rows || rows > 0);
-    assert_eq!(lines.last().unwrap().0, "two");
-    assert_eq!(lines.last().unwrap().1, channel_color(Channel::Loot));
+    let lines = log_lines(&log, &ChatDesk::default(), PLAIN, panel.w - 16, rows);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1].text, "two");
+    assert_eq!(lines[1].kind, LogKind::Loot);
 }
 
 #[test]

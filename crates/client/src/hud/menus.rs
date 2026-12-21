@@ -8,6 +8,7 @@ use barrow_proto::proto::{
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::Camera;
+use crate::hud::doors::door_rows;
 use crate::hud::hover::{loot_name, HoverLabel};
 use crate::hud::minimap::BRASS;
 use crate::hud::quest_marks::carried;
@@ -529,6 +530,7 @@ pub(crate) fn tile_menu(view: &View, x: i32, y: i32, now: Instant) -> Vec<MenuRo
     for node in nodes {
         rows.extend(resource_rows(node));
     }
+    rows.extend(door_rows(&view.doors, (x, y)));
     let stones = view
         .you
         .as_ref()

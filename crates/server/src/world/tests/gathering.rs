@@ -2,10 +2,11 @@ use crate::ground;
 use crate::map::{self, SPAWN_TILE};
 use crate::proto::{xp_for_level, Channel, ItemKind, ResourceKind};
 
-use crate::world::gathering::{GATHER_TICKS, GATHER_XP, NODE_DOWN};
+use crate::world::gathering::{GATHER_TICKS, GATHER_XP, HAUL, NODE_DOWN};
 use crate::world::items::{empty_slots, Stack};
 use crate::world::npcs::{ID_HOLT, ID_NIM, ID_SELA};
 use crate::world::tests::{count, heard, node_at, place, plant, pos, quiet_mobs, world};
+use crate::world::Intent;
 
 #[test]
 fn chopping_needs_an_axe_then_yields_a_log() {
@@ -315,4 +316,84 @@ fn starter_ore_sits_by_town_and_better_ore_under_guard() {
     let quarry: Vec<_> = rocks.iter().filter(|rock| rock.0 >= 86).collect();
     assert!(quarry.iter().any(|rock| rock.2 == 0) && quarry.iter().any(|rock| rock.2 == 1));
     assert!(quarry.iter().all(|rock| rock.2 <= 1));
+}
+
+#[test]
+fn one_click_on_the_water_lands_several_fish_then_stops() {
+    let mut world = world("haulfish");
+    let id = world.connect("Ada", "").unwrap().id;
+    world.give(id, ItemKind::Rod, 1);
+    place(&mut world, id, 5, 8);
+    let node = plant(&mut world, ResourceKind::Fishing, 5, 7);
+    world.gather(id, node);
+    for _ in 0..GATHER_TICKS * HAUL * 3 {
+        world.step();
+    }
+    assert_eq!(count(&world, id, ItemKind::Fish), HAUL);
+    assert_eq!(world.players[&id].intent, Intent::None);
+    assert!(heard(&world, id, "You stop to rest your arms."));
+    world.gather(id, node);
+    for _ in 0..GATHER_TICKS {
+        world.step();
+    }
+    assert_eq!(count(&world, id, ItemKind::Fish), HAUL + 1);
+    world.walk(id, 6, 8);
+    for _ in 0..GATHER_TICKS * 3 {
+        world.step();
+    }
+    assert_eq!(count(&world, id, ItemKind::Fish), HAUL + 1);
+}
+
+#[test]
+fn a_chopper_waits_by_the_stump_and_starts_again_when_it_regrows() {
+    let mut world = world("haultree");
+    quiet_mobs(&mut world);
+    let id = world.connect("Ada", "").unwrap().id;
+    world.give(id, ItemKind::Axe, 1);
+    place(&mut world, id, 5, 8);
+    let node = plant(&mut world, ResourceKind::Tree, 5, 7);
+    let other = plant(&mut world, ResourceKind::Tree, 6, 7);
+    world.gather(id, node);
+    for _ in 0..GATHER_TICKS + NODE_DOWN - 1 {
+        world.step();
+    }
+    assert_eq!(count(&world, id, ItemKind::Log), 1);
+    assert_eq!(world.snapshot_for(id).unwrap().you.work, None);
+    assert!(world.at_work(id));
+    for _ in 0..GATHER_TICKS {
+        world.step();
+    }
+    assert_eq!(count(&world, id, ItemKind::Log), 2);
+    assert_eq!(pos(&world, id), (5, 8));
+    let untouched = world.resources.iter().find(|spot| spot.id == other);
+    assert_eq!(untouched.unwrap().down, 0);
+}
+
+#[test]
+fn a_full_pack_ends_the_haul() {
+    let mut world = world("haulfull");
+    let id = world.connect("Ada", "").unwrap().id;
+    place(&mut world, id, 5, 8);
+    world.give(id, ItemKind::Rod, 1);
+    let node = plant(&mut world, ResourceKind::Fishing, 5, 7);
+    world.gather(id, node);
+    for _ in 0..GATHER_TICKS {
+        world.step();
+    }
+    for slot in world.players.get_mut(&id).unwrap().slots.iter_mut() {
+        if slot
+            .as_ref()
+            .is_none_or(|stack| stack.kind != ItemKind::Rod)
+        {
+            *slot = Some(Stack {
+                kind: ItemKind::Lantern,
+                count: 1,
+                tier: 0,
+                grade: 0,
+            });
+        }
+    }
+    world.step();
+    assert!(heard(&world, id, "Your pack is full."));
+    assert_eq!(world.players[&id].intent, Intent::None);
 }

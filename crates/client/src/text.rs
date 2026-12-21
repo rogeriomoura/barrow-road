@@ -5,6 +5,20 @@ use crate::layout::{FrameSize, HitBox};
 
 const TEXT_PX: f32 = 11.0;
 pub(crate) const LINE: i32 = 14;
+
+/// A text size and the height of its line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Face {
+    pub(crate) px: f32,
+    pub(crate) line: i32,
+}
+
+pub(crate) const PLAIN: Face = Face {
+    px: TEXT_PX,
+    line: LINE,
+};
+pub(crate) const LARGE: Face = Face { px: 15.0, line: 19 };
+
 const CAP_HEIGHT: f32 = 0.727;
 const GLYPH_CACHE_LIMIT: usize = 4096;
 const INTER_REGULAR: &[u8] = include_bytes!(concat!(
@@ -28,6 +42,7 @@ pub(crate) struct TextRun {
     pub(crate) text: String,
     pub(crate) color: u32,
     pub(crate) weight: Weight,
+    pub(crate) face: Face,
 }
 
 struct Glyph {
@@ -60,7 +75,7 @@ fn font(weight: Weight) -> &'static fontdue::Font {
     }
 }
 
-fn queue_text(x: i32, y: i32, text: &str, color: u32, weight: Weight) {
+fn queue_text((x, y): (i32, i32), text: &str, color: u32, weight: Weight, face: Face) {
     if text.is_empty() {
         return;
     }
@@ -71,16 +86,21 @@ fn queue_text(x: i32, y: i32, text: &str, color: u32, weight: Weight) {
             text: text.to_string(),
             color,
             weight,
+            face,
         });
     });
 }
 
 pub(crate) fn draw_text(x: i32, y: i32, text: &str, color: u32) {
-    queue_text(x, y, text, color, Weight::Regular);
+    draw_text_in(PLAIN, x, y, text, color);
+}
+
+pub(crate) fn draw_text_in(face: Face, x: i32, y: i32, text: &str, color: u32) {
+    queue_text((x, y), text, color, Weight::Regular, face);
 }
 
 pub(crate) fn draw_text_bold(x: i32, y: i32, text: &str, color: u32) {
-    queue_text(x, y, text, color, Weight::Bold);
+    queue_text((x, y), text, color, Weight::Bold, PLAIN);
 }
 
 pub(crate) fn clear_text() {
@@ -93,10 +113,10 @@ pub(crate) fn hide_text_under(cover: HitBox) {
     ICON_RUNS.with(|runs| runs.borrow_mut().retain(|run| !overlaps(run.rect, cover)));
     TEXT_RUNS.with(|runs| {
         runs.borrow_mut().retain(|run| {
-            let w = measure(&run.text, run.weight);
+            let w = measure(&run.text, run.weight, run.face);
             run.x + w <= cover.x
                 || run.x >= cover.x + cover.w
-                || run.y + LINE <= cover.y
+                || run.y + run.face.line <= cover.y
                 || run.y >= cover.y + cover.h
         });
     });
@@ -111,22 +131,28 @@ pub(crate) fn advance(ch: char, weight: Weight) -> f32 {
     })
 }
 
-fn measure(text: &str, weight: Weight) -> i32 {
-    text.chars()
-        .map(|ch| advance(ch, weight))
-        .sum::<f32>()
-        .ceil() as i32
+fn measure(text: &str, weight: Weight, face: Face) -> i32 {
+    let plain: f32 = text.chars().map(|ch| advance(ch, weight)).sum();
+    (plain * face.px / TEXT_PX).ceil() as i32
+}
+
+pub(crate) fn width_in(face: Face, text: &str) -> i32 {
+    measure(text, Weight::Regular, face)
 }
 
 pub(crate) fn text_width(text: &str) -> i32 {
-    measure(text, Weight::Regular)
+    width_in(PLAIN, text)
 }
 
 pub(crate) fn text_width_bold(text: &str) -> i32 {
-    measure(text, Weight::Bold)
+    measure(text, Weight::Bold, PLAIN)
 }
 
 pub(crate) fn wrap(text: &str, max_w: i32) -> Vec<String> {
+    wrap_in(PLAIN, text, max_w)
+}
+
+pub(crate) fn wrap_in(face: Face, text: &str, max_w: i32) -> Vec<String> {
     if text.is_empty() || max_w <= 0 {
         return vec![text.to_string()];
     }
@@ -138,7 +164,7 @@ pub(crate) fn wrap(text: &str, max_w: i32) -> Vec<String> {
         } else {
             format!("{line} {word}")
         };
-        if text_width(&joined) <= max_w {
+        if width_in(face, &joined) <= max_w {
             line = joined;
             continue;
         }
@@ -148,7 +174,7 @@ pub(crate) fn wrap(text: &str, max_w: i32) -> Vec<String> {
         let mut piece = String::new();
         for ch in word.chars() {
             piece.push(ch);
-            if text_width(&piece) > max_w && piece.chars().count() > 1 {
+            if width_in(face, &piece) > max_w && piece.chars().count() > 1 {
                 piece.pop();
                 lines.push(std::mem::take(&mut piece));
                 piece.push(ch);
@@ -190,9 +216,6 @@ pub(crate) fn flush_text(screen: &mut [u32], size: FrameSize) {
 
 pub(crate) fn draw_runs(screen: &mut [u32], size: FrameSize, runs: &[TextRun]) {
     let scale = size.scale.max(1) as f32;
-    let key = (TEXT_PX * scale * 4.0).round() as u32;
-    let px = key as f32 / 4.0;
-    let rise = (TEXT_PX * CAP_HEIGHT * scale).round() as i32;
     let curve = coverage_curve();
     GLYPHS.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -200,6 +223,9 @@ pub(crate) fn draw_runs(screen: &mut [u32], size: FrameSize, runs: &[TextRun]) {
             cache.clear();
         }
         for run in runs {
+            let key = (run.face.px * scale * 4.0).round() as u32;
+            let px = key as f32 / 4.0;
+            let rise = (run.face.px * CAP_HEIGHT * scale).round() as i32;
             let mut pen = run.x as f32 * scale;
             let baseline = run.y * size.scale as i32 + rise;
             for ch in run.text.chars() {

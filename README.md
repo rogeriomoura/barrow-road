@@ -32,7 +32,8 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
 
 - **Walk, talk, and fight on a tick.** One world thread advances the game every 600 ms. Clients only send intents: walk, attack, talk, gather, make.
 - **Train thirteen skills.** Attack, Strength, Defence, Hitpoints, Ranged, Casting, Woodcutting, Mining, Fishing, Woodworking, Blacksmithing, Cooking, and Crafting. The client shows xp drops and level-ups.
-- **Cut, mine, fish, and craft.**
+- **Talk near and far.** Speak to whoever is near, to everyone, or whisper to one player. Click a name along the top of the log to hide that kind of line. Large chat text is in the settings.
+- **Cut, mine, fish, and craft.** One click works a node up to ten times. You wait by a stump or a spent rock until it can be worked again.
   - Trees come in pale, thorn, and ironwood. Copper, tin, iron, and coal smelt into bronze, iron, and steel bars at a furnace, and bars are smithed into blades, mail, helms, greaves, and shields at an anvil.
   - Hides are stitched into caps, chaps, and bodies anywhere. Studded and scaled leather add an iron or steel bar.
   - Bows and arrows are fletched. Fish are cooked over a fire.
@@ -99,11 +100,15 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Left click | Walk to a tile, or do the default action on a person, mob, item, tree, rock, furnace, or anvil |
 | Right click | Open the action menu (talk, attack, chop, mine, smelt, examine, take...) |
 | Middle drag, arrow keys, two-finger trackpad scroll or rotate | Turn and tilt the camera |
+| `Shift`+arrow keys | Walk that way (the "Arrow keys walk" setting swaps the two) |
 | Mouse wheel, trackpad pinch | Zoom the camera |
 | Click the compass | Face north |
 | Ctrl+M (Cmd+M on a Mac) | Open the world map; click a spot on it to walk there, Esc or Ctrl+M to close |
 | Cmd/Ctrl `+` `-` `0` | Scale the interface up, down, or back to default |
-| Type, then Enter | Say something in chat |
+| Type, then Enter | Send a line to the channel named at the left of the chat bar |
+| Click the channel name | Change channel: local, global, then an answer to whoever whispered last |
+| `/l`, `/g`, `/w name`, `/r` | Send one line locally, to everyone, to one player, or back to the last whisperer. Alone, they open that channel |
+| Click a name along the top of the log | Hide or show that kind of line |
 | `1`-`9` | Pick a dialogue answer |
 | Space or Enter | Continue a dialogue that has one answer |
 | Esc | Leave a dialogue |
