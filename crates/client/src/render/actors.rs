@@ -2296,7 +2296,7 @@ pub(crate) fn npc_look(kind: &str) -> Look {
             0x3a2a32,
             0x2a2226,
             Dress {
-                hat: Hat::Hood(0x2a2026),
+                hat: Hat::Hood(0x4a2a22),
                 mask: Some(0x1a1218),
                 prop: Prop::Blade(0x8e9298, 0.3),
                 ..plain(0x2a1e18)
