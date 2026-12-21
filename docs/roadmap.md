@@ -61,6 +61,7 @@ These facts shape every item below.
 | 20 | Server authority hardening and anti-cheat | long, continuous | M | public servers |
 | 21 | Content editor and hot reload | long | M | non-programmer content |
 | 22 | More regions and instancing | long | L | world growth |
+| 23 | Engine trial: a Bevy client for the town scene | long | M | GPU rendering, glTF models, sound, a decision on the client's future |
 
 Sizes are rough. S is about a day. M is several days. L is one to two weeks of
 focused work.
@@ -358,6 +359,29 @@ Both problems have the same fix: data-driven maps and world-owned sub-maps.
 - Move it to tile layers in data files, with multiple regions joined by edge portals.
 - Instanced copies, for minigames and story bosses, are `World`-owned sub-maps that tick
   alongside the main one.
+
+### 23. Engine trial: a Bevy client for the town scene
+**Why:** The client is a CPU software rasterizer we wrote ourselves. It works and is
+easy for agents to change, but it caps resolution, frame rate, shadows, and scene
+density, and it has no model loading, animation rigs, or sound. A real engine would
+replace only the client; `world.rs`, quests, saves, and the tick server stay as they are.
+Bevy is the trial candidate: the largest Rust engine community, a modern GPU renderer,
+and an ECS that suits many actors. Its costs are API breakage every few months (AI
+agents often write code for older versions), heavy builds, and no mature editor.
+Fyrox (1.0, stable API, visual editor, smaller community) is the fallback candidate.
+
+**Scope:**
+- Do this after the client performance pass (item 6) has measured the current ceiling.
+- Add a separate `crates/client-bevy` that depends only on the shared proto crate and
+  connects to the same server. Pin the Bevy version.
+- Port only the town scene: terrain, houses, the player and townsfolk, the minimap-free
+  HUD basics, and click-to-walk.
+- Compare against the software client: screenshots of the same scene, frame time,
+  clean and incremental build times, and how often agents produce code that fails to
+  compile against the pinned API.
+- Outcome is a written decision: adopt Bevy, try Fyrox, or keep our renderer and move
+  rasterizing to the GPU with `wgpu` (the layer Bevy itself uses), which keeps all
+  existing procedural models.
 
 ## Not planned
 

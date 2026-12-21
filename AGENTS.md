@@ -10,7 +10,6 @@ Barrow Road is a Rust game. The server in `src/` owns the world. `src/bin/client
 - Borrow play feel from Old School RuneScape and from RuneLite concepts already used on this machine: destination tiles, a walked path, a quest objective, hitsplats, xp drops. Do not copy Jagex or RuneLite code or assets, and do not reuse Jagex quest names, characters, or lore.
 - Do not ask the owner design questions mid-task. Make the call yourself and record it as a `Decision:` line in the commit message.
 - Saves in `saves/*.json` must keep loading. New save fields need `#[serde(default)]`; renamed enum variants need `#[serde(alias = "...")]`.
-- Do not add crates for things the codebase already does by hand (PNG writing, text, rasterizing).
 
 ## Layout
 
