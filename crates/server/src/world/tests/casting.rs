@@ -798,3 +798,18 @@ fn stones_slots_and_shapes_wait_for_casting_levels() {
     world.queue(id, Element::Flame);
     assert_eq!(world.players[&id].stones.len(), 3);
 }
+
+#[test]
+fn a_remembered_mix_waits_for_its_level_too() {
+    let mut world = world("mix-gate");
+    let id = caster(&mut world, "Ada", 1);
+    world.players.get_mut(&id).unwrap().mixes = vec![
+        vec![Element::Spark, Element::Spark, Element::Frost],
+        vec![Element::Flame, Element::Flame, Element::Flame],
+    ];
+    world.recall(id, vec![Element::Spark, Element::Spark, Element::Frost]);
+    world.recall(id, vec![Element::Flame, Element::Flame, Element::Flame]);
+    assert!(world.players[&id].stones.is_empty());
+    assert!(heard(&world, id, "Crackfrost needs Casting 20"));
+    assert!(heard(&world, id, "Blaze needs Casting 20"));
+}

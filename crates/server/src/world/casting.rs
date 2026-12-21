@@ -1,7 +1,8 @@
 use crate::casting::{
-    bolt_bonus, canonical, count, mix_name, queue_room, queue_stone_within, requeue, stone_level,
-    Element, Queued, Shape, Status, ARC_REACH, BURN_TICKS, CAST_REACH, CAST_SPEED, CHARGE_TICKS,
-    CHILL_TICKS, FREEZE_TICKS, MELT_TICKS, MIX_COUNT, QUEUE_MAX, SOAK_TICKS, THIRD_SLOT_LEVEL,
+    bolt_bonus, canonical, count, mix_level, mix_name, queue_room, queue_stone_within, requeue,
+    stone_level, Element, Queued, Shape, Status, ARC_REACH, BURN_TICKS, CAST_REACH, CAST_SPEED,
+    CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS, MELT_TICKS, MIX_COUNT, QUEUE_MAX, SOAK_TICKS,
+    THIRD_SLOT_LEVEL,
 };
 use crate::map;
 use crate::proto::{CastView, Channel, Hitsplat, QuestId, SideStage};
@@ -87,6 +88,12 @@ impl World {
         };
         if !player.mixes.contains(&mix) {
             self.log(id, Channel::System, "You have not cast that mix yet.");
+            return;
+        }
+        let need = mix_level(&mix);
+        if (self.skill_level(id, CASTING) as u32) < need {
+            let line = format!("{} needs Casting {need}.", mix_name(&mix));
+            self.log(id, Channel::System, line);
             return;
         }
         if let (Some(queue), Some(player)) = (requeue(&mix), self.players.get_mut(&id)) {

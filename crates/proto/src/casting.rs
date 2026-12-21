@@ -160,6 +160,19 @@ pub fn shape_level(shape: Shape) -> u32 {
 
 pub const THIRD_SLOT_LEVEL: u32 = 20;
 
+/// The Casting level a whole mix waits for: its stones, and a third slot if
+/// it has three.
+pub fn mix_level(mix: &[Element]) -> u32 {
+    let slots = if mix.len() >= QUEUE_MAX {
+        THIRD_SLOT_LEVEL
+    } else {
+        1
+    };
+    mix.iter()
+        .map(|stone| stone_level(*stone))
+        .fold(slots, u32::max)
+}
+
 /// How many stones a caster of this Casting level can hold at once.
 pub fn queue_room(level: u32) -> usize {
     if level >= THIRD_SLOT_LEVEL {
