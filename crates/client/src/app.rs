@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use barrow_proto::chat::Audience;
 use barrow_proto::proto::{Channel, Message};
+use barrow_proto::settings::SettingKey;
 use softbuffer::{Context, Surface};
 use tokio::sync::mpsc::UnboundedSender;
 use winit::application::ApplicationHandler;
@@ -35,6 +36,7 @@ use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit
 use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::world_map;
 use crate::items::item_title;
+use crate::keywalk::KeyWalk;
 use crate::layout::{
     frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
 };
@@ -52,7 +54,7 @@ use crate::view::View;
 pub(crate) const FRAME: Duration = Duration::from_micros(16_667);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(50);
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct HeldArrows {
     pub(crate) left: bool,
     pub(crate) right: bool,
@@ -81,6 +83,7 @@ pub(crate) struct App {
     pub(crate) cursor: Option<PhysicalPosition<f64>>,
     pub(crate) orbiting: bool,
     pub(crate) arrows: HeldArrows,
+    pub(crate) key_walk: KeyWalk,
     pub(crate) last_frame: Instant,
     pub(crate) next_frame: Instant,
     pub(crate) focused: bool,
@@ -103,6 +106,25 @@ pub(crate) struct App {
     pub(crate) view: View,
 }
 
+fn arrow(key: &Key) -> bool {
+    HeldArrows::default().set(key, true)
+}
+
+/// Commands that replace what the player is doing, so held keys must not
+/// walk away from them.
+fn gives_orders(cmd: &Cmd) -> bool {
+    matches!(
+        cmd,
+        Cmd::Walk { .. }
+            | Cmd::Attack { .. }
+            | Cmd::Talk { .. }
+            | Cmd::Take { .. }
+            | Cmd::Gather { .. }
+            | Cmd::Make { .. }
+            | Cmd::Cast { .. }
+    )
+}
+
 impl App {
     pub(crate) fn new(
         name: String,
@@ -117,6 +139,7 @@ impl App {
             cursor: None,
             orbiting: false,
             arrows: HeldArrows::default(),
+            key_walk: KeyWalk::default(),
             last_frame: Instant::now(),
             next_frame: Instant::now(),
             focused: true,
@@ -154,6 +177,13 @@ impl App {
     }
 
     pub(crate) fn send(&mut self, cmd: Cmd) {
+        if gives_orders(&cmd) {
+            self.key_walk.yield_to_mouse(self.arrows);
+        }
+        self.queue(cmd);
+    }
+
+    fn queue(&mut self, cmd: Cmd) {
         if self.cmds.send(cmd).is_err() {
             self.view.status = "Disconnected.".into();
         }
@@ -674,7 +704,10 @@ impl App {
     }
 
     pub(crate) fn key(&mut self, key: &Key, pressed: bool, repeat: bool) {
-        if self.arrows.set(key, pressed) || !pressed {
+        if !(repeat && pressed) && self.arrows.set(key, pressed) {
+            self.walk_by_keys();
+        }
+        if !pressed || arrow(key) {
             return;
         }
         let answer = if self.command_held {
@@ -789,6 +822,47 @@ impl App {
         }
     }
 
+    /// Whether the arrows walk now. Shift swaps walking and turning the view.
+    fn arrows_walk(&self) -> bool {
+        self.shift_held
+            != self
+                .view
+                .you
+                .as_ref()
+                .is_some_and(|you| you.settings.get(SettingKey::ArrowWalk))
+    }
+
+    /// Walking waits while anything else has the keyboard or covers the ground.
+    fn may_walk_by_keys(&self) -> bool {
+        self.say.is_empty()
+            && !self.command_held
+            && !self.world_map
+            && self.menu.is_none()
+            && self.view.width > 0
+            && self
+                .view
+                .you
+                .as_ref()
+                .is_some_and(|you| you.shaped && you.hp > 0 && you.dialogue.is_none())
+    }
+
+    pub(crate) fn walk_by_keys(&mut self) {
+        if !self.may_walk_by_keys() {
+            self.key_walk.forget();
+            return;
+        }
+        let arrows = if self.arrows_walk() {
+            self.arrows
+        } else {
+            HeldArrows::default()
+        };
+        if let Some((x, y)) = self.key_walk.steer(&self.view, &self.camera, arrows) {
+            self.view.you_focus = None;
+            self.view.destination = Some((x, y));
+            self.queue(Cmd::Walk { x, y });
+        }
+    }
+
     fn click_chat(&mut self, hit: ChatHit) {
         match hit {
             ChatHit::Filter(kind) => self.view.chat.toggle(kind),
@@ -799,6 +873,12 @@ impl App {
 
     fn redraw(&mut self) {
         self.drain();
+        self.walk_by_keys();
+        let turning = if self.arrows_walk() {
+            HeldArrows::default()
+        } else {
+            self.arrows
+        };
         let Some(size) = self.frame_size() else {
             return;
         };
@@ -825,7 +905,7 @@ impl App {
         self.scene.scale = scene_scale(size);
         let now = Instant::now();
         self.camera.turn_held(
-            self.arrows,
+            turning,
             now.saturating_duration_since(self.last_frame).as_secs_f32(),
         );
         self.last_frame = now;
@@ -964,6 +1044,9 @@ impl ApplicationHandler for App {
                 let state = modifiers.state();
                 self.command_held = state.super_key() || state.control_key();
                 self.shift_held = state.shift_key();
+                if self.command_held {
+                    self.arrows = HeldArrows::default();
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => self.key(
                 &event.logical_key,

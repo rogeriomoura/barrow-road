@@ -8,13 +8,15 @@ pub enum SettingKey {
     AutoRetaliate,
     MinimapColours,
     LargeChat,
+    ArrowWalk,
 }
 
 impl SettingKey {
-    pub const ALL: [SettingKey; 3] = [
+    pub const ALL: [SettingKey; 4] = [
         SettingKey::AutoRetaliate,
         SettingKey::MinimapColours,
         SettingKey::LargeChat,
+        SettingKey::ArrowWalk,
     ];
 
     pub fn title(self) -> &'static str {
@@ -22,6 +24,7 @@ impl SettingKey {
             SettingKey::AutoRetaliate => "Auto-retaliate",
             SettingKey::MinimapColours => "Minimap colours",
             SettingKey::LargeChat => "Large chat text",
+            SettingKey::ArrowWalk => "Arrow keys walk",
         }
     }
 
@@ -30,6 +33,7 @@ impl SettingKey {
             SettingKey::AutoRetaliate => "Fight back when attacked while idle or working",
             SettingKey::MinimapColours => "Use blue and orange instead of green and red",
             SettingKey::LargeChat => "Bigger letters in the messages and the chat line",
+            SettingKey::ArrowWalk => "Arrows walk and Shift+arrows turn the view, not the reverse",
         }
     }
 }
@@ -42,6 +46,8 @@ pub struct Settings {
     pub minimap_colours: bool,
     #[serde(default)]
     pub large_chat: bool,
+    #[serde(default)]
+    pub arrow_walk: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +56,7 @@ impl Default for Settings {
             auto_retaliate: true,
             minimap_colours: false,
             large_chat: false,
+            arrow_walk: false,
         }
     }
 }
@@ -60,6 +67,7 @@ impl Settings {
             SettingKey::AutoRetaliate => self.auto_retaliate,
             SettingKey::MinimapColours => self.minimap_colours,
             SettingKey::LargeChat => self.large_chat,
+            SettingKey::ArrowWalk => self.arrow_walk,
         }
     }
 
@@ -68,6 +76,7 @@ impl Settings {
             SettingKey::AutoRetaliate => self.auto_retaliate = on,
             SettingKey::MinimapColours => self.minimap_colours = on,
             SettingKey::LargeChat => self.large_chat = on,
+            SettingKey::ArrowWalk => self.arrow_walk = on,
         }
     }
 }
@@ -81,7 +90,7 @@ mod tests {
         let settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(settings.auto_retaliate);
         assert!(!settings.minimap_colours);
-        assert!(!settings.large_chat);
+        assert!(!settings.large_chat && !settings.arrow_walk);
         assert_eq!(settings, Settings::default());
     }
 

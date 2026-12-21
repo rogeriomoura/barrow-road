@@ -8,6 +8,7 @@ mod frame;
 mod hud;
 mod icons;
 mod items;
+mod keywalk;
 mod layout;
 mod math;
 mod net;
