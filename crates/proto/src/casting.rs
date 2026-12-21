@@ -71,7 +71,46 @@ impl Status {
     }
 }
 
+/// What a queue becomes when it is loosed: a bolt at one foe, a spray at
+/// every foe within a step, a ward on the caster, or an imbue on the weapon
+/// in hand that the next hit carries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    #[default]
+    Bolt,
+    Spray,
+    Ward,
+    Imbue,
+}
+
+impl Shape {
+    pub const LOOSED: [Shape; 3] = [Shape::Spray, Shape::Ward, Shape::Imbue];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Shape::Bolt => "Bolt",
+            Shape::Spray => "Spray",
+            Shape::Ward => "Ward",
+            Shape::Imbue => "Imbue",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Shape::Bolt => "Click a foe to loose the queue at it.",
+            Shape::Spray => "Loose the queue at every foe within a step, for less.",
+            Shape::Ward => "Wrap yourself in the queue: what strikes you gets it back.",
+            Shape::Imbue => "Lay the queue on your blade or bow: the next hit carries it.",
+        }
+    }
+}
+
 pub const QUEUE_MAX: usize = 3;
+pub const SPRAY_REACH: i32 = 1;
+pub const WARD_TICKS: u32 = 10;
+pub const WARD_PER_STONE: u32 = 5;
+pub const IMBUE_TICKS: u32 = 50;
 pub const CAST_REACH: i32 = 6;
 pub const CAST_SPEED: u32 = 5;
 pub const SOAK_TICKS: u32 = 10;

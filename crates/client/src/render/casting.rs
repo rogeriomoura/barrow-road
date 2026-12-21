@@ -1,7 +1,7 @@
 use std::f32::consts::{PI, TAU};
 use std::time::Instant;
 
-use barrow_proto::casting::{Element, Status};
+use barrow_proto::casting::{Element, Shape, Status};
 use barrow_proto::ground;
 
 use crate::math::P3;
@@ -90,9 +90,129 @@ pub(crate) fn draw_bolts(p: &mut Painter, view: &View, now: Instant, time_secs: 
 }
 
 pub(crate) fn draw_bolt_at(p: &mut Painter, bolt: &Bolt, to: (f32, f32), age: f32, time_secs: f32) {
-    match bolt.target {
-        None => draw_fizzle(p, bolt, age, time_secs),
-        Some(_) => draw_flight(p, bolt, to, age, time_secs),
+    match (bolt.shape, bolt.target) {
+        (Shape::Bolt, None) => draw_fizzle(p, bolt, age, time_secs),
+        (Shape::Bolt, Some(_)) => draw_flight(p, bolt, to, age, time_secs),
+        (Shape::Imbue, Some(_)) => draw_flight(p, bolt, to, age + FLIGHT, time_secs),
+        (Shape::Spray, _) => draw_spray(p, bolt, age),
+        (Shape::Ward, _) | (Shape::Imbue, None) => draw_gather(p, bolt, age, time_secs),
+    }
+}
+
+/// A spray: the mix bursts out from the caster in a ring a step wide.
+fn draw_spray(p: &mut Painter, bolt: &Bolt, age: f32) {
+    let t = (age / 0.55).clamp(0.0, 1.0);
+    if t >= 1.0 {
+        return;
+    }
+    let center = chest(bolt.from, 0.55);
+    let count = bolt.elements.len().max(1);
+    for spoke in 0..16 {
+        let element = bolt.elements[spoke % count];
+        let (outer, core) = element_colors(element);
+        let angle = spoke as f32 * TAU / 16.0;
+        let reach = 0.25 + t * 1.3;
+        let point = (
+            center.0 + angle.cos() * reach,
+            center.1 + angle.sin() * reach,
+            center.2 + (t * PI).sin() * 0.25 - t * 0.3,
+        );
+        let size = 0.14 * (1.0 - t) + 0.04;
+        orb(
+            p,
+            point,
+            size,
+            if spoke % 2 == 0 { core } else { outer },
+            0.85,
+        );
+    }
+}
+
+/// A ward or an imbue: the stones spiral in around the caster and settle.
+fn draw_gather(p: &mut Painter, bolt: &Bolt, age: f32, time_secs: f32) {
+    let t = (age / 0.6).clamp(0.0, 1.0);
+    if t >= 1.0 {
+        return;
+    }
+    let base = chest(bolt.from, 0.0);
+    let count = bolt.elements.len().max(1);
+    for mote in 0..9 {
+        let element = bolt.elements[mote % count];
+        let (outer, core) = element_colors(element);
+        let angle = mote as f32 * TAU / 9.0 + time_secs * 5.0;
+        let reach = 0.9 * (1.0 - t) + 0.3;
+        let lift = if bolt.shape == Shape::Ward {
+            0.2 + mote as f32 * 0.14
+        } else {
+            0.95
+        };
+        let point = (
+            base.0 + angle.cos() * reach,
+            base.1 + angle.sin() * reach,
+            base.2 + lift,
+        );
+        orb(
+            p,
+            point,
+            0.07,
+            if mote % 2 == 0 { core } else { outer },
+            0.9,
+        );
+    }
+}
+
+/// A ward held around a body, and the mix glowing at its weapon hand.
+pub(crate) fn draw_charms(
+    p: &mut Painter,
+    at: (f32, f32),
+    facing: (f32, f32),
+    ward: &[Element],
+    imbue: &[Element],
+    time_secs: f32,
+) {
+    let base = chest(at, 0.0);
+    if !ward.is_empty() {
+        for mote in 0..12 {
+            let element = ward[mote % ward.len()];
+            let (outer, core) = element_colors(element);
+            let angle = mote as f32 * TAU / 12.0 + time_secs * 1.4;
+            let lift = 0.55 + (time_secs * 2.0 + mote as f32 * 0.8).sin() * 0.25;
+            let point = (
+                base.0 + angle.cos() * 0.48,
+                base.1 + angle.sin() * 0.48,
+                base.2 + lift,
+            );
+            orb(
+                p,
+                point,
+                0.05,
+                if mote % 3 == 0 { core } else { outer },
+                0.8,
+            );
+        }
+        let (outer, _) = element_colors(ward[0]);
+        orb_ring(p, base, 0.5, outer, 0.3);
+    }
+    if !imbue.is_empty() {
+        let (fx, fy) = facing;
+        let length = fx.hypot(fy).max(0.01);
+        let (fx, fy) = (fx / length, fy / length);
+        let hand = (
+            base.0 + fx * 0.22 - fy * 0.22,
+            base.1 + fy * 0.22 + fx * 0.22,
+            base.2 + 0.85,
+        );
+        for (index, element) in imbue.iter().enumerate() {
+            let (outer, core) = element_colors(*element);
+            let angle = time_secs * 6.0 + index as f32 * TAU / imbue.len() as f32;
+            let point = (
+                hand.0 + angle.cos() * 0.1,
+                hand.1 + angle.sin() * 0.1,
+                hand.2 + (angle * 0.5).sin() * 0.08,
+            );
+            orb(p, point, 0.075, outer, 0.6);
+            orb(p, point, 0.04, core, 1.0);
+        }
     }
 }
 

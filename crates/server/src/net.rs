@@ -314,6 +314,10 @@ async fn apply_line(
             let _ = commands.send(Command::Cast { player, npc });
             Ok(())
         }
+        Ok(ClientMsg::Loose { shape }) => {
+            let _ = commands.send(Command::Loose { player, shape });
+            Ok(())
+        }
         Ok(ClientMsg::Appear { appearance, done }) => {
             let _ = commands.send(Command::Appear {
                 player,

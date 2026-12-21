@@ -1,6 +1,7 @@
 use crate::casting::{
-    bolt_bonus, count, mix_name, queue_stone, Element, Queued, Status, ARC_REACH, BURN_TICKS,
-    CAST_REACH, CAST_SPEED, CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS, MELT_TICKS, SOAK_TICKS,
+    bolt_bonus, count, mix_name, queue_stone, Element, Queued, Shape, Status, ARC_REACH,
+    BURN_TICKS, CAST_REACH, CAST_SPEED, CHARGE_TICKS, CHILL_TICKS, FREEZE_TICKS, MELT_TICKS,
+    SOAK_TICKS,
 };
 use crate::map;
 use crate::proto::{CastView, Channel, Hitsplat, QuestId, SideStage};
@@ -8,6 +9,14 @@ use crate::proto::{CastView, Channel, Hitsplat, QuestId, SideStage};
 use crate::world::npcs::{captain_shown, NpcKind};
 use crate::world::skills::CASTING;
 use crate::world::{Intent, World};
+
+/// A mix laid on one foe, ready to be dealt.
+pub(crate) struct Mixed {
+    pub(crate) damage: i32,
+    pub(crate) line: String,
+    pub(crate) conducted: bool,
+    pub(crate) arcs: Vec<(u64, NpcKind)>,
+}
 
 impl World {
     pub(crate) fn knows_stones(&self, id: u64) -> bool {
@@ -77,6 +86,7 @@ impl World {
             elements,
             landed: false,
             from_npc: None,
+            shape: Shape::Bolt,
         });
         let line = if wet {
             "The spark runs up the water and through your wet sleeves."
@@ -129,40 +139,94 @@ impl World {
     }
 
     fn loose_bolt(&mut self, id: u64, npc_id: u64) {
-        let Some((kind, _, tile)) = self.npc_brief(npc_id) else {
+        let Some((kind, _, _)) = self.npc_brief(npc_id) else {
             return;
         };
-        let Some(player) = self.players.get_mut(&id) else {
+        let Some(stones) = self.take_stones(id) else {
             return;
         };
-        let stones = std::mem::take(&mut player.stones);
-        player.attack_cooldown = CAST_SPEED;
-        player.intent = Intent::None;
+        if let Some(player) = self.players.get_mut(&id) {
+            player.intent = Intent::None;
+        }
         let name = mix_name(&stones);
         let noun = kind.noun();
-        let level = self.skill_level(id, CASTING);
-        let aim = level + stones.len() as i32;
-        if !self.lands(aim, kind.defence()) {
-            self.casts.push(CastView {
-                caster: id,
-                target: Some(npc_id),
-                elements: stones,
-                landed: false,
-                from_npc: None,
-            });
+        let landed = self.lands(self.cast_aim(id, &stones), kind.defence());
+        self.casts.push(CastView {
+            caster: id,
+            target: Some(npc_id),
+            elements: stones.clone(),
+            landed,
+            from_npc: None,
+            shape: Shape::Bolt,
+        });
+        if !landed {
             self.miss_npc(id, npc_id, format!("Your {name} goes wide of the {noun}."));
             return;
         }
-        let max_hit = 2 + (level - 1) / 3 + bolt_bonus(&stones);
-        let mut damage = 1 + self.roll(max_hit as u32) as i32;
-        let flame = count(&stones, Element::Flame);
-        let tide = count(&stones, Element::Tide);
-        let spark = count(&stones, Element::Spark);
-        let frost = count(&stones, Element::Frost);
+        let damage = self.cast_roll(id, &stones, 1, 1);
+        let mixed = self.mix_into(
+            id,
+            npc_id,
+            &stones,
+            damage,
+            format!("Your {name} hits the {noun} for {{}}."),
+            true,
+        );
+        let points = mixed.damage as u32 * 8 + 5 * stones.len() as u32;
+        self.land_mix(id, npc_id, mixed, &[(CASTING, points)]);
+    }
+
+    /// Empties the queue into a cast and starts the cooldown.
+    pub(crate) fn take_stones(&mut self, id: u64) -> Option<Vec<Element>> {
+        let player = self.players.get_mut(&id)?;
+        if player.stones.is_empty() {
+            return None;
+        }
+        player.attack_cooldown = CAST_SPEED;
+        Some(std::mem::take(&mut player.stones))
+    }
+
+    pub(crate) fn cast_aim(&self, id: u64, stones: &[Element]) -> i32 {
+        self.skill_level(id, CASTING) + stones.len() as i32
+    }
+
+    /// A cast's damage roll, scaled by `num / den` for shapes that spread it.
+    pub(crate) fn cast_roll(&mut self, id: u64, stones: &[Element], num: i32, den: i32) -> i32 {
+        let level = self.skill_level(id, CASTING);
+        let max_hit = ((2 + (level - 1) / 3 + bolt_bonus(stones)) * num / den).max(1);
+        1 + self.roll(max_hit as u32) as i32
+    }
+
+    /// Lays a mix on one foe: reads the statuses it already has, sets new
+    /// ones, and scales `damage` for a soak. `lead` names the hit, with `{}`
+    /// where the damage goes. Arcs are only gathered when `may_arc`.
+    pub(crate) fn mix_into(
+        &mut self,
+        id: u64,
+        npc_id: u64,
+        stones: &[Element],
+        damage: i32,
+        lead: String,
+        may_arc: bool,
+    ) -> Mixed {
+        let Some((kind, _, tile)) = self.npc_brief(npc_id) else {
+            return Mixed {
+                damage,
+                line: lead,
+                conducted: false,
+                arcs: Vec::new(),
+            };
+        };
+        let noun = kind.noun();
+        let mut damage = damage;
+        let flame = count(stones, Element::Flame);
+        let tide = count(stones, Element::Tide);
+        let spark = count(stones, Element::Spark);
+        let frost = count(stones, Element::Frost);
         let soaked = self.npc_has(npc_id, Status::Soaked);
         let charged = self.npc_has(npc_id, Status::Charged);
         let iced = self.npc_has(npc_id, Status::Chilled) || self.npc_has(npc_id, Status::Frozen);
-        let mut line = format!("Your {name} hits the {noun} for {{}}.");
+        let mut line = lead;
         let mut conducted = false;
         let mut steamed = false;
         if soaked && spark > 0 {
@@ -194,10 +258,8 @@ impl World {
                 }
             }
         }
-        if tide > 0 || frost > 0 {
-            if self.clear_status(npc_id, Status::Burning) {
-                line.push_str(" The burn goes out.");
-            }
+        if (tide > 0 || frost > 0) && self.clear_status(npc_id, Status::Burning) {
+            line.push_str(" The burn goes out.");
         }
         if tide > 0 {
             self.set_status(npc_id, Status::Soaked, SOAK_TICKS * tide, Some(id));
@@ -214,39 +276,47 @@ impl World {
         }
         let arcs = if spark > 0 && charged {
             self.clear_status(npc_id, Status::Charged);
-            self.arc_targets(id, npc_id, tile)
+            if may_arc {
+                self.arc_targets(id, npc_id, tile)
+            } else {
+                Vec::new()
+            }
         } else {
             if spark > 0 && !conducted && !self.npc_has(npc_id, Status::Soaked) {
                 self.set_status(npc_id, Status::Charged, CHARGE_TICKS, Some(id));
             }
             Vec::new()
         };
-        self.casts.push(CastView {
-            caster: id,
-            target: Some(npc_id),
-            elements: stones.clone(),
-            landed: true,
-            from_npc: None,
-        });
-        if conducted {
+        Mixed {
+            damage,
+            line,
+            conducted,
+            arcs,
+        }
+    }
+
+    /// Deals a mixed hit: the wound and its xp, Oss's lesson, and any arcs.
+    pub(crate) fn land_mix(&mut self, id: u64, npc_id: u64, mixed: Mixed, xp: &[(usize, u32)]) {
+        if mixed.conducted {
             self.note_conducted(id);
         }
-        let points = damage as u32 * 8 + 5 * stones.len() as u32;
+        let damage = mixed.damage;
         self.wound_npc(
             id,
             npc_id,
             damage,
-            &[(CASTING, points)],
-            Some(line.replace("{}", &damage.to_string())),
+            xp,
+            Some(mixed.line.replace("{}", &damage.to_string())),
         );
         let jolt = (damage / 2).max(1);
-        for (arc, arc_kind) in arcs {
+        for (arc, arc_kind) in mixed.arcs {
             self.casts.push(CastView {
                 caster: id,
                 target: Some(arc),
                 elements: vec![Element::Spark],
                 landed: true,
                 from_npc: Some(npc_id),
+                shape: Shape::Bolt,
             });
             self.set_status(arc, Status::Charged, CHARGE_TICKS, Some(id));
             self.wound_npc(

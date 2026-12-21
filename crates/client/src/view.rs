@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use barrow_proto::casting::{Element, Status};
+use barrow_proto::casting::{Element, Shape, Status};
 use barrow_proto::gear::Worn;
 use barrow_proto::ground;
 use barrow_proto::proto::Appearance;
@@ -27,6 +27,7 @@ pub(crate) struct Bolt {
     pub(crate) elements: Vec<Element>,
     pub(crate) landed: bool,
     pub(crate) arc: bool,
+    pub(crate) shape: Shape,
     pub(crate) born: Instant,
 }
 
@@ -103,6 +104,8 @@ pub(crate) struct Sprite {
     pub(crate) down_since: Option<Instant>,
     pub(crate) combat_until: Option<Instant>,
     pub(crate) statuses: Vec<Status>,
+    pub(crate) ward: Vec<Element>,
+    pub(crate) imbue: Vec<Element>,
 }
 
 pub(crate) struct View {
@@ -459,6 +462,8 @@ fn sync_sprites(
             sprite.worn = actor.worn;
             sprite.appearance = actor.appearance;
             sprite.statuses = actor.statuses.clone();
+            sprite.ward = actor.ward.clone();
+            sprite.imbue = actor.imbue.clone();
             sprite.tile_x = actor.x;
             sprite.tile_y = actor.y;
             sprite.motion.retarget(actor.x, actor.y, now, tick);
@@ -491,6 +496,8 @@ impl Sprite {
             down_since: if actor.hp <= 0 { Some(now) } else { None },
             combat_until: None,
             statuses: actor.statuses.clone(),
+            ward: actor.ward.clone(),
+            imbue: actor.imbue.clone(),
         }
     }
 }
@@ -503,6 +510,7 @@ fn bolt_of(cast: &CastView, from: (f32, f32), to: (f32, f32), now: Instant) -> B
         elements: cast.elements.clone(),
         landed: cast.landed,
         arc: cast.from_npc.is_some(),
+        shape: cast.shape,
         born: now,
     }
 }

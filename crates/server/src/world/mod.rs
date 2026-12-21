@@ -15,6 +15,7 @@ mod npcs;
 mod quests;
 mod saves;
 mod settings;
+mod shapes;
 mod shop;
 mod skills;
 mod statuses;
@@ -29,7 +30,7 @@ use std::path::PathBuf;
 
 use tokio::sync::mpsc::{self, error::TrySendError};
 
-use crate::casting::Element;
+use crate::casting::{Element, Shape};
 use crate::command::{Command, Session};
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
@@ -59,6 +60,7 @@ use crate::world::saves::{
     hash_password, password_allowed, password_matches, read_save, skills_from_save,
     slots_from_save, valid_name,
 };
+use crate::world::shapes::Charm;
 use crate::world::skills::{player_level, skill_states, starting_xp};
 use crate::world::statuses::{shown, Puddle};
 
@@ -111,6 +113,9 @@ pub(crate) struct Player {
     pub(crate) labor: u32,
     pub(crate) stones: Vec<Element>,
     pub(crate) statuses: Vec<Effect>,
+    pub(crate) ward: Option<Charm>,
+    pub(crate) imbue: Option<Charm>,
+    pub(crate) pending: Option<(Shape, Vec<Element>)>,
     pub(crate) inbox: Vec<Message>,
     pub(crate) held_messages: Vec<Message>,
     pub(crate) outbound: mpsc::Sender<Snapshot>,
@@ -234,6 +239,7 @@ impl World {
             Command::Stone { player, element } => self.queue(player, element),
             Command::Unqueue { player } => self.unqueue(player),
             Command::Cast { player, npc } => self.cast(player, npc),
+            Command::Loose { player, shape } => self.loose(player, shape),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -354,6 +360,9 @@ impl World {
                 labor: 0,
                 stones: Vec::new(),
                 statuses: Vec::new(),
+                ward: None,
+                imbue: None,
+                pending: None,
                 inbox: Vec::new(),
                 held_messages: Vec::new(),
                 outbound,
@@ -412,6 +421,7 @@ impl World {
         self.note_waystones();
         self.npcs_act();
         self.weather_statuses();
+        self.wear_charms();
         self.respawn();
         self.age_ground();
         self.age_fires();
@@ -454,6 +464,8 @@ impl World {
                 death: player.death.clone(),
                 stones: player.stones.clone(),
                 statuses: shown(&player.statuses),
+                ward: charm_of(&player.ward),
+                imbue: charm_of(&player.imbue),
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -476,6 +488,8 @@ impl World {
                 worn: other.worn,
                 appearance: other.appearance,
                 statuses: shown(&other.statuses),
+                ward: charm_of(&other.ward),
+                imbue: charm_of(&other.imbue),
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
@@ -501,6 +515,8 @@ impl World {
                 worn: Worn::default(),
                 appearance: Appearance::default(),
                 statuses: shown(&npc.statuses),
+                ward: Vec::new(),
+                imbue: Vec::new(),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);
@@ -584,12 +600,17 @@ impl World {
         if self.settle_down(id) {
             return;
         }
-        let Some((pos, intent, cooldown)) = self.players.get_mut(&id).map(|player| {
+        if let Some(player) = self.players.get_mut(&id) {
             if player.attack_cooldown > 0 {
                 player.attack_cooldown -= 1;
             }
-            ((player.x, player.y), player.intent, player.attack_cooldown)
-        }) else {
+        }
+        self.resolve_shape(id);
+        let Some((pos, intent, cooldown)) = self
+            .players
+            .get(&id)
+            .map(|player| ((player.x, player.y), player.intent, player.attack_cooldown))
+        else {
             return;
         };
 
@@ -639,6 +660,9 @@ impl World {
         player.labor = 0;
         player.stones.clear();
         player.statuses.clear();
+        player.ward = None;
+        player.imbue = None;
+        player.pending = None;
         self.log(id, Channel::Combat, "You wake up in town.");
         self.publish_player(id);
     }
@@ -704,6 +728,13 @@ impl World {
             self.world_rng % n
         }
     }
+}
+
+fn charm_of(charm: &Option<Charm>) -> Vec<Element> {
+    charm
+        .as_ref()
+        .map(|charm| charm.elements.clone())
+        .unwrap_or_default()
 }
 
 pub(crate) fn step_rng(state: u32) -> u32 {

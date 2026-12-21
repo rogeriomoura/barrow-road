@@ -1,11 +1,11 @@
-use crate::casting::{Element, Status, CAST_SPEED, PUDDLE_TICKS};
+use crate::casting::{Element, Shape, Status, CAST_SPEED, IMBUE_TICKS, PUDDLE_TICKS};
 use crate::map;
-use crate::proto::{xp_for_level, ItemKind, QuestId, SideStage};
+use crate::proto::{xp_for_level, Gear, ItemKind, QuestId, SideStage};
 
 use crate::world::crafting::Campfire;
 use crate::world::npcs::{NpcKind, ID_CAPTAIN, ID_OSS, ID_RAT, ID_RAT_TWO, ID_ROWAN};
 use crate::world::skills::CASTING;
-use crate::world::tests::{dropped, heard, mark, place, quiet_mobs, side, stand, world};
+use crate::world::tests::{boost, dropped, heard, mark, place, quiet_mobs, side, stand, world};
 use crate::world::{Intent, World};
 
 fn caster(world: &mut World, name: &str, level: u32) -> u64 {
@@ -535,4 +535,177 @@ fn a_frozen_chaser_stops_on_its_puddle() {
     assert!(world.puddles.iter().any(|p| (p.x, p.y) == held), "{held:?}");
     world.step();
     assert_eq!(rat_tile(&world), held);
+}
+
+fn second_rat_beside(world: &mut World, dx: i32, dy: i32) {
+    let tile = rat_tile(world);
+    let other = world
+        .npcs
+        .iter_mut()
+        .find(|npc| npc.id == ID_RAT_TWO)
+        .unwrap();
+    other.x = tile.0 + dx;
+    other.y = tile.1 + dy;
+    other.home_x = other.x;
+    other.home_y = other.y;
+    other.hp = 500;
+    other.max_hp = 500;
+}
+
+fn shape(world: &mut World, id: u64, stones: &[Element], shape: Shape) {
+    world.players.get_mut(&id).unwrap().attack_cooldown = 0;
+    for stone in stones {
+        world.queue(id, *stone);
+    }
+    world.loose(id, shape);
+    world.step();
+}
+
+#[test]
+fn a_spray_reaches_every_foe_beside_you_and_puddles_the_ground() {
+    let mut world = world("shape-spray");
+    let id = caster(&mut world, "Ada", 40);
+    rat_on_dry_ground(&mut world, id);
+    sturdy_rat(&mut world);
+    second_rat_beside(&mut world, 2, 0);
+    let tile = rat_tile(&world);
+    place(&mut world, id, tile.0 + 1, tile.1);
+    shape(&mut world, id, &[Element::Tide], Shape::Spray);
+    assert!(rat_has(&world, Status::Soaked));
+    assert!(world.npc_has(ID_RAT_TWO, Status::Soaked));
+    assert!(world.puddles.len() >= 5, "{}", world.puddles.len());
+    assert_eq!(world.players[&id].attack_cooldown, CAST_SPEED);
+    assert!(world
+        .casts
+        .iter()
+        .any(|cast| cast.shape == Shape::Spray && cast.caster == id));
+}
+
+#[test]
+fn a_ward_turns_its_mix_on_whatever_strikes_you() {
+    let mut world = world("shape-ward");
+    let id = caster(&mut world, "Ada", 40);
+    rat_on_dry_ground(&mut world, id);
+    sturdy_rat(&mut world);
+    shape(
+        &mut world,
+        id,
+        &[Element::Flame, Element::Spark],
+        Shape::Ward,
+    );
+    assert!(world.players[&id].ward.is_some());
+    assert_eq!(world.ward_defence(id), 2);
+    assert_eq!(
+        world.snapshot_for(id).unwrap().you.ward,
+        vec![Element::Flame, Element::Spark]
+    );
+    let tile = rat_tile(&world);
+    place(&mut world, id, tile.0 + 1, tile.1);
+    let hp = rat_hp(&world);
+    let index = world.npcs.iter().position(|npc| npc.id == ID_RAT).unwrap();
+    world.hit_player(index, id);
+    assert!(rat_has(&world, Status::Burning));
+    assert!(rat_hp(&world) < hp, "the spark in the ward bites");
+    assert!(heard(&world, id, "ward bites"));
+}
+
+#[test]
+fn a_ward_fades() {
+    let mut world = world("shape-fade");
+    quiet_mobs(&mut world);
+    let id = caster(&mut world, "Ada", 1);
+    shape(&mut world, id, &[Element::Frost], Shape::Ward);
+    for _ in 0..20 {
+        world.step();
+    }
+    assert!(world.players[&id].ward.is_none());
+    assert!(heard(&world, id, "ward fades"));
+}
+
+#[test]
+fn an_imbue_needs_a_weapon_and_rides_the_next_landed_blow() {
+    let mut world = world("shape-imbue");
+    let id = caster(&mut world, "Ada", 40);
+    rat_on_dry_ground(&mut world, id);
+    sturdy_rat(&mut world);
+    world.queue(id, Element::Frost);
+    world.loose(id, Shape::Imbue);
+    assert!(heard(&world, id, "blade or a bow"));
+    assert_eq!(world.players[&id].stones, vec![Element::Frost]);
+
+    world.players.get_mut(&id).unwrap().weapon = Some(Gear {
+        kind: ItemKind::Blade,
+        tier: 0,
+        grade: 0,
+    });
+    world.players.get_mut(&id).unwrap().attack_cooldown = 0;
+    world.loose(id, Shape::Imbue);
+    world.step();
+    assert!(world.players[&id].imbue.is_some());
+    assert!(world.players[&id].stones.is_empty());
+    assert_eq!(
+        world.snapshot_for(id).unwrap().you.imbue,
+        vec![Element::Frost]
+    );
+    boost(&mut world, id);
+    let tile = rat_tile(&world);
+    place(&mut world, id, tile.0 + 1, tile.1);
+    world.players.get_mut(&id).unwrap().attack_cooldown = 0;
+    world.attack(id, ID_RAT);
+    for _ in 0..8 {
+        world.step();
+        if world.players[&id].imbue.is_none() {
+            break;
+        }
+    }
+    assert!(
+        world.players[&id].imbue.is_none(),
+        "the blow carried it off"
+    );
+    assert!(rat_has(&world, Status::Chilled));
+    assert!(heard(&world, id, "on your weapon hits"));
+}
+
+#[test]
+fn an_unused_imbue_fades() {
+    let mut world = world("shape-imbue-fade");
+    quiet_mobs(&mut world);
+    let id = caster(&mut world, "Ada", 1);
+    world.players.get_mut(&id).unwrap().weapon = Some(Gear {
+        kind: ItemKind::Bow,
+        tier: 0,
+        grade: 0,
+    });
+    shape(&mut world, id, &[Element::Flame], Shape::Imbue);
+    assert!(heard(&world, id, "next arrow"));
+    for _ in 0..IMBUE_TICKS {
+        world.step();
+    }
+    assert!(world.players[&id].imbue.is_none());
+}
+
+#[test]
+fn a_shape_waits_for_the_hands_to_be_free() {
+    let mut world = world("shape-wait");
+    quiet_mobs(&mut world);
+    let id = caster(&mut world, "Ada", 1);
+    world.queue(id, Element::Tide);
+    world.players.get_mut(&id).unwrap().attack_cooldown = 3;
+    world.loose(id, Shape::Ward);
+    assert!(
+        world.players[&id].stones.is_empty(),
+        "the ward holds its stones"
+    );
+    world.queue(id, Element::Flame);
+    world.step();
+    assert!(world.players[&id].ward.is_none());
+    world.step();
+    world.step();
+    let ward = world.players[&id].ward.clone().expect("warded");
+    assert_eq!(
+        ward.elements,
+        vec![Element::Tide],
+        "the flame queued after did not touch it"
+    );
+    assert_eq!(world.players[&id].stones, vec![Element::Flame]);
 }

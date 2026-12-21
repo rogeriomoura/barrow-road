@@ -1,4 +1,4 @@
-use barrow_proto::casting::{mix_hint, mix_name, Element, QUEUE_MAX};
+use barrow_proto::casting::{mix_hint, mix_name, Element, Shape, QUEUE_MAX};
 use barrow_proto::proto::{QuestId, SelfView, SideStage};
 use barrow_proto::quests::stage_in;
 use winit::dpi::PhysicalPosition;
@@ -21,7 +21,14 @@ const DIVIDE: i32 = 12;
 const SOCKETS_W: i32 = SOCKET * QUEUE_MAX as i32 + 3 * (QUEUE_MAX as i32 - 1);
 const QUEUE_W: i32 = 84;
 const STONES: i32 = 4;
-const BAR_W: i32 = PAD * 2 + STONE * STONES + GAP * (STONES - 1) + DIVIDE + QUEUE_W;
+const SHAPE_W: i32 = 30;
+const SHAPES: i32 = 3;
+const SHAPES_W: i32 = SHAPE_W * SHAPES + GAP * (SHAPES - 1);
+const BAR_W: i32 =
+    PAD * 2 + STONE * STONES + GAP * (STONES - 1) + DIVIDE + QUEUE_W + DIVIDE + SHAPES_W;
+
+pub(crate) const SHAPE_KEYS: [(&str, Shape); SHAPES as usize] =
+    [("6", Shape::Spray), ("7", Shape::Ward), ("8", Shape::Imbue)];
 const BAR_H: i32 = PAD * 2 + STONE;
 
 pub(crate) const KEYS: [(&str, Element); STONES as usize] = [
@@ -36,11 +43,13 @@ pub(crate) struct StoneBar {
     pub(crate) stones: [(HitBox, Element); STONES as usize],
     pub(crate) queue: HitBox,
     pub(crate) sockets: [HitBox; QUEUE_MAX],
+    pub(crate) shapes: [(HitBox, Shape); SHAPES as usize],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StoneHit {
     Stone(Element),
+    Shape(Shape),
     Clear,
     Frame,
 }
@@ -53,6 +62,21 @@ pub(crate) fn stone_key(text: &str) -> Option<Element> {
     KEYS.iter()
         .find(|(key, _)| *key == text)
         .map(|(_, element)| *element)
+}
+
+pub(crate) fn shape_key(text: &str) -> Option<Shape> {
+    SHAPE_KEYS
+        .iter()
+        .find(|(key, _)| *key == text)
+        .map(|(_, shape)| *shape)
+}
+
+pub(crate) fn shape_icon(shape: Shape) -> HudIcon {
+    match shape {
+        Shape::Bolt | Shape::Spray => HudIcon::Spray,
+        Shape::Ward => HudIcon::Ward,
+        Shape::Imbue => HudIcon::Imbue,
+    }
 }
 
 pub(crate) fn icon_of(element: Element) -> HudIcon {
@@ -78,7 +102,10 @@ pub(crate) fn stone_bar(layout: &Layout, you: &SelfView) -> Option<StoneBar> {
         let middle = layout.view_x + (layout.view_w - BAR_W) / 2;
         (middle.clamp(left, right - BAR_W), log.y + log.h - BAR_H)
     } else {
-        (log.x + log.w - BAR_W, log.y - BAR_H - 4)
+        (
+            (log.x + log.w - BAR_W).max(layout.view_x + 4),
+            log.y - BAR_H - 4,
+        )
     };
     let frame = HitBox {
         x,
@@ -101,9 +128,21 @@ pub(crate) fn stone_bar(layout: &Layout, you: &SelfView) -> Option<StoneBar> {
     let queue = HitBox {
         x: queue_x,
         y: y + PAD,
-        w: x + BAR_W - PAD - queue_x,
+        w: QUEUE_W,
         h: STONE,
     };
+    let shapes_x = queue.x + queue.w + DIVIDE;
+    let shapes = [0, 1, 2].map(|index| {
+        (
+            HitBox {
+                x: shapes_x + index * (SHAPE_W + GAP),
+                y: y + PAD,
+                w: SHAPE_W,
+                h: STONE,
+            },
+            SHAPE_KEYS[index as usize].1,
+        )
+    });
     let socket_left = queue.x + (queue.w - SOCKETS_W) / 2;
     let sockets = [0, 1, 2].map(|index| HitBox {
         x: socket_left + index * (SOCKET + 3),
@@ -116,6 +155,7 @@ pub(crate) fn stone_bar(layout: &Layout, you: &SelfView) -> Option<StoneBar> {
         stones,
         queue,
         sockets,
+        shapes,
     })
 }
 
@@ -126,6 +166,9 @@ impl StoneBar {
         }
         if let Some((_, element)) = self.stones.iter().find(|(cell, _)| cell.contains(position)) {
             return Some(StoneHit::Stone(*element));
+        }
+        if let Some((_, shape)) = self.shapes.iter().find(|(cell, _)| cell.contains(position)) {
+            return Some(StoneHit::Shape(*shape));
         }
         if self.queue.contains(position) {
             return Some(StoneHit::Clear);
@@ -194,6 +237,39 @@ pub(crate) fn paint_stones(
             paint_icon(Picture::Hud(icon_of(*element)), inset(*socket, 1));
         }
     }
+    fill_rect(
+        buffer,
+        width,
+        height,
+        bar.queue.x + bar.queue.w + DIVIDE / 2,
+        bar.frame.y + PAD + 2,
+        1,
+        STONE - 4,
+        0x5a4a32,
+    );
+    let ready = !you.stones.is_empty();
+    for (cell, shape) in bar.shapes {
+        let lit = ready && cursor.is_some_and(|position| cell.contains(position));
+        paint_raised(buffer, width, height, cell, lit);
+        let side = cell.w - 6;
+        let icon = HitBox {
+            x: cell.x + 3,
+            y: cell.y + 2,
+            w: side,
+            h: side,
+        };
+        let picture = if ready {
+            Picture::Hud(shape_icon(shape))
+        } else {
+            Picture::Ghost(shape_icon(shape))
+        };
+        paint_icon(picture, icon);
+        let key = SHAPE_KEYS
+            .iter()
+            .find(|(_, each)| *each == shape)
+            .map_or("", |(key, _)| *key);
+        draw_text(cell.x + cell.w - 8, cell.y + cell.h - 11, key, DIM);
+    }
 }
 
 fn mix_color(stones: &[Element]) -> u32 {
@@ -234,6 +310,27 @@ pub(crate) fn stones_hover(
                 ],
                 cell,
             }
+        }
+        Some(StoneHit::Shape(shape)) => {
+            let cell = bar
+                .shapes
+                .iter()
+                .find(|(_, each)| *each == shape)
+                .map(|(cell, _)| *cell)
+                .unwrap_or(bar.frame);
+            let key = SHAPE_KEYS
+                .iter()
+                .find(|(_, each)| *each == shape)
+                .map_or("", |(key, _)| *key);
+            let mut parts = vec![
+                (shape.name().to_string(), PARCHMENT),
+                (format!(" ({key})  "), DIM),
+                (shape.hint().into(), INK),
+            ];
+            if !you.stones.is_empty() {
+                parts.push((format!("  {}", mix_name(&you.stones)), GOLD));
+            }
+            ItemHover::Label { parts, cell }
         }
         Some(StoneHit::Clear) if you.stones.is_empty() => ItemHover::Label {
             parts: vec![("Click stones to queue a mix, then click a foe.".into(), DIM)],

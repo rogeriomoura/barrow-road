@@ -45,7 +45,8 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
   - Spark hits a soaked foe twice as hard. A dry foe is left charged, and the next spark at it arcs to every foe beside it.
   - Frost chills a foe so it acts every other tick, and freezes a soaked one solid for a few ticks.
   - The river's edge soaks anyone beside it. A campfire dries and thaws anyone next to it.
-  - Bolts fly and burst. Statuses show as drips, flames, frost, ice, and crackles, on foes and players alike.
+  - The same queue can take four shapes: a **bolt** at the foe you click, a **spray** at every foe within a step (weaker, and tide puddles the ground around you), a **ward** wrapped around you (each stone adds a point of defence, and whatever strikes you gets the mix back), or an **imbue** on the blade or bow in hand (the next hit that lands carries the mix and its weight).
+  - Bolts fly and burst. Statuses show as drips, flames, frost, ice, and crackles, on foes and players alike. A ward circles you, and an imbue glows at your weapon hand.
 - **Meet the valley.** A walled town with a market, well, and chapel. A crenellated keep. The barrow mound and its crypt. A graveyard, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower, and the farm. Higher-tier ore is guarded: copper and tin in a pit by town, iron by the ruined watchtower, coal on the barrow mound.
 - **Fight things that fight back.** Hitsplats, from level-3 rats up to level-27 barrow wights. Some hunt you. Foxes and bears only fight back. A killing blow drops the body. A mob lies there, then is gone. When you fall, a notice names what killed you, and Respawn wakes you in town. Kill loot is visible to the killer first. Items you drop are visible to everyone at once and vanish after 60 seconds.
 
@@ -101,6 +102,7 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | `1` (with chat empty, no dialogue open) | Eat food |
 | `2` `3` `4` `5` (with chat empty), or click a stone | Queue a flame, tide, spark, or frost stone (after Oss teaches you) |
 | Click a foe with stones queued | Cast the queued mix at it as a bolt |
+| `6` `7` `8` (with chat empty), or click a shape | Loose the queue as a spray, a ward, or an imbue |
 | Esc, or click the queue | Let the queued stones go |
 | Tabs at the bottom right | Inventory, equipment, skills, quests, and settings |
 | Drag in the bag | Rearrange items |

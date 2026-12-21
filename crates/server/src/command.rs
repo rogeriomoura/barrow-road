@@ -1,6 +1,6 @@
 use tokio::sync::{mpsc, oneshot};
 
-use crate::casting::Element;
+use crate::casting::{Element, Shape};
 use crate::gear::GearSlot;
 use crate::proto::{ItemKind, Recipe, Snapshot};
 use crate::settings::SettingKey;
@@ -104,6 +104,10 @@ pub enum Command {
         player: u64,
         npc: u64,
     },
+    Loose {
+        player: u64,
+        shape: Shape,
+    },
     Disconnect {
         player: u64,
     },
@@ -135,7 +139,8 @@ impl Command {
             | Command::Respawn { player }
             | Command::Stone { player, .. }
             | Command::Unqueue { player }
-            | Command::Cast { player, .. } => Some(*player),
+            | Command::Cast { player, .. }
+            | Command::Loose { player, .. } => Some(*player),
         }
     }
 }

@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use barrow_proto::anim;
-use barrow_proto::casting::{Element, Status};
+use barrow_proto::casting::{Element, Shape, Status};
 use barrow_proto::proto::{QuestId, QuestStage, SideStage};
 use winit::dpi::PhysicalPosition;
 
@@ -10,7 +10,7 @@ use crate::hud::sheets::blocks_ground;
 use crate::hud::stones::{bar_size, stone_bar, stone_hit, stone_key, StoneHit};
 use crate::layout::{layout, message_panel, HitBox};
 use crate::render::actors::{draw_look, npc_look};
-use crate::render::casting::{draw_bolt_at, draw_puddle, draw_statuses};
+use crate::render::casting::{draw_bolt_at, draw_charms, draw_puddle, draw_statuses};
 use crate::shot::encode_png;
 use crate::tests::actors::{sheet_cell, SHEET_CELL};
 use crate::tests::{side, traveler};
@@ -89,6 +89,7 @@ fn cast_sheet() {
         elements: elements.to_vec(),
         landed,
         arc: false,
+        shape: Shape::Bolt,
         born: Instant::now(),
     };
     fn wolf(p: &mut crate::render::painter::Painter, at: crate::math::P3) {
@@ -126,6 +127,20 @@ fn cast_sheet() {
     cells.push(Box::new(move |p, at| {
         draw_puddle(p, at.0 as i32, at.1 as i32, 1.3);
         wolf(p, at);
+    }));
+    for (shape, age) in [(Shape::Spray, 0.2), (Shape::Ward, 0.25)] {
+        cells.push(Box::new(move |p, at| {
+            let cast = Bolt {
+                from: (at.0, at.1),
+                target: None,
+                shape,
+                ..bolt(&[Flame, Spark], None, true)
+            };
+            draw_bolt_at(p, &cast, (at.0, at.1), age, 1.3);
+        }));
+    }
+    cells.push(Box::new(move |p, at| {
+        draw_charms(p, (at.0, at.1), (0.0, 1.0), &[Tide, Frost], &[Flame], 1.3);
     }));
     for status in [
         Status::Soaked,

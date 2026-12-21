@@ -27,7 +27,7 @@ use crate::hud::menus::{
 use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
 use crate::hud::shop::{shop_window, shopping};
-use crate::hud::stones::{knows_stones, stone_hit, stone_key, StoneHit};
+use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
 use crate::items::item_title;
 use crate::layout::{
     frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
@@ -264,6 +264,10 @@ impl App {
         match stone_hit(&layout, self.view.you.as_ref(), position) {
             Some(StoneHit::Stone(element)) => {
                 self.send(Cmd::Stone { element });
+                return;
+            }
+            Some(StoneHit::Shape(shape)) => {
+                self.send(Cmd::Loose { shape });
                 return;
             }
             Some(StoneHit::Clear) => {
@@ -783,6 +787,16 @@ impl ApplicationHandler for App {
                     {
                         if let Some(element) = stone_key(text.as_str()) {
                             self.send(Cmd::Stone { element });
+                        }
+                    }
+                    Key::Character(text)
+                        if self.say.is_empty()
+                            && !event.repeat
+                            && shape_key(text.as_str()).is_some()
+                            && self.view.you.as_ref().is_some_and(knows_stones) =>
+                    {
+                        if let Some(shape) = shape_key(text.as_str()) {
+                            self.send(Cmd::Loose { shape });
                         }
                     }
                     Key::Character(text) => {

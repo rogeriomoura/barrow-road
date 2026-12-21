@@ -257,9 +257,17 @@ and thaws and makes a burn beside it last twice as long (`world/statuses.rs`).
 Players carry statuses too; a fizzle stings double when wet. Rain waits for
 weather (item 14).
 
-**Open:** friendly fire. A spray that also hits whoever is standing in it, ally or
-not, and a death line such as "Ada was killed by Bram's casting." This may stay out.
-Decide it before the spray shape is built, not before the bolt.
+**Done (shapes, step 3):** `Shape` in `proto/casting.rs`; `world/shapes.rs`. A
+spray hits every foe within a step for two thirds, with no arcs, and a tide spray
+puddles the 3x3 around the caster. A ward lasts 10 ticks plus 5 a stone, adds a
+point of defence a stone, and lays its mix on each foe that swings at the caster
+(sparks in it bite for a point each). An imbue needs a blade or a bow in hand,
+lasts 50 ticks, and rides the next blow that lands, adding the stones' bolt weight.
+Shapes lock in their stones when clicked and go off on the next tick the hands are
+free. **Friendly fire is out:** there is no player-versus-player anywhere, so a
+spray never harms players; only its puddles touch them.
+
+**Decided:** friendly fire stays out (see shapes, below).
 
 ### 10. Crafting, and the Firemaking question
 **Why:** `Hide` and `Bone` pile up with nowhere to go except Hob, Willa, and Ned.
