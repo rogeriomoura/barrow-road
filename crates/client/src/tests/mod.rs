@@ -319,6 +319,7 @@ pub(crate) fn actor(id: u64, kind: &str, x: i32, y: i32) -> ActorView {
         statuses: vec![],
         ward: vec![],
         imbue: vec![],
+        looks_at: None,
     }
 }
 

@@ -12,6 +12,7 @@ mod dev;
 mod dialogue;
 mod gathering;
 mod items;
+mod meetings;
 mod movement;
 mod npcs;
 mod quests;
@@ -58,6 +59,7 @@ use crate::world::gathering::{resource_nodes, ResourceNode};
 use crate::world::items::{
     add_stack, empty_slots, slot_states, GroundItem, Stack, SLOTS, STARTING_COINS,
 };
+use crate::world::meetings::Meeting;
 use crate::world::npcs::{
     npc, shown_to, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
     ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_MAREN, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN,
@@ -162,6 +164,7 @@ pub struct World {
     /// What the person being knocked for says before their usual words.
     pub(crate) greeting: Option<&'static str>,
     pub(crate) callers: Vec<Caller>,
+    pub(crate) meetings: Vec<Meeting>,
 }
 
 impl World {
@@ -223,6 +226,7 @@ impl World {
             now: GameTime::default(),
             greeting: None,
             callers: Vec::new(),
+            meetings: Vec::new(),
         };
         world.settle();
         world
@@ -540,19 +544,21 @@ impl World {
                 statuses: shown(&other.statuses),
                 ward: charm_of(&other.ward),
                 imbue: charm_of(&other.imbue),
+                looks_at: None,
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
         let mut npcs: Vec<ActorView> = self
             .npcs
             .iter()
-            .filter(|npc| {
+            .enumerate()
+            .filter(|(_, npc)| {
                 (npc.alive || corpse_visible(npc))
                     && !npc.indoors()
                     && map::in_view(x, y, npc.x, npc.y)
                     && shown_to(you.quest, &you.journal, npc.kind)
             })
-            .map(|npc| ActorView {
+            .map(|(index, npc)| ActorView {
                 id: npc.id,
                 name: npc.title.clone(),
                 kind: npc.kind.noun().into(),
@@ -568,6 +574,9 @@ impl World {
                 statuses: npc.shown_statuses(),
                 ward: Vec::new(),
                 imbue: Vec::new(),
+                looks_at: self
+                    .partner_of(index)
+                    .map(|other| (self.npcs[other].x, self.npcs[other].y)),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);

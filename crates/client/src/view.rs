@@ -504,6 +504,7 @@ fn sync_sprites(
             sprite.tile_x = actor.x;
             sprite.tile_y = actor.y;
             sprite.motion.retarget(actor.x, actor.y, now, tick);
+            sprite.turn_to(actor.looks_at);
         } else {
             map.insert(actor.id, Sprite::from_actor(actor, now));
         }
@@ -511,6 +512,15 @@ fn sync_sprites(
 }
 
 impl Sprite {
+    fn turn_to(&mut self, tile: Option<(i32, i32)>) {
+        let Some((x, y)) = tile else { return };
+        let (dx, dy) = ((x - self.tile_x) as f32, (y - self.tile_y) as f32);
+        let length = dx.hypot(dy);
+        if length > 0.0 {
+            (self.facing_x, self.facing_y) = (dx / length, dy / length);
+        }
+    }
+
     pub(crate) fn from_actor(actor: &ActorView, now: Instant) -> Self {
         Self {
             id: actor.id,
