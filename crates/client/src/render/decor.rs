@@ -1135,7 +1135,7 @@ pub(crate) fn draw_scatter(p: &mut Painter, view: &View, x: i32, y: i32, ch: cha
     match ch {
         '.' => {
             if roll < 0.35 {
-                draw_tuft(p, spot(0), 0x4e7a2e, roll, dim);
+                draw_tuft(p, spot(0), 0x6a9a3c, roll, dim);
             }
             if roll > 0.93 {
                 draw_pebble(p, spot(1), 0x7a776c, dim);
@@ -1149,7 +1149,7 @@ pub(crate) fn draw_scatter(p: &mut Painter, view: &View, x: i32, y: i32, ch: cha
                     draw_flower(p, spot(k), color, dim);
                 }
             } else if roll < 0.6 {
-                draw_tuft(p, spot(0), 0x5f8a34, roll, dim);
+                draw_tuft(p, spot(0), 0x78a444, roll, dim);
             }
         }
         ',' => {
@@ -1183,11 +1183,11 @@ fn draw_tuft(p: &mut Painter, at: P3, color: u32, roll: f32, dim: bool) {
     let dark = Paint::dim(Material::Flat(color), dim);
     let light = Paint::dim(Material::Flat(shift_color(color, 22)), dim);
     for (k, (dx, dy)) in [(0.0f32, 0.0f32), (0.05, 0.03)].into_iter().enumerate() {
-        let h = 0.14 + roll * 0.12 + k as f32 * 0.04;
+        let h = 0.09 + roll * 0.08 + k as f32 * 0.03;
         spike(
             p,
             (at.0 + dx, at.1 + dy, at.2 - 0.01),
-            0.035,
+            0.05,
             h,
             (dx * 0.8, dy * 0.8 - 0.02),
             roll * 5.0 + k as f32,
@@ -1200,16 +1200,16 @@ fn draw_flower(p: &mut Painter, at: P3, color: u32, dim: bool) {
     spike(
         p,
         (at.0, at.1, at.2 - 0.01),
-        0.012,
-        0.16,
+        0.03,
+        0.1,
         (0.0, 0.0),
         at.0 * 3.0,
-        Paint::dim(Material::Flat(0x4e7a2e), dim),
+        Paint::dim(Material::Flat(0x6a9a3c), dim),
     );
     draw_box(
         p,
-        (at.0 - 0.03, at.1 - 0.03, at.2 + 0.14),
-        (at.0 + 0.03, at.1 + 0.03, at.2 + 0.18),
+        (at.0 - 0.04, at.1 - 0.04, at.2 + 0.08),
+        (at.0 + 0.04, at.1 + 0.04, at.2 + 0.12),
         Paint::dim(Material::Flat(color), dim),
     );
 }

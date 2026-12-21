@@ -425,9 +425,10 @@ fn town_wall(x: i32, y: i32) -> bool {
     x == 10 && (2..=12).contains(&y) && y != 7
 }
 
-/// The mound's bank, two tiles thick, with one passage through it.
+/// The mound's bank, two tiles thick except on the river side, with one
+/// passage through it.
 fn barrow_wall(x: i32, y: i32) -> bool {
-    let outer = in_box(x, y, 21, 19, 35, 33);
+    let outer = in_box(x, y, 21, 19, 34, 33);
     let inner = in_box(x, y, 23, 21, 33, 31);
     let passage = y == 26 && (21..=22).contains(&x);
     outer && !inner && !passage
@@ -891,6 +892,16 @@ mod tests {
         assert_eq!(path.last().copied(), Some(BANDIT_TILE));
         assert!(path.contains(&(22, 26)));
         assert!(path.iter().all(|step| !is_wall(step.0, step.1)));
+    }
+
+    #[test]
+    fn the_shrine_road_crosses_the_bridge_from_the_barrow_side() {
+        let path = path_to(SPAWN_TILE, (58, 24)).expect("route");
+        assert!(path.contains(&(37, 24)), "{}", path.len());
+        assert!(path.len() < 70, "{}", path.len());
+        for x in 35..=39 {
+            assert!(!is_wall(x, 24), "{x},24");
+        }
     }
 
     #[test]
