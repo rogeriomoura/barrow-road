@@ -13,7 +13,7 @@ use barrow_proto::proto::{
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::hud_buttons;
-use crate::hud::minimap::map_chrome;
+use crate::hud::clock::clock_plate;
 use crate::hud::sheets::blocks_ground;
 use crate::hud::speaker::{speaker, speaker_click};
 use crate::layout::layout;
@@ -336,6 +336,66 @@ fn a_burning_foe_does_not_thump_every_tick() {
     assert!(cues(&view, &next).is_empty());
     next.xp_gains = vec![xp(Skill::Attack)];
     assert_eq!(effects(&cues(&view, &next)), [Effect::Blow]);
+}
+
+#[test]
+fn a_foe_that_mends_makes_no_blow_and_no_block() {
+    let view = tiny_world();
+    let mut next = next_tick(&view);
+    next.npcs = vec![actor(9, "wight", 6, 4)];
+    next.hits = vec![hit_npc(9, -3)];
+    assert!(cues(&view, &next).is_empty());
+}
+
+#[test]
+fn a_special_has_its_own_sound_only_when_it_is_struck_and_lands() {
+    for (kind, effect, plain) in [
+        (ItemKind::Blade, Effect::Reap, Effect::Blow),
+        (ItemKind::Bow, Effect::Stake, Effect::Arrow),
+    ] {
+        let mut view = tiny_world();
+        let you = view.you.as_mut().unwrap();
+        you.weapon = bow().map(|gear| Gear { kind, ..gear });
+        you.fight.vigour = 80;
+        you.fight.primed = true;
+        view.you_focus = Some(9);
+        let mut next = next_tick(&view);
+        next.npcs = vec![actor(9, "wolf", 6, 4), actor(10, "wolf", 7, 4)];
+        next.hits = vec![hit_npc(9, 5), hit_npc(10, 4)];
+        assert_eq!(effects(&cues(&view, &next)), [plain], "still ready");
+        next.you.fight.primed = false;
+        next.you.fight.vigour = 31;
+        assert_eq!(effects(&cues(&view, &next)), [effect]);
+        next.hits = vec![hit_npc(9, 0)];
+        assert_eq!(effects(&cues(&view, &next)), [Effect::Miss]);
+        next.hits.clear();
+        assert!(cues(&view, &next).is_empty());
+        next.you.fight.vigour = 81;
+        next.hits = vec![hit_npc(9, 5)];
+        assert_eq!(effects(&cues(&view, &next)), [plain], "let go, not spent");
+    }
+}
+
+#[test]
+fn a_foe_drawing_back_is_heard_once_as_it_starts() {
+    let mut view = tiny_world();
+    let mut next = next_tick(&view);
+    next.npcs = vec![actor(9, "brute", 6, 4)];
+    next.npcs[0].statuses = vec![Status::Poised];
+    assert!(
+        cues(&view, &next).is_empty(),
+        "already so when it came in view"
+    );
+    next.npcs[0].statuses.clear();
+    show(&mut view, next.clone());
+    next.tick += 1;
+    next.npcs[0].statuses = vec![Status::Poised];
+    let heard = cues(&view, &next);
+    assert_eq!(effects(&heard), [Effect::DrawBack]);
+    assert!(heard[0].yours);
+    show(&mut view, next.clone());
+    next.tick += 1;
+    assert!(cues(&view, &next).is_empty());
 }
 
 #[test]
@@ -767,8 +827,7 @@ fn the_speaker_answers_clicks_and_keeps_clear_of_the_rest_of_the_screen() {
             assert_eq!(click(middle(bar)), Some(Volume::at(index as u8 + 1)));
             assert!(blocks_ground(&layout, None, None, middle(bar)));
         }
-        let map = map_chrome(layout.view_w);
-        assert!(control.frame.x + control.frame.w < map.compass.0 - map.compass_r - 8);
+        assert!(control.frame.x + control.frame.w < clock_plate(layout.view_w).x);
         assert!(control.frame.x > 2 * 196, "clear of the name plate");
         assert_eq!(click(middle(hud_buttons(&layout)[0].hit)), None);
     }

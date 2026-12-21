@@ -4,6 +4,8 @@ use barrow_proto::proto::{
     Skill, SlotState, Snapshot,
 };
 
+use barrow_proto::styles::Special;
+
 use crate::hud::bank::{banking, trading};
 use crate::sound::effects::Effect;
 use crate::view::{chebyshev, View};
@@ -108,6 +110,7 @@ pub(crate) fn cues(view: &View, next: &Snapshot) -> Vec<Cue> {
     let mut heard = Heard::default();
     milestones(you, &next.you, &mut heard);
     fights(view, next, &mut heard);
+    warnings(view, next, &mut heard);
     casts(view, next, &mut heard);
     labour(view, you, next, &mut heard);
     if you.hp > 0 && next.you.hp > 0 {
@@ -200,7 +203,9 @@ fn find_npc(next: &Snapshot, view: &View, id: u64) -> Option<(i32, i32)> {
 /// Fire eats a burning foe one point a tick; only its flames say so.
 fn smoulders(view: &View, next: &Snapshot, hit: &Hitsplat, foe: u64) -> bool {
     let burning = |statuses: &[Status]| statuses.contains(&Status::Burning);
-    let struck = gained(next, &[Skill::Attack, Skill::Strength, Skill::Ranged]);
+    let hurt = next.hits.iter().any(|hit| hit.player == Some(next.you.id));
+    let struck = gained(next, &[Skill::Attack, Skill::Strength, Skill::Ranged])
+        || (gained(next, &[Skill::Defence]) && !hurt);
     hit.amount == 1
         && !struck
         && (view
@@ -213,10 +218,44 @@ fn smoulders(view: &View, next: &Snapshot, hit: &Hitsplat, foe: u64) -> bool {
                 .any(|npc: &ActorView| npc.id == foe && burning(&npc.statuses)))
 }
 
+/// The special you just struck: it was ready, and the vigour for it is gone.
+fn special(view: &View, next: &Snapshot) -> Option<Effect> {
+    let you = view.you.as_ref()?;
+    let spent =
+        you.fight.primed && !next.you.fight.primed && next.you.fight.vigour < you.fight.vigour;
+    Special::of(you.weapon)
+        .filter(|_| spent)
+        .map(|special| match special {
+            Special::Reap => Effect::Reap,
+            Special::Stake => Effect::Stake,
+        })
+}
+
+/// A foe about to land its worst blow, heard as it starts to draw back.
+fn warnings(view: &View, next: &Snapshot, heard: &mut Heard) {
+    for foe in next.npcs.iter().filter(|foe| foe.hp > 0) {
+        let began = foe.statuses.contains(&Status::Poised)
+            && view
+                .npcs
+                .get(&foe.id)
+                .is_some_and(|was| !was.statuses.contains(&Status::Poised));
+        if !began {
+            continue;
+        }
+        let far = chebyshev(foe.x, foe.y, next.you.x, next.you.y);
+        if view.you_focus == Some(foe.id) || far <= 1 {
+            heard.own(Effect::DrawBack, 1.0, 1.0);
+        } else {
+            heard.afar(Effect::DrawBack, carries(far), 1.0);
+        }
+    }
+}
+
 fn fights(view: &View, next: &Snapshot, heard: &mut Heard) {
     let you = &next.you;
     let away = |x: i32, y: i32| chebyshev(x, y, you.x, you.y);
-    for hit in &next.hits {
+    let special = special(view, next);
+    for hit in next.hits.iter().filter(|hit| hit.amount >= 0) {
         if let Some(foe) = hit.npc {
             let cast_at = next.casts.iter().any(|cast| cast.target == Some(foe));
             let Some(at) = find_npc(next, view, foe) else {
@@ -232,7 +271,8 @@ fn fights(view: &View, next: &Snapshot, heard: &mut Heard) {
                 (false, _) => Effect::Miss,
             };
             if striker.yours {
-                heard.own(effect, 1.0, 1.0);
+                let landed = hit.amount > 0;
+                heard.own(special.filter(|_| landed).unwrap_or(effect), 1.0, 1.0);
             } else {
                 heard.afar(effect, carries(away(at.0, at.1)), 1.0);
             }

@@ -25,10 +25,13 @@ pub(crate) enum Effect {
     Door,
     Blip,
     Death,
+    Reap,
+    Stake,
+    DrawBack,
 }
 
 impl Effect {
-    pub(crate) const ALL: [Effect; 17] = [
+    pub(crate) const ALL: [Effect; 20] = [
         Effect::Chop,
         Effect::Mine,
         Effect::Splash,
@@ -46,6 +49,9 @@ impl Effect {
         Effect::Door,
         Effect::Blip,
         Effect::Death,
+        Effect::Reap,
+        Effect::Stake,
+        Effect::DrawBack,
     ];
 
     pub(crate) fn of(element: Element) -> Self {
@@ -67,9 +73,9 @@ impl Effect {
         match self {
             Effect::QuestDone => -18.0,
             Effect::LevelUp | Effect::Death => -19.0,
-            Effect::Blow => -20.0,
+            Effect::Blow | Effect::Reap | Effect::Stake => -20.0,
             Effect::Flame | Effect::Tide | Effect::Spark | Effect::Frost => -21.0,
-            Effect::Chop | Effect::Arrow | Effect::Door => -22.0,
+            Effect::Chop | Effect::Arrow | Effect::Door | Effect::DrawBack => -22.0,
             Effect::Mine | Effect::Coins => -23.0,
             Effect::Splash => -24.0,
             Effect::Miss | Effect::PickUp => -27.0,
@@ -98,6 +104,9 @@ impl Effect {
             Effect::Door => door(tuning, &mut noise),
             Effect::Blip => blip(take),
             Effect::Death => death(&mut noise),
+            Effect::Reap => reap(tuning, &mut noise),
+            Effect::Stake => stake(tuning, &mut noise),
+            Effect::DrawBack => draw_back(tuning, &mut noise),
         };
         wave.finish(self.level(), CEILING)
     }
@@ -248,6 +257,75 @@ fn arrow(tuning: f32, noise: &mut Noise) -> Take {
         noise,
     );
     take.strike(0.15, 330.0 * tuning, 0.6, &LOG);
+    take
+}
+
+/// One long sweep of the blade, landing twice.
+fn reap(tuning: f32, noise: &mut Noise) -> Take {
+    let mut take = Take::new(0.62);
+    take.puff(
+        Puff {
+            at: 0.0,
+            secs: 0.34,
+            peak: 0.55,
+            from: 380.0 * tuning,
+            to: 1300.0,
+            gain: 0.8,
+            airy: true,
+        },
+        noise,
+    );
+    for (at, gain) in [(0.14, 0.8), (0.24, 0.55)] {
+        thud(&mut take, at, 250.0 * tuning, gain * 0.7);
+        take.strike(at, 400.0 * tuning, gain * 0.7, &LOG);
+    }
+    take.pluck(0.14, 220.0 * tuning, 0.25, 0.12);
+    take
+}
+
+/// A deeper string than an arrow's, and a stake driven home.
+fn stake(tuning: f32, noise: &mut Noise) -> Take {
+    let mut take = Take::new(0.6);
+    take.pluck(0.0, 130.8 * tuning, 0.8, 0.09);
+    take.puff(
+        Puff {
+            at: 0.02,
+            secs: 0.16,
+            peak: 0.4,
+            from: 1200.0,
+            to: 700.0,
+            gain: 0.4,
+            airy: true,
+        },
+        noise,
+    );
+    for (at, gain) in [(0.16, 0.9), (0.27, 0.45)] {
+        take.strike(at, 270.0 * tuning, gain, &LOG);
+        thud(&mut take, at, 170.0 * tuning, gain * 0.5);
+    }
+    take
+}
+
+/// A breath drawn in over a creak that climbs: something is coming.
+fn draw_back(tuning: f32, noise: &mut Noise) -> Take {
+    let mut take = Take::new(0.56);
+    take.puff(
+        Puff {
+            at: 0.0,
+            secs: 0.5,
+            peak: 0.75,
+            from: 320.0 * tuning,
+            to: 950.0 * tuning,
+            gain: 0.7,
+            airy: true,
+        },
+        noise,
+    );
+    for step in 0..8 {
+        let climb = step as f32 / 8.0;
+        let at = 0.04 + 0.4 * climb.sqrt();
+        take.ring(at, (190.0 + 130.0 * climb) * tuning, 0.22, 0.025);
+    }
     take
 }
 
