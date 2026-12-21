@@ -5,6 +5,8 @@ use crate::quests::{
     VASK_DOWN,
 };
 
+use crate::styles::{FightStyle, VIGOUR_MAX};
+use crate::world::combat::Strike;
 use crate::world::items::LOOT_DESPAWN_TICKS;
 use crate::world::npcs::{
     NpcKind, CORPSE_TICKS, ID_ANSEL, ID_BRAM, ID_NED, ID_NELL, ID_ROWAN, ID_TAM, ID_VASK,
@@ -755,4 +757,40 @@ fn brams_letter_goes_to_tam_and_her_reply_comes_back() {
     assert_eq!(count(&world, id, ItemKind::Coin), 15 + 25);
     talk_to(&mut world, id, ID_BRAM);
     assert!(said(&world, id).contains("stays lit"));
+}
+
+#[test]
+fn a_reap_does_not_touch_the_foes_of_someone_elses_ambush() {
+    let mut world = world("ambush-reap");
+    let ada = on_the_track(&mut world, "Ada");
+    let bea = on_the_track(&mut world, "Bea");
+    quiet_mobs(&mut world);
+    place(&mut world, bea, SOUTH_TRACK.0, SOUTH_TRACK.1);
+    wait_on_the_track(&mut world, ada);
+    let (hers, theirs) = (foes_of(&world, ada), foes_of(&world, bea));
+    let beside = |id: u64| if id == hers[0] { 1 } else { -1 };
+    for npc in &mut world.npcs {
+        if npc.id == hers[0] || theirs.contains(&npc.id) {
+            (npc.x, npc.y) = (SOUTH_TRACK.0, SOUTH_TRACK.1 + beside(npc.id));
+            npc.hp = 500;
+        } else if hers.contains(&npc.id) {
+            (npc.x, npc.y) = (SOUTH_TRACK.0 + 4, SOUTH_TRACK.1);
+        }
+    }
+    let blow = Strike {
+        ranged: false,
+        aim: 200,
+        max_hit: 5,
+        style: FightStyle::default(),
+        verb: "hit",
+    };
+    for _ in 0..12 {
+        let player = world.players.get_mut(&ada).unwrap();
+        player.vigour = VIGOUR_MAX;
+        player.primed = true;
+        world.strike(ada, hers[0], blow);
+    }
+    let hp = |id: u64| world.npcs.iter().find(|npc| npc.id == id).unwrap().hp;
+    assert!(hp(hers[0]) < 500);
+    assert!(theirs.iter().all(|foe| hp(*foe) == 500));
 }
