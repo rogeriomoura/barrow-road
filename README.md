@@ -52,6 +52,7 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
   - Every mix you loose goes into your mix book (21 to find). Open it from the book at the end of the stone bar and click a mix to put it back in your hands in one go.
   - Bolts fly and burst. Statuses show as drips, flames, frost, ice, and crackles, on foes and players alike. A ward circles you, and an imbue glows at your weapon hand.
 - **Bank what you carry.** Maren keeps the bank in town, by the market. Talking to her opens it: 120 different stacks, and everything piles up in there, gear included, as long as metal and grade match. Pick 1, 5, 10, or All and click to move that many, right-click for a one-off amount, drag from the bag, or empty the whole pack in one click. Only you can see it, and it is saved with your character.
+- **Listen.** Soft effects for work, fights, the element stones and quests, and a quiet background for town, river, forest and barrow. All of it is made in code when the client starts.
 - **Meet the valley.** A walled town with a market, well, and chapel. A crenellated keep. The barrow mound and its crypt. A graveyard, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower, and the farm. Higher-tier ore is guarded: copper and tin in a pit by town, iron by the ruined watchtower, coal on the barrow mound.
 - **Fight things that fight back.** Hitsplats, from level-3 rats up to level-27 barrow wights. Some hunt you. Foxes and bears only fight back. A killing blow drops the body. A mob lies there, then is gone. When you fall, a notice names what killed you, and Respawn wakes you in town. Kill loot is visible to the killer first. Items you drop are visible to everyone at once and vanish after 60 seconds.
 
@@ -60,7 +61,7 @@ The quest arcs are in [docs/storyline.md](docs/storyline.md). What comes next is
 ## Requirements
 
 - Rust (stable, 2021 edition) and Cargo. Install with [rustup](https://rustup.rs).
-- macOS, Linux, or Windows. The client opens a window through `winit` and draws with `softbuffer`. Development happens mostly on macOS.
+- macOS, Linux, or Windows. The client opens a window through `winit` and draws with `softbuffer`. Development happens mostly on macOS. On Linux, sound needs the ALSA headers: `sudo apt-get install libasound2-dev`.
 
 ## Quick start
 
@@ -105,6 +106,8 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Click the compass | Face north |
 | Ctrl+M (Cmd+M on a Mac) | Open the world map; click a spot on it to walk there, Esc or Ctrl+M to close |
 | Cmd/Ctrl `+` `-` `0` | Scale the interface up, down, or back to default |
+| Click the speaker beside the clock | Mute or unmute |
+| Click its bar, or scroll over it | Set the volume (kept per computer) |
 | Type, then Enter | Send a line to the channel named at the left of the chat bar |
 | Click the channel name | Change channel: local, global, then an answer to whoever whispered last |
 | `/l`, `/g`, `/w name`, `/r` | Send one line locally, to everyone, to one player, or back to the last whisperer. Alone, they open that channel |

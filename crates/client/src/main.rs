@@ -15,6 +15,7 @@ mod net;
 mod pick;
 mod render;
 mod shot;
+mod sound;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -26,6 +27,7 @@ use winit::event_loop::EventLoop;
 use crate::app::App;
 use crate::net::spawn_net;
 use crate::shot::{shot_plan, take_shot};
+use crate::sound::Sound;
 use crate::view::View;
 
 fn main() {
@@ -52,7 +54,7 @@ fn main() {
     let password = args.next().unwrap_or_default();
     let (cmds, incoming) = spawn_net(name.clone(), addr.clone(), password);
     let view = View::new(&name, &addr);
-    let mut app = App::new(name, view, cmds, incoming);
+    let mut app = App::new(name, view, cmds, incoming, Sound::start());
     let event_loop = EventLoop::new().expect("event loop");
     event_loop.run_app(&mut app).expect("window");
 }

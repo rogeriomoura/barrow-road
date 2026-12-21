@@ -10,6 +10,7 @@ use crate::camera::Camera;
 use crate::keywalk::heading;
 use crate::layout::Viewport;
 use crate::net::Cmd;
+use crate::sound::Sound;
 use crate::tests::{ned_dialogue, tiny_world};
 
 const UP: Key = Key::Named(NamedKey::ArrowUp);
@@ -24,7 +25,8 @@ fn app() -> (App, UnboundedReceiver<Cmd>) {
     view.width = 20;
     view.height = 20;
     view.tiles = vec!['.'; 400];
-    let mut app = App::new("Ada".into(), view, cmds, incoming);
+    let silent = Sound::posting(std::sync::mpsc::channel().0, None);
+    let mut app = App::new("Ada".into(), view, cmds, incoming, silent);
     app.camera.yaw = 0.0; // up the screen is y - 1, right is x - 1
     stand(&mut app, (10, 10));
     walking(&mut app, true);

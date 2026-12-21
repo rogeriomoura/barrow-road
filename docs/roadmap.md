@@ -464,6 +464,9 @@ quarry, Nim and Dorr at the pond, Bram at his camp. Oss keeps odd hours at the s
 sleep and knocking; (3) variation and chatter; (4) the hamlets; (5) market and chapel days.
 
 ### 15. Sound
+**Done:** 20 effects, four place loops, mute and volume (`client/src/sound/`, on `cpal`). Still to
+do: tune it by ear. Possible later: left and right panning, footsteps, night loops.
+
 **Why:** Hitsplats, xp drops, and gathering have no audio feedback.
 
 **Scope:**

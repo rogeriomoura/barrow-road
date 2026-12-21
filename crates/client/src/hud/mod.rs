@@ -21,6 +21,7 @@ pub(crate) mod settings;
 pub(crate) mod sheets;
 pub(crate) mod shop;
 pub(crate) mod skills;
+pub(crate) mod speaker;
 pub(crate) mod status;
 pub(crate) mod stones;
 pub(crate) mod tracker;
