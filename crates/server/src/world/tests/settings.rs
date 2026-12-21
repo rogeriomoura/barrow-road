@@ -105,3 +105,28 @@ fn the_setting_is_saved_and_an_old_save_without_it_is_on() {
     assert!(world.players[&bea].settings.auto_retaliate);
     assert!(world.snapshot_for(bea).unwrap().you.settings.auto_retaliate);
 }
+
+#[test]
+fn a_player_who_walked_somewhere_or_felled_a_tree_strikes_back_once_done() {
+    let mut world = world("retaliate_after");
+    let id = world.connect("Ada").unwrap().id;
+    place(&mut world, id, 60, 50);
+    world.walk(id, 62, 50);
+    for _ in 0..4 {
+        world.step();
+    }
+    assert_eq!((world.players[&id].x, world.players[&id].y), (62, 50));
+    wolf_bites(&mut world, id);
+    assert_eq!(world.players[&id].intent, Intent::Attack(ID_WOLF));
+
+    world.players.get_mut(&id).unwrap().intent = Intent::None;
+    give(&mut world, id, 1, ItemKind::Axe, 1, 0, 0);
+    let tree = plant(&mut world, ResourceKind::Tree, 63, 50);
+    world.gather(id, tree);
+    for _ in 0..crate::world::gathering::GATHER_TICKS + 2 {
+        world.step();
+    }
+    assert_eq!(world.players[&id].intent, Intent::None);
+    wolf_bites(&mut world, id);
+    assert_eq!(world.players[&id].intent, Intent::Attack(ID_WOLF));
+}

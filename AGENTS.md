@@ -66,7 +66,7 @@ A software rasterizer (no GPU).
 | New quest or quest arc | new file in `crates/server/src/world/quests/`, `QuestId` in `proto.rs` plus `QuestId::ALL`, `needs` and `reward_xp` in `proto/quests.rs`, client tracker text in `hud/tracker.rs`, quest marks in `hud/quest_marks.rs`. The full checklist is section 8 of `docs/storyline.md`. |
 | New NPC or monster | `world/npcs.rs` (kind, stats, spawn), `render/actors.rs` (model), `theme.rs` (colour) |
 | Combat rules | `world/combat.rs`; client hitsplats in `hud/popups.rs` |
-| New item | `ItemKind` in `proto.rs`, `world/items.rs`, `icons/items.rs` (`icon_layers`, `ALL_ITEMS`), names in client `items.rs` |
+| New item | `ItemKind` in `proto.rs`, `world/items.rs` (`stackable`, names), `icons/items.rs` (`icon_layers`, `ALL_ITEMS`), names in client `items.rs`, a ground model in `render/loot.rs`; for gear also `proto/gear.rs` (`slot_of`, `gear_stats`, `class_of`, `requirement`: the last three end in catch-all arms, so a missed piece silently gets no bonuses) |
 | Skills, gathering, crafting | `world/skills.rs`, `world/gathering.rs`, `world/crafting.rs`; client menus in `hud/inventory.rs` and `hud/menus.rs` |
 | Map, POIs, new tiles | `crates/server/src/map.rs`, legend in `proto/ground.rs`, models in `render/decor.rs` (props), `render/terrain.rs` (walls, floors) or `render/scenery.rs` (houses, trees, rocks, stations); minimap colours in `hud/minimap.rs` |
 | Dialogue box look and keys | `hud/dialogue.rs`; server side in `world/dialogue.rs` |
