@@ -31,3 +31,7 @@ run inventory --say "::tp 60 50" --say "::give tin_ore 5" --say "::give iron_bar
 run equip --say "::tp 60 50" --say "::give blade 1 2 1" --say "::give mail 1 1 1" --use 1 --use 2 --sheet equipment --distance 8 --wait 800
 run wolf --say "::tp 15 14" --distance 8 --wait 300
 run forge --say "::tp 94 30" --distance 8 --yaw 2.5 --wait 300
+run keep --say "::tp 32 10" --wait 1500
+run barrow --say "::tp 55 41" --wait 1500
+run valley --say "::tp 44 40" --distance 24 --pitch 1.1 --wait 1500
+run town2x --size 2200x1520 --scale 2 --wait 1500

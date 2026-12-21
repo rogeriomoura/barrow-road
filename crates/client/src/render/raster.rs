@@ -1,5 +1,6 @@
 use barrow_proto::proto::ResourceView;
 
+use crate::bench::{note, Phase};
 use crate::layout::{layout, FrameSize, Viewport};
 use crate::math::{dot, sub, P3};
 use crate::render::horizon::{backdrop_at, sky_at, Backdrop};
@@ -544,7 +545,9 @@ pub(crate) fn rasterize(
         let rows = color.len() / width;
         match &prefill {
             Prefill::Sky(sky) => {
+                let start = std::time::Instant::now();
                 sky.fill(color, width, row0, height);
+                note(Phase::Sky, start);
                 depth.fill(f32::MAX);
             }
             Prefill::Copy(base_color, base_depth) => {
