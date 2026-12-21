@@ -1,4 +1,8 @@
-use crate::proto::{xp_for_level, Channel, ItemKind, ResourceKind, SKILL_NAMES};
+use serde::de::DeserializeOwned;
+
+use crate::proto::{
+    xp_for_level, Channel, ItemKind, QuestId, QuestStage, ResourceKind, SideStage, SKILL_NAMES,
+};
 
 use crate::world::gathering::NODE_DOWN;
 use crate::world::{Intent, World};
@@ -64,11 +68,36 @@ impl World {
                     _ => self.log(id, Channel::System, "No such skill."),
                 }
             }
+            ["quest", "main", stage] => match parse::<QuestStage>(stage) {
+                Some(stage) => {
+                    if let Some(player) = self.players.get_mut(&id) {
+                        player.quest = stage;
+                    }
+                }
+                None => self.log(id, Channel::System, "No such stage."),
+            },
+            ["quest", quest, stage, rest @ ..] => {
+                match (parse::<QuestId>(quest), parse::<SideStage>(stage)) {
+                    (Some(quest), Some(stage)) => {
+                        let number = |at: usize| rest.get(at).and_then(|n| n.parse().ok());
+                        if let Some(entry) = self.progress_mut(id, quest) {
+                            entry.stage = stage;
+                            entry.step = number(0).unwrap_or(0) as u8;
+                            entry.count = number(1).unwrap_or(0);
+                        }
+                    }
+                    _ => self.log(id, Channel::System, "No such quest or stage."),
+                }
+            }
             _ => self.log(
                 id,
                 Channel::System,
-                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::level skill n, ::fell x y",
+                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count]",
             ),
         }
     }
+}
+
+fn parse<T: DeserializeOwned>(word: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(word.to_string())).ok()
 }

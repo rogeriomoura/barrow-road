@@ -1,28 +1,16 @@
+pub(crate) mod forge;
 pub(crate) mod marshal;
 pub(crate) mod town;
 pub(crate) mod trades;
 
-use crate::proto::{ItemKind, QuestId, QuestProgress, SideStage};
+use crate::proto::level_for_xp;
+use crate::proto::{Channel, ItemKind, QuestId, QuestProgress, SideStage, SKILL_NAMES};
+use crate::quests::{can_start, missing_skill, reward_xp, title};
 
 use crate::world::saves::SaveFile;
 use crate::world::World;
 
 pub(crate) const WAYSTONE: (i32, i32) = (58, 24);
-
-const SIDE_QUESTS: [QuestId; 12] = [
-    QuestId::Hides,
-    QuestId::Lantern,
-    QuestId::Herbs,
-    QuestId::Locket,
-    QuestId::Waystone,
-    QuestId::Timber,
-    QuestId::Quarry,
-    QuestId::Catch,
-    QuestId::Watch,
-    QuestId::Edge,
-    QuestId::Supper,
-    QuestId::Redblade,
-];
 
 impl World {
     pub(crate) fn locket_out(&self, id: u64) -> bool {
@@ -44,7 +32,7 @@ impl World {
         text: &str,
     ) {
         self.take_kind(id, item, count);
-        self.set_side(id, quest, SideStage::Done);
+        self.complete_quest(id, quest);
         if coins > 0 {
             self.give(id, ItemKind::Coin, coins);
         }
@@ -64,23 +52,67 @@ impl World {
     }
 
     pub(crate) fn side(&self, id: u64, quest: QuestId) -> SideStage {
-        self.players
-            .get(&id)
-            .map(|player| player.journal[quest_index(quest)])
-            .unwrap_or(SideStage::NotStarted)
+        self.progress(id, quest).stage
     }
 
     pub(crate) fn set_side(&mut self, id: u64, quest: QuestId, stage: SideStage) {
-        if let Some(player) = self.players.get_mut(&id) {
-            player.journal[quest_index(quest)] = stage;
+        if let Some(entry) = self.progress_mut(id, quest) {
+            entry.stage = stage;
         }
+    }
+
+    pub(crate) fn progress(&self, id: u64, quest: QuestId) -> QuestProgress {
+        self.players
+            .get(&id)
+            .map(|player| player.journal[quest.index()].clone())
+            .unwrap_or_else(|| QuestProgress::new(quest, SideStage::NotStarted))
+    }
+
+    pub(crate) fn progress_mut(&mut self, id: u64, quest: QuestId) -> Option<&mut QuestProgress> {
+        self.players
+            .get_mut(&id)
+            .map(|player| &mut player.journal[quest.index()])
+    }
+
+    pub(crate) fn can_start(&self, id: u64, quest: QuestId) -> bool {
+        self.players.get(&id).is_some_and(|player| {
+            can_start(&player.journal, player.quest, quest, |skill| {
+                level_for_xp(player.xp[skill as usize])
+            })
+        })
+    }
+
+    pub(crate) fn skill_gap(&self, id: u64, quest: QuestId) -> String {
+        self.players
+            .get(&id)
+            .and_then(|player| {
+                missing_skill(quest, |skill| level_for_xp(player.xp[skill as usize]))
+            })
+            .map(|(skill, level)| format!("{} {level}", SKILL_NAMES[skill as usize]))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn complete_quest(&mut self, id: u64, quest: QuestId) {
+        if let Some(entry) = self.progress_mut(id, quest) {
+            entry.stage = SideStage::Done;
+            entry.step = 0;
+            entry.count = 0;
+        }
+        for (skill, amount) in reward_xp(quest) {
+            self.grant_xp(id, *skill as usize, *amount, None);
+        }
+        self.log(
+            id,
+            Channel::System,
+            format!("Quest complete: {}.", title(quest)),
+        );
     }
 
     pub(crate) fn note_waystones(&mut self) {
         for player in self.players.values_mut() {
             if player.x == WAYSTONE.0
                 && player.y == WAYSTONE.1
-                && player.journal[quest_index(QuestId::Waystone)] == SideStage::Accepted
+                && player.journal[QuestId::Waystone.index()].stage == SideStage::Accepted
             {
                 player.waystone_seen = true;
             }
@@ -94,50 +126,25 @@ pub(crate) enum Lend {
     NoRoom,
 }
 
-pub(crate) fn quest_index(id: QuestId) -> usize {
-    match id {
-        QuestId::Hides => 0,
-        QuestId::Lantern => 1,
-        QuestId::Herbs => 2,
-        QuestId::Locket => 3,
-        QuestId::Waystone => 4,
-        QuestId::Timber => 5,
-        QuestId::Quarry => 6,
-        QuestId::Catch => 7,
-        QuestId::Watch => 8,
-        QuestId::Edge => 9,
-        QuestId::Supper => 10,
-        QuestId::Redblade => 11,
-    }
-}
-
-pub(crate) fn saved_journal(journal: &[SideStage; 12]) -> Vec<QuestProgress> {
-    SIDE_QUESTS
+pub(crate) fn fresh_journal() -> Vec<QuestProgress> {
+    QuestId::ALL
         .into_iter()
-        .enumerate()
-        .map(|(index, id)| QuestProgress {
-            id,
-            stage: journal[index],
-        })
+        .map(|id| QuestProgress::new(id, SideStage::NotStarted))
         .collect()
 }
 
-pub(crate) fn shown_journal(journal: &[SideStage; 12]) -> Vec<QuestProgress> {
-    SIDE_QUESTS
-        .into_iter()
-        .enumerate()
-        .filter(|(index, _)| journal[*index] != SideStage::NotStarted)
-        .map(|(index, id)| QuestProgress {
-            id,
-            stage: journal[index],
-        })
+pub(crate) fn shown_journal(journal: &[QuestProgress]) -> Vec<QuestProgress> {
+    journal
+        .iter()
+        .filter(|entry| entry.stage != SideStage::NotStarted)
+        .cloned()
         .collect()
 }
 
-pub(crate) fn journal_from_save(save: &SaveFile) -> [SideStage; 12] {
-    let mut journal = [SideStage::NotStarted; 12];
+pub(crate) fn journal_from_save(save: &SaveFile) -> Vec<QuestProgress> {
+    let mut journal = fresh_journal();
     for entry in &save.journal {
-        journal[quest_index(entry.id)] = entry.stage;
+        journal[entry.id.index()] = entry.clone();
     }
     journal
 }
