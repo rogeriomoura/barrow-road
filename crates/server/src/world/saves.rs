@@ -17,9 +17,7 @@ use crate::settings::Settings;
 
 use crate::world::items::{add_stack, empty_slots, Stack, SLOTS};
 use crate::world::skills::starting_xp;
-#[cfg(test)]
-use crate::world::store::Note;
-use crate::world::store::{total_xp, unanswered, Found, Job, Row};
+use crate::world::store::{total_xp, unanswered, Found, Job, Note, Row};
 use crate::world::{World, MAX_PLAYERS};
 
 const AUTOSAVE_TICKS: u64 = 100;
@@ -156,9 +154,7 @@ impl World {
 
     /// Writes two players in one transaction, with an audit line that says
     /// what moved. After a crash both have the trade or neither does. False,
-    /// and nothing is written, unless both are here. Trading is the first
-    /// caller outside the tests.
-    #[cfg(test)]
+    /// and nothing is written, unless both are here.
     pub(crate) fn save_together(&mut self, pair: (u64, u64), moved: &[Moved]) -> bool {
         let (Some(one), Some(other)) = (self.row_of(pair.0), self.row_of(pair.1)) else {
             return false;
@@ -253,7 +249,6 @@ pub(crate) struct Joining {
     found: Receiver<Found>,
 }
 
-#[cfg(test)]
 #[derive(Serialize)]
 pub(crate) struct Moved {
     pub(crate) from: String,

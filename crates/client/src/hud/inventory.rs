@@ -1,6 +1,7 @@
 use barrow_proto::gear::{requirement, slot_of, GearSlot};
 use barrow_proto::proto::{Gear, ItemKind, Recipe, SelfView, Skill, SlotState};
 use barrow_proto::settings::SettingKey;
+use barrow_proto::trade::TradeAct;
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::bank::{
@@ -18,6 +19,7 @@ use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::skills::skills_hover;
 use crate::hud::status::status_hover;
 use crate::hud::stones::stones_hover;
+use crate::hud::trade::{bag_offer, offer_hover, offer_menu, trade_hover, TradeStep};
 use crate::hud::widgets::{inset, paint_well, Canvas};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
 use crate::items::{
@@ -43,6 +45,10 @@ pub(crate) enum UiAction {
     DepositPack,
     Withdraw(Gear),
     SetAmount(Amount),
+    Trade(TradeAct),
+    PutUp(u8),
+    TakeBack(Gear),
+    SetTradeStep(TradeStep),
     Close,
     Block,
 }
@@ -193,6 +199,9 @@ pub(crate) fn bag_menu(you: &SelfView, slot: u8) -> Vec<MenuRow> {
     if banking(you) {
         return deposit_menu(you, item);
     }
+    if let Some(rows) = offer_menu(you, item) {
+        return rows;
+    }
     let name = item_title(item.kind);
     let mut rows = vec![primary_row(you, slot, item)];
     rows.extend(craft_rows(you, item));
@@ -298,6 +307,9 @@ pub(crate) fn bag_action(you: &SelfView, slot: u8) -> UiAction {
         .find(|item| item.index == slot && item.count > 0);
     if banking(you) {
         return item.map_or(UiAction::Block, |_| UiAction::Deposit(slot));
+    }
+    if let Some(action) = bag_offer(you, slot) {
+        return action;
     }
     match (shopping(you), item) {
         (None, _) => UiAction::Use(slot),
@@ -470,6 +482,9 @@ pub(crate) fn item_hover(
         let parts = vec![("Deposit ".into(), INK), (stack_name(item), 0xe8a95a)];
         return ItemHover::Label { parts, cell };
     }
+    if let Some(parts) = offer_hover(you, item) {
+        return ItemHover::Label { parts, cell };
+    }
     let name = item_title(item.kind);
     let parts = match shop.map(|shop| (shop, sell_price(shop, item.kind))) {
         Some((_, Some(value))) => vec![(format!("Sell {name}"), INK), price(value)],
@@ -506,8 +521,11 @@ pub(crate) fn paint_item_hover(
     position: PhysicalPosition<f64>,
     sheet: Option<Sheet>,
 ) -> bool {
-    let over = match bank_hover(layout, you, view.bank_desk, position) {
-        ItemHover::Nothing => item_hover(layout, you, sheet, position),
+    let over = match trade_hover(layout, you, position) {
+        ItemHover::Nothing => match bank_hover(layout, you, view.bank_desk, position) {
+            ItemHover::Nothing => item_hover(layout, you, sheet, position),
+            found => found,
+        },
         found => found,
     };
     let (parts, cell) = match over {

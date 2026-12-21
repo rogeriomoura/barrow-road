@@ -13,6 +13,7 @@ use barrow_proto::proto::{
 
 use crate::hud::bank::BankDesk;
 use crate::hud::sheets::{skill_name, xp_color};
+use crate::hud::trade::TradeStep;
 use crate::net::Incoming;
 use crate::pick::peaceful;
 use crate::render::actors::step_delta;
@@ -138,6 +139,7 @@ pub(crate) struct View {
     pub(crate) bolts: Vec<Bolt>,
     pub(crate) marks: Vec<GroundMark>,
     pub(crate) bank_desk: BankDesk,
+    pub(crate) trade_step: TradeStep,
 }
 
 pub(crate) struct Popup {
@@ -180,6 +182,7 @@ impl View {
             bolts: Vec::new(),
             marks: Vec::new(),
             bank_desk: BankDesk::default(),
+            trade_step: TradeStep::default(),
         }
     }
 

@@ -15,6 +15,7 @@ use crate::world::quests::shown_journal;
 use crate::world::saves::Moved;
 use crate::world::store::export;
 use crate::world::tests::auth::refused;
+use crate::world::tests::trade::trade_a_coin;
 use crate::world::tests::{count, database, eventually, give, place, pos, stored, world};
 use crate::world::World;
 
@@ -570,16 +571,8 @@ fn trade_until_killed() {
         set_coins(&mut world, bea, PURSE);
     }
     world.save_all();
-    let (mut a, mut b) = (
-        count(&world, ada, ItemKind::Coin),
-        count(&world, bea, ItemKind::Coin),
-    );
     loop {
-        (a, b) = (a - 1, b + 1);
-        set_coins(&mut world, ada, a);
-        set_coins(&mut world, bea, b);
-        world.save_together((ada, bea), &[coins("Ada", "Bea", 1)]);
-        std::thread::sleep(Duration::from_micros(500));
+        trade_a_coin(&mut world, ada, bea);
     }
 }
 

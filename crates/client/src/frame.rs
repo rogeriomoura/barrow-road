@@ -19,6 +19,7 @@ use crate::hud::quest_marks::paint_quest_marks;
 use crate::hud::sheets::{blocks_ground, paint_sheet, Sheet};
 use crate::hud::status::paint_vitals;
 use crate::hud::stones::paint_stones;
+use crate::hud::trade::paint_trade;
 use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::paint_world_map;
 use crate::icons::{paint_icon, Picture};
@@ -115,6 +116,7 @@ pub(crate) fn paint(
         paint_bank(canvas, &layout, you, view.bank_desk);
         paint_sheet(canvas, &layout, you, sheet);
     }
+    paint_trade(canvas, &layout, view, cursor);
     paint_buttons(canvas, &layout, sheet);
     if let Some(menu) = menu {
         paint_menu(canvas, menu, cursor);

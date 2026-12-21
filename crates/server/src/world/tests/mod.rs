@@ -22,6 +22,7 @@ pub(crate) mod shop;
 pub(crate) mod square;
 pub(crate) mod stacks;
 pub(crate) mod styles;
+pub(crate) mod trade;
 
 use std::cell::RefCell;
 use std::fs;

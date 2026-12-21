@@ -94,6 +94,7 @@ pub(crate) fn tiny_world() -> View {
         mixes: vec![],
         bank: vec![],
         fight: Default::default(),
+        trade: None,
     };
     view.apply(
         Incoming::Packet(ServerMsg::Snapshot(Box::new(Snapshot {
@@ -226,6 +227,7 @@ pub(crate) fn shopper(dialogue: Option<Dialogue>) -> SelfView {
         mixes: vec![],
         bank: vec![],
         fight: Default::default(),
+        trade: None,
     }
 }
 
@@ -282,6 +284,7 @@ pub(crate) fn traveler(
         mixes: vec![],
         bank: vec![],
         fight: Default::default(),
+        trade: None,
     }
 }
 

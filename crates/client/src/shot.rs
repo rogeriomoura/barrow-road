@@ -6,7 +6,7 @@ use crate::bench::{run_bench, BenchScene};
 use crate::camera::Camera;
 use crate::frame::{paint, Hud};
 use crate::hud::inventory::{bag_cell, bag_menu};
-use crate::hud::menus::open_menu;
+use crate::hud::menus::{open_menu, tile_menu};
 use crate::hud::sheets::{bag_chrome, Sheet};
 use crate::hud::widgets::Canvas;
 use crate::layout::{layout, FrameSize};
@@ -27,6 +27,7 @@ pub(crate) struct ShotPlan {
     pub(crate) uses: Vec<u8>,
     pub(crate) drops: Vec<u8>,
     pub(crate) menu: Option<u8>,
+    pub(crate) tile_menu: Option<(i32, i32)>,
     pub(crate) choose: Vec<u8>,
     pub(crate) sheet: Option<Sheet>,
     pub(crate) cursor: Option<(f64, f64)>,
@@ -48,6 +49,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         uses: Vec::new(),
         drops: Vec::new(),
         menu: None,
+        tile_menu: None,
         choose: Vec::new(),
         sheet: None,
         cursor: None,
@@ -80,6 +82,12 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
             "--use" => plan.uses.extend(value().parse::<u8>().ok()),
             "--drop" => plan.drops.extend(value().parse::<u8>().ok()),
             "--menu" => plan.menu = value().parse().ok(),
+            "--tile-menu" => {
+                let v = value();
+                if let Some((x, y)) = v.split_once(',') {
+                    plan.tile_menu = x.parse().ok().zip(y.parse().ok());
+                }
+            }
             "--map" => plan.world_map = true,
             "--sheet" => {
                 plan.sheet = match value().as_str() {
@@ -202,6 +210,16 @@ pub(crate) fn take_shot(name: String, addr: String, password: String, plan: Shot
             size.width,
             size.height,
         )
+    });
+    let menu = menu.or_else(|| {
+        let (x, y) = plan.tile_menu?;
+        let middle = (size.width as i32 / 2, size.height as i32 / 2);
+        Some(open_menu(
+            tile_menu(&view, x, y, now),
+            middle,
+            size.width,
+            size.height,
+        ))
     });
     let cursor = plan.cursor.map(|(x, y)| PhysicalPosition::new(x, y));
     let hud = Hud {

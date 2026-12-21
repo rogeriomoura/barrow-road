@@ -6,6 +6,7 @@ use crate::hud::menus::{examine_item, MenuAct, MenuRow};
 use crate::hud::minimap::BRASS;
 use crate::hud::sheets::bag_chrome;
 use crate::hud::shop::{shop_window, shopping};
+use crate::hud::trade::{open_trade, trade_frame};
 use crate::hud::widgets::{
     fill_rect, paint_chrome, paint_raised, paint_title, paint_well, Canvas, TITLE_H,
 };
@@ -95,15 +96,19 @@ pub(crate) fn banking(you: &SelfView) -> bool {
     you.dialogue.as_ref().is_some_and(|dialogue| dialogue.bank)
 }
 
-/// A shop or the bank is open, so the bag trades instead of using items.
+/// A shop, the bank or a trade with a player is open, so the bag trades
+/// instead of using items.
 pub(crate) fn trading(you: &SelfView) -> bool {
-    banking(you) || shopping(you).is_some()
+    banking(you) || shopping(you).is_some() || open_trade(you).is_some()
 }
 
-/// The shop's or the bank's window, whichever is open.
+/// The shop's, the bank's or the trade's window, whichever is open.
 pub(crate) fn counter_frame(layout: &Layout, you: &SelfView) -> Option<HitBox> {
     if banking(you) {
         return Some(frame_of(layout));
+    }
+    if let Some(frame) = trade_frame(layout, you) {
+        return Some(frame);
     }
     shop_window(layout, shopping(you)?).map(|window| window.frame)
 }

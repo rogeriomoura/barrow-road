@@ -5,6 +5,7 @@ use crate::gear::GearSlot;
 use crate::proto::{Gear, ItemKind, Recipe, Snapshot};
 use crate::settings::SettingKey;
 use crate::styles::FightStyle;
+use crate::trade::TradeAct;
 
 pub enum Command {
     Join {
@@ -130,6 +131,10 @@ pub enum Command {
     Special {
         player: u64,
     },
+    Trade {
+        player: u64,
+        act: TradeAct,
+    },
     Disconnect {
         player: u64,
     },
@@ -167,7 +172,8 @@ impl Command {
             | Command::Deposit { player, .. }
             | Command::Withdraw { player, .. }
             | Command::Style { player, .. }
-            | Command::Special { player } => Some(*player),
+            | Command::Special { player }
+            | Command::Trade { player, .. } => Some(*player),
         }
     }
 }

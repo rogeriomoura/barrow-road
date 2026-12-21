@@ -25,6 +25,7 @@ impl World {
                 }
                 self.set_down(id, (x, y));
             }
+            ["trade", rest @ ..] => self.dev_trade(id, rest),
             ["time", face] => self.dev_time(id, face, None),
             ["time", face, day] => self.dev_time(id, face, Some(day)),
             ["give", kind, rest @ ..] => {

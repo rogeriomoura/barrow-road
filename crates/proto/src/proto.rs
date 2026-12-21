@@ -7,6 +7,7 @@ use crate::look::already_shaped;
 pub use crate::look::{Appearance, BodyKind, FaceStyle, HairStyle};
 use crate::settings::{SettingKey, Settings};
 use crate::styles::{FightStyle, FightView};
+use crate::trade::{TradeAct, Trading};
 
 pub const TICK_MS: u64 = 600;
 
@@ -360,6 +361,8 @@ pub enum ClientMsg {
     Style { style: FightStyle },
     #[serde(rename = "special")]
     Special,
+    #[serde(rename = "trade")]
+    Trade { act: TradeAct },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -546,6 +549,8 @@ pub struct SelfView {
     pub bank: Vec<SlotState>,
     #[serde(default)]
     pub fight: FightView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trade: Option<Trading>,
 }
 
 /// Another player or an NPC inside the view window.
@@ -661,6 +666,7 @@ mod tests {
                 mixes: vec![],
                 bank: vec![],
                 fight: FightView::default(),
+                trade: None,
             },
             others: vec![],
             npcs: vec![ActorView {
@@ -896,6 +902,7 @@ mod tests {
                 mixes: vec![],
                 bank: vec![],
                 fight: FightView::default(),
+                trade: None,
             },
             others: vec![],
             npcs: vec![],

@@ -166,7 +166,7 @@ pub(crate) fn stow(bank: &mut Vec<Stack>, piece: Gear, count: u32) -> u32 {
     count
 }
 
-fn held(slots: &[Option<Stack>; SLOTS], piece: Gear) -> u32 {
+pub(crate) fn held(slots: &[Option<Stack>; SLOTS], piece: Gear) -> u32 {
     slots
         .iter()
         .flatten()
@@ -175,7 +175,12 @@ fn held(slots: &[Option<Stack>; SLOTS], piece: Gear) -> u32 {
 }
 
 /// Takes `count` of a piece from the pack, the clicked slot first.
-fn take_piece(slots: &mut [Option<Stack>; SLOTS], first: usize, piece: Gear, mut count: u32) {
+pub(crate) fn take_piece(
+    slots: &mut [Option<Stack>; SLOTS],
+    first: usize,
+    piece: Gear,
+    mut count: u32,
+) {
     for index in std::iter::once(first).chain(0..SLOTS) {
         let Some(stack) = slots[index]
             .as_mut()

@@ -31,6 +31,7 @@ use crate::hud::menus::{
 use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
 use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
+use crate::hud::trade::{leave_act, open_trade, put_act, take_act, trade_action, trade_menu};
 use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::world_map;
 use crate::items::item_title;
@@ -226,6 +227,18 @@ impl App {
                 count: self.view.bank_desk.amount.count(),
             }),
             UiAction::SetAmount(amount) => self.view.bank_desk.amount = amount,
+            UiAction::Trade(act) => self.send(Cmd::Trade { act }),
+            UiAction::PutUp(slot) => {
+                if let Some(act) = put_act(&self.view, slot) {
+                    self.send(Cmd::Trade { act });
+                }
+            }
+            UiAction::TakeBack(piece) => {
+                if let Some(act) = take_act(&self.view, piece) {
+                    self.send(Cmd::Trade { act });
+                }
+            }
+            UiAction::SetTradeStep(step) => self.view.trade_step = step,
             UiAction::Refuse(kind) => {
                 let shopkeeper = self
                     .view
@@ -319,6 +332,11 @@ impl App {
             }
             Some(DialogueHit::Frame) => return,
             Some(DialogueHit::Outside) | None => {}
+        }
+        let bargain = self.view.you.as_ref();
+        if let Some(action) = bargain.and_then(|you| trade_action(&layout, you, position)) {
+            self.act(action);
+            return;
         }
         if let Some(sheet) = button_at(&layout, position) {
             self.sheet = toggle_sheet(self.sheet, sheet);
@@ -472,6 +490,10 @@ impl App {
             self.act(UiAction::Deposit(drag.slot));
             return;
         }
+        if covered && self.view.you.as_ref().and_then(open_trade).is_some() {
+            self.act(UiAction::PutUp(drag.slot));
+            return;
+        }
         let target = if self.sheet == Some(Sheet::Inventory) {
             if covered {
                 None
@@ -538,6 +560,9 @@ impl App {
             return;
         }
         let bag_rows = self.view.you.as_ref().and_then(|you| {
+            if let Some(rows) = trade_menu(&layout, you, position) {
+                return Some(rows);
+            }
             if let Some(window) = bank_window(&layout, you, self.view.bank_desk) {
                 if window.frame.contains(position) {
                     return window
@@ -579,7 +604,13 @@ impl App {
         let mouse = scene_mouse(&layout, position);
         let picked = resource_at(&self.view.resources, &self.camera, focus, scene, mouse)
             .map(|node| (node.x, node.y))
-            .or_else(|| station_at(&self.view, &self.camera, focus, scene, mouse));
+            .or_else(|| station_at(&self.view, &self.camera, focus, scene, mouse))
+            .or_else(|| {
+                let tick = self.view.tick();
+                let others = &self.view.others;
+                let (id, _) = actor_at(others, &self.camera, focus, scene, mouse, now, tick)?;
+                others.get(&id).map(|other| (other.tile_x, other.tile_y))
+            });
         let Some((x, y)) = picked.or_else(|| ground_tile(&self.camera, focus, scene, mouse)) else {
             return;
         };
@@ -652,6 +683,7 @@ impl App {
             MenuAct::Refuse(kind) => self.act(UiAction::Refuse(kind)),
             MenuAct::Deposit { slot, count } => self.send(Cmd::Deposit { slot, count }),
             MenuAct::Withdraw { piece, count } => self.send(Cmd::Withdraw { piece, count }),
+            MenuAct::Trade(act) => self.send(Cmd::Trade { act }),
             MenuAct::Cancel => {}
         }
     }
@@ -908,7 +940,10 @@ impl ApplicationHandler for App {
                             self.view.you.as_ref().map_or((false, false), |you| {
                                 (you.dialogue.is_some(), !you.stones.is_empty())
                             });
-                        if talking {
+                        let leaving = self.view.you.as_ref().and_then(leave_act);
+                        if let Some(act) = leaving {
+                            self.send(Cmd::Trade { act });
+                        } else if talking {
                             self.send(Cmd::Close);
                         } else if holding && self.say.is_empty() {
                             self.send(Cmd::Unqueue);

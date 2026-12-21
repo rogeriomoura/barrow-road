@@ -342,6 +342,10 @@ async fn apply_line(
             let _ = commands.send(Command::Style { player, style });
             Ok(())
         }
+        Ok(ClientMsg::Trade { act }) => {
+            let _ = commands.send(Command::Trade { player, act });
+            Ok(())
+        }
         Ok(ClientMsg::Special) => {
             let _ = commands.send(Command::Special { player });
             Ok(())

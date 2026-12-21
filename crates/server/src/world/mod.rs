@@ -25,6 +25,7 @@ mod store;
 mod styles;
 #[cfg(test)]
 mod tests;
+mod trade;
 mod tricks;
 
 pub(crate) use self::clock::Clock;
@@ -73,6 +74,7 @@ use crate::world::statuses::{shown, Puddle};
 pub(crate) use crate::world::store::export;
 use crate::world::store::{Found, Kept, Row, Store};
 use crate::world::styles::fight_view;
+use crate::world::trade::Trades;
 
 const MAX_PLAYERS: usize = 64;
 const SNAP_BUFFER: usize = 32;
@@ -87,6 +89,7 @@ pub(crate) enum Intent {
     Take(u64),
     Gather(u64),
     Craft(Recipe, u8, (i32, i32)),
+    Trade(u64),
 }
 
 fn corpse_visible(npc: &Npc) -> bool {
@@ -156,6 +159,7 @@ pub struct World {
     pub(crate) dev: bool,
     pub(crate) clock: Clock,
     pub(crate) now: GameTime,
+    pub(crate) trades: Trades,
 }
 
 impl World {
@@ -215,6 +219,7 @@ impl World {
             dev: std::env::var_os("BARROW_DEV").is_some(),
             clock: Clock::Held(GameTime::default()),
             now: GameTime::default(),
+            trades: Trades::default(),
         }
     }
 
@@ -224,6 +229,9 @@ impl World {
             if dead && !matches!(command, Command::Respawn { .. }) {
                 return;
             }
+        }
+        if !self.trade_allows(&command) {
+            return;
         }
         match command {
             Command::Join {
@@ -278,6 +286,7 @@ impl World {
             } => self.withdraw(player, piece, count),
             Command::Style { player, style } => self.set_style(player, style),
             Command::Special { player } => self.special(player),
+            Command::Trade { player, act } => self.trade(player, act),
             Command::Disconnect { player } => self.disconnect(player),
         }
     }
@@ -437,6 +446,7 @@ impl World {
         if !self.players.contains_key(&id) {
             return;
         }
+        self.leave_trades(id);
         self.save_player(id);
         self.saved.remove(&id);
         if let Some(player) = self.players.remove(&id) {
@@ -458,6 +468,7 @@ impl World {
         self.weather_statuses();
         self.wear_charms();
         self.refill_vigour();
+        self.watch_trades();
         self.respawn();
         self.age_ground();
         self.age_fires();
@@ -475,6 +486,7 @@ impl World {
     pub fn snapshot_for(&mut self, id: u64) -> Option<Snapshot> {
         let work = self.work_of(id);
         let bank = self.bank_shown(id);
+        let trade = self.trading_shown(id);
         let (x, y, you, messages, xp_gains) = {
             let player = self.players.get_mut(&id)?;
             let messages: Vec<Message> = std::mem::take(&mut player.inbox);
@@ -506,6 +518,7 @@ impl World {
                 mixes: player.mixes.clone(),
                 bank,
                 fight: fight_view(player),
+                trade,
             };
             let xp_gains: Vec<XpGain> = std::mem::take(&mut player.xp_gains);
             (player.x, player.y, you, messages, xp_gains)
@@ -664,6 +677,7 @@ impl World {
             Intent::Take(item) => self.pursue_take(id, pos, item),
             Intent::Gather(node) => self.pursue_gather(id, pos, node),
             Intent::Craft(recipe, tier, tile) => self.pursue_craft(id, pos, recipe, tier, tile),
+            Intent::Trade(other) => self.pursue_trade(id, pos, other),
         }
     }
 

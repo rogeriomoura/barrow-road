@@ -5,12 +5,14 @@ use barrow_proto::ground;
 use barrow_proto::proto::{
     Gear, GroundItemView, ItemKind, Recipe, ResourceKind, ResourceView, SelfView, Skill,
 };
+use barrow_proto::trade::TradeAct;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::Camera;
 use crate::hud::hover::{loot_name, HoverLabel};
 use crate::hud::minimap::BRASS;
 use crate::hud::quest_marks::carried;
+use crate::hud::trade::ask_row;
 use crate::hud::widgets::{engrave, fill_rect, paint_chrome, Canvas};
 use crate::items::{
     bar_of, item_title, metal_word, skill_level_of, smelt_inputs, tier_need, wood_word,
@@ -40,6 +42,7 @@ pub(crate) enum MenuAct {
     Refuse(ItemKind),
     Deposit { slot: u8, count: u32 },
     Withdraw { piece: Gear, count: u32 },
+    Trade(TradeAct),
     Cancel,
 }
 
@@ -108,6 +111,9 @@ impl Sprite {
                 parts: vec![(verb.into(), INK), (name.clone(), color)],
                 act,
             });
+        }
+        if self.kind == "player" {
+            rows.push(ask_row(self.id, &self.name));
         }
         rows.push(MenuRow {
             parts: vec![("Examine ".into(), DIM), (name, color)],
