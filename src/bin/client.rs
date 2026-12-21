@@ -9573,6 +9573,7 @@ struct ShotPlan {
     scale: u32,
     says: Vec<String>,
     talk: Option<u64>,
+    uses: Vec<u8>,
     choose: Vec<u8>,
     sheet: Option<Sheet>,
     cursor: Option<(f64, f64)>,
@@ -9588,6 +9589,7 @@ fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         scale: 1,
         says: Vec::new(),
         talk: None,
+        uses: Vec::new(),
         choose: Vec::new(),
         sheet: None,
         cursor: None,
@@ -9614,6 +9616,7 @@ fn shot_plan(args: &[String]) -> Option<ShotPlan> {
             "--say" => plan.says.push(value()),
             "--talk" => plan.talk = value().parse().ok(),
             "--choose" => plan.choose.extend(value().parse::<u8>().ok()),
+            "--use" => plan.uses.extend(value().parse::<u8>().ok()),
             "--sheet" => {
                 plan.sheet = match value().as_str() {
                     "inventory" => Some(Sheet::Inventory),
@@ -9656,6 +9659,10 @@ fn take_shot(name: String, addr: String, plan: ShotPlan) {
     pump(&mut view, Instant::now() + Duration::from_millis(400));
     for text in &plan.says {
         let _ = cmds.send(Cmd::Say { text: text.clone() });
+        pump(&mut view, Instant::now() + Duration::from_millis(700));
+    }
+    for slot in &plan.uses {
+        let _ = cmds.send(Cmd::Use { slot: *slot });
         pump(&mut view, Instant::now() + Duration::from_millis(700));
     }
     if let Some(npc) = plan.talk {

@@ -758,15 +758,20 @@ impl World {
                 }
             }
             ["give", kind, rest @ ..] => {
-                let count = rest.first().and_then(|n| n.parse().ok()).unwrap_or(1);
+                let number = |at: usize, default: u32| {
+                    rest.get(at).and_then(|n| n.parse().ok()).unwrap_or(default)
+                };
+                let (count, tier, grade) = (number(0, 1), number(1, 0) as u8, number(2, 0) as u8);
                 match serde_json::from_value::<ItemKind>(serde_json::Value::String(kind.to_string())) {
                     Ok(kind) => {
-                        self.give(id, kind, count);
+                        if !self.grant_quiet(id, kind, count, tier, grade) {
+                            self.log(id, Channel::System, "Your inventory is full.");
+                        }
                     }
                     Err(_) => self.log(id, Channel::System, "No such item."),
                 }
             }
-            _ => self.log(id, Channel::System, "Dev: ::tp x y, ::give kind [count]"),
+            _ => self.log(id, Channel::System, "Dev: ::tp x y, ::give kind [count] [tier] [grade]"),
         }
     }
 

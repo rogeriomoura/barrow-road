@@ -25,7 +25,7 @@ BARROW_DEV=1 BARROW_ADDR=127.0.0.1:7171 BARROW_SAVES=/tmp/br-saves ./target/rele
   --say "::tp 88 30" --say "::give ore 5" --sheet inventory --wait 1500
 ```
 
-- Flags: `--size WxH`, `--scale N`, `--say TEXT` (repeatable, sent in order), `--talk NPC_ID`, `--choose N` (repeatable), `--sheet inventory|equipment|skills|quests`, `--cursor X,Y`, `--yaw`, `--pitch`, `--distance`, `--wait MS`.
-- Dev chat commands (only with `BARROW_DEV`): `::tp x y`, `::give kind [count]` (snake_case `ItemKind`).
+- Flags: `--size WxH`, `--scale N`, `--say TEXT` (repeatable, sent in order), `--talk NPC_ID`, `--choose N` (repeatable), `--use SLOT` (repeatable), `--sheet inventory|equipment|skills|quests`, `--cursor X,Y`, `--yaw`, `--pitch`, `--distance`, `--wait MS`.
+- Dev chat commands (only with `BARROW_DEV`): `::tp x y`, `::give kind [count] [tier] [grade]` (snake_case `ItemKind`; gear is blade/mail/bow with tier+grade). `--use SLOT` (repeatable) uses a bag slot, which equips gear. Slot 0 holds starting coins.
 - Each player name joins once per server: use a new name per shot, or restart the server.
 - Open the PNG with the Read tool to look at it. Use a port nobody else is using when several sessions run at once.
