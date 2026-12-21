@@ -75,7 +75,7 @@ const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 33] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 34] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -109,6 +109,7 @@ pub(crate) const ALL_ITEMS: [ItemKind; 33] = [
     ItemKind::HideChaps,
     ItemKind::WardPaste,
     ItemKind::ThaneRing,
+    ItemKind::Eel,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -326,6 +327,7 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
                 0x4e7480,
             ),
         ],
+        ItemKind::Eel => eel_icon([0x34463a, 0x5c7a5e, 0xc8cfa0]),
         ItemKind::CookedFish => vec![
             (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x7a3212),
             (Ellipse((0.45, 0.5), (0.33, 0.17), 0.0), 0xc8642a),
@@ -464,4 +466,33 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             ),
         ],
     }
+}
+
+/// An eel in an S, from its tail to its head: the back, the sheen along it,
+/// and the pale throat.
+fn eel_icon([back, sheen, throat]: [u32; 3]) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    let spine = [
+        ((0.2, 0.86), 0.03),
+        ((0.38, 0.84), 0.05),
+        ((0.56, 0.74), 0.068),
+        ((0.55, 0.58), 0.078),
+        ((0.38, 0.5), 0.084),
+        ((0.27, 0.36), 0.088),
+        ((0.4, 0.22), 0.09),
+        ((0.62, 0.21), 0.092),
+    ];
+    let mut layers: Vec<(Shape, u32)> = spine
+        .windows(2)
+        .map(|pair| (Capsule(pair[0].0, pair[1].0, pair[1].1), back))
+        .collect();
+    layers.push((Ellipse((0.74, 0.25), (0.15, 0.095), 0.25), back));
+    layers.extend(spine[1..].windows(2).map(|pair| {
+        let lift = |(x, y): (f32, f32)| (x - 0.01, y - 0.025);
+        (Capsule(lift(pair[0].0), lift(pair[1].0), 0.018), sheen)
+    }));
+    layers.push((Ellipse((0.76, 0.3), (0.11, 0.035), 0.25), throat));
+    layers.push((Circle((0.77, 0.215), 0.026), 0xf0d35a));
+    layers.push((Circle((0.775, 0.215), 0.013), 0x14181a));
+    layers
 }

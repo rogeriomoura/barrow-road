@@ -220,6 +220,7 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::Coal => "Coal. Iron needs it to become steel.",
         ItemKind::Fish => "A fish, still wet.",
         ItemKind::CookedFish => "A fish, cooked through.",
+        ItemKind::Eel => "An eel, slick and still turning.",
         ItemKind::Bar => "A bar of bronze. Hammer it at an anvil.",
         ItemKind::IronBar => "A bar of iron. Hammer it at an anvil.",
         ItemKind::SteelBar => "A bar of steel. Hammer it at an anvil.",
@@ -244,6 +245,7 @@ fn resource_title(node: &ResourceView) -> String {
         ResourceKind::Tree => format!("{} tree", capitalized(wood_word(node.tier))),
         ResourceKind::Rock if node.down => "Spent rock".into(),
         ResourceKind::Rock => format!("{} rock", capitalized(ore_word(node.tier))),
+        ResourceKind::Fishing if node.tier > 0 => "Eel water".into(),
         ResourceKind::Fishing => "Fishing spot".into(),
     }
 }
@@ -288,6 +290,9 @@ fn resource_text(node: &ResourceView) -> String {
             2 => "Rust-dark iron. Needs level 15 Mining.".into(),
             _ => "A black seam of coal. Needs level 30 Mining.".into(),
         },
+        ResourceKind::Fishing if node.tier > 0 => {
+            "Eels turn under the surface. Needs level 15 Fishing.".into()
+        }
         ResourceKind::Fishing => "Fish break the surface here.".into(),
     }
 }
@@ -313,6 +318,7 @@ fn resource_rows(node: &ResourceView) -> Vec<MenuRow> {
     let action = match node.kind {
         ResourceKind::Tree => vec![("Chop ".into(), INK), (name, color)],
         ResourceKind::Rock => vec![("Mine ".into(), INK), (name, color)],
+        ResourceKind::Fishing if node.tier > 0 => vec![("Fish ".into(), INK), (name, color)],
         ResourceKind::Fishing => vec![("Fish".into(), INK)],
     };
     vec![

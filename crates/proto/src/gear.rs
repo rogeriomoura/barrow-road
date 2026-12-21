@@ -75,6 +75,7 @@ pub fn slot_of(kind: ItemKind) -> Option<GearSlot> {
         | ItemKind::Ore
         | ItemKind::Fish
         | ItemKind::CookedFish
+        | ItemKind::Eel
         | ItemKind::Bar
         | ItemKind::Arrow
         | ItemKind::TinOre

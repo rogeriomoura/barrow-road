@@ -21,6 +21,7 @@ pub(crate) fn item_title(kind: ItemKind) -> &'static str {
         ItemKind::Coal => "Coal",
         ItemKind::Fish => "Fish",
         ItemKind::CookedFish => "Cooked fish",
+        ItemKind::Eel => "Eel",
         ItemKind::Bar => "Bronze bar",
         ItemKind::IronBar => "Iron bar",
         ItemKind::SteelBar => "Steel bar",

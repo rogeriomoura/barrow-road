@@ -1,11 +1,12 @@
 use crate::proto::{ItemKind, QuestId, SideStage};
-use crate::quests::{RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
+use crate::quests::{EELS_FOR_NIM, RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
 
-use crate::world::npcs::ID_HOB;
-use crate::world::quests::{menu, Menu};
+use crate::world::npcs::{ID_HOB, ID_NIM};
+use crate::world::quests::{menu, Lend, Line, Menu};
 use crate::world::World;
 
 const MILLRACE_COINS: u32 = 40;
+const EELS_COINS: u32 = 35;
 
 impl World {
     /// Hob's lines once the wheel is mended and greased, or None before that.
@@ -70,5 +71,106 @@ impl World {
 
     fn hob_says(&mut self, id: u64, text: &str, options: &[&str]) {
         self.say_menu(id, ID_HOB, "Hob", text, options);
+    }
+
+    /// Nim's lines once the supper is cooked and the race is full, or None
+    /// before that.
+    pub(crate) fn nim_eel_menu(&self, id: u64) -> Option<Menu> {
+        Some(match self.side(id, QuestId::Eels) {
+            SideStage::NotStarted if self.can_start(id, QuestId::Eels) => menu(
+                "The full race pulled eels up the river. The east pond's thick with them.",
+                &[
+                    "How many do you want?",
+                    "Where is the east pond?",
+                    "Not now.",
+                ],
+            ),
+            SideStage::NotStarted if self.prereqs_met(id, QuestId::Eels) => (
+                format!(
+                    "The full race pulled eels up the river. Come back at {} and I'll send you.",
+                    self.skill_gap(id, QuestId::Eels)
+                ),
+                vec!["Goodbye."],
+            ),
+            SideStage::NotStarted => return None,
+            SideStage::Accepted if self.items(id, ItemKind::Eel) >= EELS_FOR_NIM => menu(
+                "Four, and still wriggling.",
+                &["Take the eels.", "Not now."],
+            ),
+            SideStage::Accepted if self.lacks_rod(id) => menu(
+                "Four eels. You won't get them with your hands.",
+                &["Lend me a rod.", "Where is the east pond?", "Goodbye."],
+            ),
+            SideStage::Accepted => menu(
+                "Four eels, from the east pond.",
+                &["Where is the east pond?", "Goodbye."],
+            ),
+            SideStage::Done => menu("Holt won't touch an eel. Dorr will.", &["Goodbye."]),
+        })
+    }
+
+    fn lacks_rod(&self, id: u64) -> bool {
+        self.items(id, ItemKind::Rod) == 0 && self.banked(id, ItemKind::Rod) == 0
+    }
+
+    /// Returns true when the choice was about the eels.
+    pub(crate) fn choose_nim_eels(&mut self, id: u64, choice: &str) -> bool {
+        let stage = self.side(id, QuestId::Eels);
+        let offered = self.can_start(id, QuestId::Eels);
+        match choice {
+            "How many do you want?" if offered => self.nim_says(
+                id,
+                "Four. They bite, so mind your fingers.",
+                &["I'll catch four.", "Where is the east pond?", "Not now."],
+            ),
+            "Where is the east pond?" if offered || stage == SideStage::Accepted => {
+                let options: &[&str] = if offered {
+                    &["I'll catch four.", "Not now."]
+                } else {
+                    &["Goodbye."]
+                };
+                self.nim_says(
+                    id,
+                    "Over the bridge, south and east of the shrine. The dead walk there, so don't linger.",
+                    options,
+                );
+            }
+            "I'll catch four." if offered => self.lend_eel_rod(id),
+            "Lend me a rod." if stage == SideStage::Accepted && self.lacks_rod(id) => {
+                self.lend_eel_rod(id);
+            }
+            "Take the eels."
+                if stage == SideStage::Accepted
+                    && self.items(id, ItemKind::Eel) >= EELS_FOR_NIM =>
+            {
+                self.finish_side(
+                    id,
+                    QuestId::Eels,
+                    ItemKind::Eel,
+                    EELS_FOR_NIM,
+                    EELS_COINS,
+                    Line {
+                        npc: ID_NIM,
+                        name: "Nim",
+                        text: "Holt won't eat them. More for us.",
+                    },
+                );
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn lend_eel_rod(&mut self, id: u64) {
+        let text = match self.lend(id, QuestId::Eels, ItemKind::Rod) {
+            Lend::Given => "Take my spare rod. Watch the water for a dark back turning.",
+            Lend::HadOne => "Watch the water for a dark back turning. Then cast.",
+            Lend::NoRoom => "I'd lend you a rod, but your pack is full. Come back for it.",
+        };
+        self.nim_says(id, text, &["Goodbye."]);
+    }
+
+    fn nim_says(&mut self, id: u64, text: &str, options: &[&str]) {
+        self.say_menu(id, ID_NIM, "Nim", text, options);
     }
 }

@@ -15,7 +15,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 24] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 25] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -76,6 +76,11 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 24] = [
         "put down the Hollow Thane in the crypt",
     ),
     (QuestId::Millrace, "millrace", "kill rats by the mill"),
+    (
+        QuestId::Eels,
+        "eels",
+        "four eels from the east pond for Nim",
+    ),
 ];
 
 fn objective(progress: &QuestProgress, base: &str) -> String {

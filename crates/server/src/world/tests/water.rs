@@ -1,14 +1,22 @@
-use crate::proto::{ItemKind, QuestId, SideStage, Skill};
-use crate::quests::{RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
+use crate::map::{is_wall, SPAWN_TILE};
+use crate::proto::{xp_for_level, ItemKind, QuestId, ResourceKind, SideStage, Skill};
+use crate::quests::{EELS_FOR_NIM, RATS_TO_CLEAR, SLUICE_LOGS, WOKEN};
 
-use crate::world::npcs::{NpcKind, ID_HOB};
+use crate::world::gathering::{EEL_SPOTS, GATHER_TICKS};
+use crate::world::npcs::{NpcKind, ID_HOB, ID_NIM};
 use crate::world::quests::SLUICE;
 use crate::world::tests::{
-    count, give, heard, mark, options, pick, place, quiet_mobs, said, side, talk_to, world,
+    count, give, heard, mark, node_at, options, pick, place, quiet_mobs, said, side, talk_to, world,
 };
 use crate::world::World;
 
 const BEFORE_RACE: [QuestId; 2] = [QuestId::Hides, QuestId::Catch];
+const BEFORE_EELS: [QuestId; 4] = [
+    QuestId::Hides,
+    QuestId::Catch,
+    QuestId::Supper,
+    QuestId::Millrace,
+];
 
 fn worker(world: &mut World, name: &str, done: &[QuestId]) -> u64 {
     let id = world.connect(name, "").unwrap().id;
@@ -23,6 +31,20 @@ fn xp(world: &World, id: u64, skill: Skill) -> u32 {
     world.players[&id].xp[skill as usize]
 }
 
+fn train(world: &mut World, id: u64, skill: Skill, level: u32) {
+    world.players.get_mut(&id).unwrap().xp[skill as usize] = xp_for_level(level);
+}
+
+fn fish_eels(world: &mut World, id: u64) {
+    let (x, y) = EEL_SPOTS[0];
+    let node = node_at(world, x, y);
+    place(world, id, x, y - 1);
+    world.gather(id, node);
+    for _ in 0..GATHER_TICKS {
+        world.step();
+    }
+}
+
 fn clear_rats(world: &mut World, id: u64, rats: u32) {
     for _ in 0..rats {
         world.on_kill(id, NpcKind::Rat, (20, 40));
@@ -32,6 +54,12 @@ fn clear_rats(world: &mut World, id: u64, rats: u32) {
 fn stand_at_sluice(world: &mut World, id: u64) {
     place(world, id, SLUICE.0, SLUICE.1);
     world.step();
+}
+
+fn fill(world: &mut World, id: u64, kind: ItemKind) {
+    for slot in 0..20 {
+        give(world, id, slot, kind, 1, 0, 0);
+    }
 }
 
 fn offers(world: &World, id: u64, option: &str) -> bool {
@@ -113,4 +141,89 @@ fn a_half_done_race_survives_a_save() {
     let id = world.connect("Ada", "").unwrap().id;
     let race = world.progress(id, QuestId::Millrace);
     assert_eq!((race.stage, race.step), (SideStage::Accepted, WOKEN));
+}
+
+#[test]
+fn every_fishing_spot_can_be_fished_from_somewhere_a_player_can_stand() {
+    let world = world("spots");
+    let mut spots = 0;
+    for node in &world.resources {
+        if node.kind == ResourceKind::Fishing {
+            spots += 1;
+            assert!(is_wall(node.x, node.y), "{},{}", node.x, node.y);
+            assert!(
+                world.first_step(SPAWN_TILE, (node.x, node.y), 1).is_some(),
+                "{},{}",
+                node.x,
+                node.y
+            );
+        }
+    }
+    assert_eq!(spots, 3 + EEL_SPOTS.len());
+}
+
+#[test]
+fn nim_takes_four_eels_from_the_east_pond() {
+    let mut world = world("eels");
+    let id = worker(&mut world, "Ada", &BEFORE_EELS);
+    train(&mut world, id, Skill::Fishing, 15);
+    talk_to(&mut world, id, ID_NIM);
+    assert!(said(&world, id).contains("The east pond's thick with them"));
+    pick(&mut world, id, "How many do you want?");
+    pick(&mut world, id, "Where is the east pond?");
+    pick(&mut world, id, "I'll catch four.");
+    assert_eq!(count(&world, id, ItemKind::Rod), 1);
+    for caught in 1..=EELS_FOR_NIM {
+        talk_to(&mut world, id, ID_NIM);
+        assert!(!offers(&world, id, "Take the eels."));
+        fish_eels(&mut world, id);
+        assert_eq!(count(&world, id, ItemKind::Eel), caught);
+    }
+    assert!(heard(&world, id, "You catch an eel."));
+    let before = xp(&world, id, Skill::Fishing);
+    talk_to(&mut world, id, ID_NIM);
+    pick(&mut world, id, "Take the eels.");
+    assert_eq!(side(&world, id, QuestId::Eels), SideStage::Done);
+    assert_eq!(count(&world, id, ItemKind::Eel), 0);
+    assert_eq!(count(&world, id, ItemKind::Coin), 15 + 35);
+    assert_eq!(xp(&world, id, Skill::Fishing), before + 150);
+    talk_to(&mut world, id, ID_NIM);
+    assert_eq!(options(&world, id), vec!["Goodbye.".to_string()]);
+}
+
+#[test]
+fn eels_need_fishing_fifteen_on_the_bank_and_from_nim() {
+    let mut world = world("eel-gate");
+    let id = worker(&mut world, "Ada", &BEFORE_EELS);
+    train(&mut world, id, Skill::Fishing, 14);
+    talk_to(&mut world, id, ID_NIM);
+    assert!(said(&world, id).contains("Come back at Fishing 15"));
+    assert_eq!(options(&world, id), vec!["Goodbye.".to_string()]);
+    give(&mut world, id, 1, ItemKind::Rod, 1, 0, 0);
+    fish_eels(&mut world, id);
+    assert_eq!(count(&world, id, ItemKind::Eel), 0);
+    assert!(heard(
+        &world,
+        id,
+        "You need level 15 Fishing to fish for eels."
+    ));
+}
+
+#[test]
+fn nim_lends_the_rod_once_there_is_room_and_never_a_second() {
+    let mut world = world("eel-rod");
+    let id = worker(&mut world, "Ada", &BEFORE_EELS);
+    train(&mut world, id, Skill::Fishing, 15);
+    fill(&mut world, id, ItemKind::Mail);
+    talk_to(&mut world, id, ID_NIM);
+    pick(&mut world, id, "How many do you want?");
+    pick(&mut world, id, "I'll catch four.");
+    assert!(said(&world, id).contains("your pack is full"));
+    assert_eq!(side(&world, id, QuestId::Eels), SideStage::Accepted);
+    world.players.get_mut(&id).unwrap().slots[5] = None;
+    talk_to(&mut world, id, ID_NIM);
+    pick(&mut world, id, "Lend me a rod.");
+    assert_eq!(count(&world, id, ItemKind::Rod), 1);
+    talk_to(&mut world, id, ID_NIM);
+    assert!(!offers(&world, id, "Lend me a rod."));
 }

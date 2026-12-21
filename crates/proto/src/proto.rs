@@ -56,6 +56,7 @@ pub enum ItemKind {
     HideChaps,
     WardPaste,
     ThaneRing,
+    Eel,
 }
 
 impl ItemKind {
@@ -100,6 +101,7 @@ pub enum QuestId {
     Wake,
     Thane,
     Millrace,
+    Eels,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

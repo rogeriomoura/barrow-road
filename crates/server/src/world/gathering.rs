@@ -10,6 +10,9 @@ use crate::world::{Intent, World};
 pub(crate) const GATHER_TICKS: u32 = 3;
 pub(crate) const NODE_DOWN: u32 = 25;
 pub(crate) const GATHER_XP: u32 = 3;
+/// The tier of a fishing spot where the eels run.
+const EEL_WATER: u8 = 1;
+pub(crate) const EEL_SPOTS: [(i32, i32); 2] = [(66, 30), (65, 32)];
 
 pub(crate) struct ResourceNode {
     pub(crate) id: u64,
@@ -161,6 +164,7 @@ fn yield_item(kind: ResourceKind, tier: u8) -> ItemKind {
     match kind {
         ResourceKind::Tree => ItemKind::Log,
         ResourceKind::Rock => ore_item(tier),
+        ResourceKind::Fishing if tier >= EEL_WATER => ItemKind::Eel,
         ResourceKind::Fishing => ItemKind::Fish,
     }
 }
@@ -191,6 +195,7 @@ fn node_level(kind: ResourceKind, tier: u8) -> u32 {
             2 => 15,
             _ => 30,
         },
+        ResourceKind::Fishing if tier >= EEL_WATER => 15,
         ResourceKind::Fishing => 1,
     }
 }
@@ -199,6 +204,7 @@ fn node_name(kind: ResourceKind, tier: u8) -> String {
     match kind {
         ResourceKind::Tree => format!("a {} tree", wood_name(tier)),
         ResourceKind::Rock => ore_name(tier).into(),
+        ResourceKind::Fishing if tier >= EEL_WATER => "for eels".into(),
         ResourceKind::Fishing => "here".into(),
     }
 }
@@ -224,6 +230,7 @@ fn gather_line(kind: ResourceKind, tier: u8) -> String {
         ResourceKind::Tree => "You cut a log.".into(),
         ResourceKind::Rock if tier >= 3 => "You mine some coal.".into(),
         ResourceKind::Rock => format!("You mine some {} ore.", ore_name(tier)),
+        ResourceKind::Fishing if tier >= EEL_WATER => "You catch an eel.".into(),
         ResourceKind::Fishing => "You catch a fish.".into(),
     }
 }
@@ -252,6 +259,9 @@ pub(crate) fn resource_nodes() -> Vec<ResourceNode> {
     }
     for (x, y) in [(37, 65), (39, 66), (38, 64)] {
         push(ResourceKind::Fishing, 0, x, y);
+    }
+    for (x, y) in EEL_SPOTS {
+        push(ResourceKind::Fishing, EEL_WATER, x, y);
     }
     nodes
 }

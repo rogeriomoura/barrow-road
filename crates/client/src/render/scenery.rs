@@ -777,6 +777,28 @@ pub(crate) fn resource_on_tile(nodes: &[ResourceView], x: i32, y: i32) -> Option
 pub(crate) fn draw_resource(p: &mut Painter, node: &ResourceView, time_secs: f32) {
     if node.kind == ResourceKind::Fishing {
         draw_fishing(p, node.x as f32, node.y as f32, time_secs);
+        if node.tier > 0 {
+            draw_eel_back(p, node.x as f32 + 0.5, node.y as f32 + 0.5, time_secs);
+        }
+    }
+}
+
+/// The dark back of an eel turning a slow ring at the surface.
+fn draw_eel_back(p: &mut Painter, cx: f32, cy: f32, time_secs: f32) {
+    let z = surface_at(cx, cy);
+    let axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
+    for step in 0..7 {
+        let (sin, cos) = (time_secs * 1.1 - step as f32 * 0.3).sin_cos();
+        let thick = 0.05 - (step as f32 - 2.0).abs() * 0.007;
+        draw_ellipsoid(
+            p,
+            (cx + cos * 0.28, cy + sin * 0.28, z + 0.02),
+            axes,
+            (thick, thick, 0.03),
+            (6, 3),
+            FULL_TURN,
+            Paint::of(Material::Flat(0x26352b)),
+        );
     }
 }
 

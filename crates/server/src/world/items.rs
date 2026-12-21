@@ -336,6 +336,7 @@ impl World {
                 Channel::System,
                 "Hammer it at an anvil beside a furnace.",
             ),
+            Some(ItemKind::Eel) => self.log(id, Channel::System, "It's still wriggling."),
             Some(ItemKind::Fish) => self.log(id, Channel::System, "The fish is already caught."),
             Some(_) => self.log(id, Channel::System, "Nothing happens."),
             None => {}
@@ -544,6 +545,7 @@ pub(crate) fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::Coal => "coal",
         ItemKind::Fish => "fish",
         ItemKind::CookedFish => "cooked fish",
+        ItemKind::Eel => "eel",
         ItemKind::Bar => "bronze bar",
         ItemKind::IronBar => "iron bar",
         ItemKind::SteelBar => "steel bar",
@@ -632,6 +634,7 @@ pub(crate) fn stackable(kind: ItemKind) -> bool {
         | ItemKind::Coal
         | ItemKind::Fish
         | ItemKind::CookedFish
+        | ItemKind::Eel
         | ItemKind::Bar
         | ItemKind::IronBar
         | ItemKind::SteelBar

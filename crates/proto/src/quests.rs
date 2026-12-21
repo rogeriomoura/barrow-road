@@ -1,7 +1,7 @@
 use crate::proto::{combat_level, QuestId, QuestProgress, QuestStage, SideStage, Skill};
 
 impl QuestId {
-    pub const ALL: [QuestId; 24] = [
+    pub const ALL: [QuestId; 25] = [
         QuestId::Hides,
         QuestId::Lantern,
         QuestId::Herbs,
@@ -26,6 +26,7 @@ impl QuestId {
         QuestId::Wake,
         QuestId::Thane,
         QuestId::Millrace,
+        QuestId::Eels,
     ];
 
     pub fn index(self) -> usize {
@@ -55,6 +56,7 @@ pub const RING_RETURNED: u8 = 1;
 pub const RING_KEPT: u8 = 2;
 pub const RATS_TO_CLEAR: u32 = 3;
 pub const SLUICE_LOGS: u32 = 4;
+pub const EELS_FOR_NIM: u32 = 4;
 
 pub fn title(quest: QuestId) -> &'static str {
     match quest {
@@ -82,6 +84,7 @@ pub fn title(quest: QuestId) -> &'static str {
         QuestId::Wake => "The Stone Wakes",
         QuestId::Thane => "The Hollow Thane",
         QuestId::Millrace => "The Thin Race",
+        QuestId::Eels => "Eels in the East Pond",
     }
 }
 
@@ -112,6 +115,11 @@ pub fn needs(id: QuestId) -> Needs {
             ),
             QuestId::Thane => (&[QuestId::Wake], &[], false),
             QuestId::Millrace => (&[QuestId::Hides, QuestId::Catch], &[], false),
+            QuestId::Eels => (
+                &[QuestId::Supper, QuestId::Millrace],
+                &[(Skill::Fishing, 15)],
+                false,
+            ),
             QuestId::Hides
             | QuestId::Lantern
             | QuestId::Herbs
@@ -170,6 +178,7 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
             (Skill::Defence, 250),
         ],
         QuestId::Millrace => &[(Skill::Woodworking, 100)],
+        QuestId::Eels => &[(Skill::Fishing, 150)],
     }
 }
 

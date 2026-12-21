@@ -3,8 +3,8 @@ use std::time::Instant;
 use barrow_proto::ground;
 use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage, Skill};
 use barrow_proto::quests::{
-    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, BONES_TO_REST, ROPE_HIDES, ROPE_LOGS,
-    WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER, WARD_BONES, WARD_HERBS, WATCH_MAIL_TIER,
+    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, BONES_TO_REST, EELS_FOR_NIM, ROPE_HIDES,
+    ROPE_LOGS, WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER, WARD_BONES, WARD_HERBS, WATCH_MAIL_TIER,
     WOLVES_TO_CULL,
 };
 
@@ -177,11 +177,13 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
                     .flatten()
             })
             .or_else(|| sela_forge_mark(you)),
-        "fisher" => count_offer(you, QuestId::Catch, ItemKind::Fish, 3).or_else(|| {
-            after(QuestId::Catch)
-                .then(|| count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
-                .flatten()
-        }),
+        "fisher" => count_offer(you, QuestId::Catch, ItemKind::Fish, 3)
+            .or_else(|| {
+                after(QuestId::Catch)
+                    .then(|| count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
+                    .flatten()
+            })
+            .or_else(|| goods_offer(you, QuestId::Eels, &[(ItemKind::Eel, EELS_FOR_NIM)])),
         _ => None,
     }
 }

@@ -546,3 +546,29 @@ fn hob_marks_the_race_once_the_gate_is_braced() {
     assert!(tracks(&you, "tell Hob"));
     assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::TurnIn));
 }
+
+#[test]
+fn nim_marks_the_eels_only_at_fishing_fifteen() {
+    let done = [
+        QuestId::Hides,
+        QuestId::Catch,
+        QuestId::Supper,
+        QuestId::Millrace,
+    ];
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        done.map(|id| side(id, SideStage::Done)).to_vec(),
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "fisher"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Fishing,
+        level: 15,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "fisher"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Eels, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "fisher"), None);
+    you.slots = vec![stack(ItemKind::Eel, 4)];
+    assert_eq!(quest_mark(&you, "fisher"), Some(QuestMark::TurnIn));
+}
