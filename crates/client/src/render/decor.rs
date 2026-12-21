@@ -6,7 +6,7 @@ use crate::math::{add, round, scale, P3};
 use crate::render::painter::{draw_block, draw_box, draw_ellipsoid, draw_prism, Painter};
 use crate::render::raster::{Material, Paint, FULL_TURN, UP};
 use crate::render::terrain::{face_out, hashf, is_water, surface_at, Side};
-use crate::theme::shift_color;
+use crate::theme::{mix_color, shift_color};
 use crate::view::View;
 
 const X_AXIS: P3 = (1.0, 0.0, 0.0);
@@ -202,26 +202,99 @@ fn draw_palisade(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
     }
 }
 
+/// An old stone, worn to its own shape: a tall needle, a broad slab, or a
+/// stump whose top lies in the grass beside it.
 fn draw_standing_stone(p: &mut Painter, x: i32, y: i32, dim: bool) {
     let (cx, cy, z) = centre(x, y);
-    let h = 1.3 + hashf(x, y, 1) * 0.6;
-    let lean = ((hashf(x, y, 2) - 0.5) * 0.2, (hashf(x, y, 3) - 0.5) * 0.2);
-    let turn = hashf(x, y, 4) * PI;
-    draw_prism(
-        p,
-        ((cx, cy, z - 0.1), (cx + lean.0, cy + lean.1, z + h)),
-        ((0.27, 0.16), (0.18, 0.1)),
-        (turn.cos(), turn.sin(), 0.0),
-        5,
-        Paint::dim(Material::Rock, dim),
-        true,
-    );
-    draw_box(
-        p,
-        (cx - 0.32, cy - 0.3, z - 0.03),
-        (cx + 0.3, cy + 0.32, z + 0.04),
-        Paint::dim(Material::Flat(0x5a5a4c), dim),
-    );
+    let roll = |salt: i32| hashf(x, y, salt);
+    let broken = roll(5) > 0.78;
+    let (h, half) = if broken {
+        (0.6 + roll(1) * 0.3, (0.27, 0.19))
+    } else if roll(5) > 0.4 {
+        (1.55 + roll(1) * 0.45, (0.23, 0.17))
+    } else {
+        (1.05 + roll(1) * 0.35, (0.37, 0.16))
+    };
+    let lean = ((roll(2) - 0.5) * 0.22, (roll(3) - 0.5) * 0.22);
+    let (sin, cos) = (roll(4) * PI).sin_cos();
+    let rock = Paint::dim(Material::Rock, dim);
+    const SIDES: usize = 6;
+    let ring = |up: f32, wide: f32, tilt: f32| -> [P3; SIDES] {
+        std::array::from_fn(|k| {
+            let (s, c) = (k as f32 / SIDES as f32 * TAU).sin_cos();
+            let worn = 0.84 + roll(10 + k as i32) * 0.3;
+            let (a, b) = (c * half.0 * wide * worn, s * half.1 * wide * worn);
+            (
+                cx + lean.0 * up + a * cos - b * sin,
+                cy + lean.1 * up + a * sin + b * cos,
+                z - 0.08 + h * up + tilt * c,
+            )
+        })
+    };
+    let slant = (roll(6) - 0.5) * 0.3;
+    let rings = [
+        ring(0.0, 1.08, 0.0),
+        ring(0.5, 1.0, 0.0),
+        ring(1.0, if broken { 0.92 } else { 0.66 }, slant),
+    ];
+    for pair in rings.windows(2) {
+        for k in 0..SIDES {
+            let n = (k + 1) % SIDES;
+            p.face(&[pair[0][k], pair[0][n], pair[1][n], pair[1][k]], rock);
+        }
+    }
+    let cap = if roll(7) > 0.5 && !broken {
+        Paint::dim(Material::Cloth(0x59643f), dim)
+    } else {
+        rock
+    };
+    p.face(&rings[2], cap);
+    if broken {
+        let side = if roll(8) > 0.5 { 1.0 } else { -1.0 };
+        let (fx, fy) = (cx - sin * 0.36 * side, cy + cos * 0.36 * side);
+        let along = (cos * 0.3, sin * 0.3);
+        let end = |k: f32| {
+            let (ex, ey) = (fx + along.0 * k, fy + along.1 * k);
+            (ex, ey, surface_at(ex, ey) + 0.08)
+        };
+        draw_prism(
+            p,
+            (end(-1.0), end(1.0)),
+            ((0.17, 0.11), (0.11, 0.08)),
+            UP,
+            5,
+            rock,
+            true,
+        );
+    }
+}
+
+/// Young plants standing along the furrows of a field tile, each row its own
+/// shade of green.
+fn draw_crop(p: &mut Painter, x: i32, y: i32, dim: bool) {
+    for row in 0..3 {
+        let line = y * 3 + row;
+        let tone = mix_color(0x587f2c, 0x86973c, hashf(line, 5, 41));
+        for plant in 0..3 {
+            let at = x * 3 + plant;
+            let roll = |salt: i32| hashf(at, line, salt);
+            if roll(40) < 0.12 {
+                continue;
+            }
+            let px = x as f32 + (plant as f32 + 0.3 + roll(43) * 0.4) / 3.0;
+            let py = y as f32 + (row as f32 + 0.4 + roll(44) * 0.2) / 3.0;
+            let tone = shift_color(tone, (roll(45) * 20.0) as i32 - 10);
+            spike(
+                p,
+                (px, py, surface_at(px, py) - 0.01),
+                0.1 + roll(46) * 0.03,
+                0.13 + roll(47) * 0.08,
+                ((roll(48) - 0.5) * 0.08, (roll(49) - 0.5) * 0.08),
+                roll(50) * TAU,
+                Paint::dim(Material::Cloth(tone), dim),
+            );
+        }
+    }
 }
 
 fn draw_well(p: &mut Painter, x: i32, y: i32, dim: bool) {
@@ -1135,6 +1208,7 @@ pub(crate) fn draw_scatter(p: &mut Painter, view: &View, x: i32, y: i32, ch: cha
                 draw_tuft(p, spot(1), 0x6a7a3a, roll, dim);
             }
         }
+        'r' => draw_crop(p, x, y, dim),
         'a' => {
             if roll < 0.35 {
                 draw_tuft(p, spot(0), 0x8a8a6e, roll, dim);

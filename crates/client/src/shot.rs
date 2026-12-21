@@ -1,10 +1,12 @@
 use std::time::{Duration, Instant};
 
+use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::bench::{run_bench, BenchScene};
 use crate::camera::Camera;
 use crate::frame::{paint, Hud};
+use crate::hud::chat::LogKind;
 use crate::hud::inventory::{bag_cell, bag_menu};
 use crate::hud::menus::{open_menu, tile_menu};
 use crate::hud::sheets::{bag_chrome, Sheet};
@@ -36,6 +38,10 @@ pub(crate) struct ShotPlan {
     pub(crate) time: Option<f32>,
     pub(crate) bench: usize,
     pub(crate) world_map: bool,
+    pub(crate) scroll: f32,
+    pub(crate) settings: Vec<SettingKey>,
+    pub(crate) typed: String,
+    pub(crate) hidden: Vec<LogKind>,
 }
 
 pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
@@ -58,6 +64,10 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         time: None,
         bench: 0,
         world_map: false,
+        scroll: 0.0,
+        settings: Vec::new(),
+        typed: String::new(),
+        hidden: Vec::new(),
     };
     let mut found = false;
     let mut iter = args.iter();
@@ -89,6 +99,19 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
                 }
             }
             "--map" => plan.world_map = true,
+            "--scroll" => plan.scroll = value().parse().unwrap_or(0.0),
+            "--set" => plan.settings.extend(
+                serde_json::from_value::<SettingKey>(serde_json::Value::String(value())).ok(),
+            ),
+            "--typed" => plan.typed = value(),
+            "--hide" => {
+                let hidden = value();
+                plan.hidden.extend(LogKind::ALL.into_iter().filter(|kind| {
+                    hidden
+                        .split(',')
+                        .any(|name| name.eq_ignore_ascii_case(kind.label()))
+                }));
+            }
             "--sheet" => {
                 plan.sheet = match value().as_str() {
                     "inventory" => Some(Sheet::Inventory),
@@ -143,6 +166,13 @@ pub(crate) fn take_shot(name: String, addr: String, password: String, plan: Shot
         });
         pump(&mut view, Instant::now() + Duration::from_millis(400));
     }
+    for key in &plan.settings {
+        let _ = cmds.send(Cmd::Setting {
+            key: *key,
+            on: true,
+        });
+    }
+    view.chat.hidden.clone_from(&plan.hidden);
     for text in &plan.says {
         let _ = cmds.send(Cmd::Say { text: text.clone() });
         pump(&mut view, Instant::now() + Duration::from_millis(700));
@@ -182,6 +212,8 @@ pub(crate) fn take_shot(name: String, addr: String, password: String, plan: Shot
     };
     let now = Instant::now();
     view.settle_destination(now);
+    view.journal_scroll = plan.scroll;
+    view.bank_desk.scroll = plan.scroll;
     let time_secs = plan
         .time
         .unwrap_or_else(|| now.saturating_duration_since(epoch).as_secs_f32());
@@ -223,6 +255,7 @@ pub(crate) fn take_shot(name: String, addr: String, password: String, plan: Shot
     });
     let cursor = plan.cursor.map(|(x, y)| PhysicalPosition::new(x, y));
     let hud = Hud {
+        say: &plan.typed,
         cursor,
         sheet: plan.sheet,
         menu: menu.as_ref(),

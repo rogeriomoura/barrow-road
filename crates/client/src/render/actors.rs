@@ -13,7 +13,7 @@ use crate::render::effects::draw_ring;
 use crate::render::painter::{
     draw_block, draw_ellipsoid, draw_panel, draw_prism, soft_shadow, Painter,
 };
-use crate::render::raster::{Material, Paint, FULL_TURN, UP};
+use crate::render::raster::{light_at, Material, Paint, FULL_TURN, UP};
 use crate::theme::{mix_color, shade, BOOT, FUR, SKIN};
 use crate::view::{chebyshev, Motion, Sprite, View};
 
@@ -1985,107 +1985,71 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
             } else {
                 pale
             };
-            draw_ellipsoid(
+            let wide = if fox { 0.86 } else { 1.0 };
+            let head = at((0.37, 0.0, 0.57), head_shift);
+            let ring = |fx: f32, z: f32, half: f32, tall: f32| {
+                (at((fx, 0.0, z), torso), (half * s * wide, tall * s * wide))
+            };
+            let ruff = if fox { 0.0 } else { 0.022 };
+            draw_hull(
                 p,
-                at((0.12, 0.0, 0.42), torso),
-                axes,
-                scale((0.18, 0.125, 0.15), s),
-                (9, 5),
-                FULL_TURN,
-                fur,
+                body.right,
+                &[
+                    ring(-0.35, 0.44, 0.03, 0.035),
+                    ring(-0.29, 0.43, 0.09, 0.1),
+                    ring(-0.14, 0.42, 0.105, 0.115),
+                    ring(0.02, 0.415, 0.115, 0.125),
+                    ring(0.15, 0.43, 0.13 + ruff, 0.15 + ruff),
+                    ring(0.25, 0.48, 0.1 + ruff, 0.125 + ruff),
+                    (head, (0.055 * s, 0.06 * s)),
+                ],
+                (fur, pale),
             );
-            draw_ellipsoid(
+            let skull = |fx: f32, z: f32, half: f32, tall: f32| {
+                (add(head, lean((fx, 0.0, z))), (half * s, tall * s))
+            };
+            let snout = if fox { 0.75 } else { 1.0 };
+            draw_hull(
                 p,
-                at((-0.15, 0.0, 0.4), torso),
-                axes,
-                scale((0.18, 0.1, 0.11), s),
-                (8, 4),
-                FULL_TURN,
-                fur,
+                body.right,
+                &[
+                    skull(-0.09, 0.0, 0.04, 0.045),
+                    skull(-0.02, 0.012, 0.088, 0.082),
+                    skull(0.06, 0.004, 0.076, 0.066),
+                    skull(0.105, -0.02, 0.046 * snout, 0.044),
+                    skull(0.21, -0.038, 0.03 * snout, 0.028),
+                    skull(0.222, -0.038, 0.014, 0.014),
+                ],
+                (fur, pale),
             );
-            draw_ellipsoid(
+            draw_block(
                 p,
-                at((0.0, 0.0, 0.34), torso),
+                add(head, lean((0.222, 0.0, -0.024))),
                 axes,
-                scale((0.2, 0.08, 0.06), s),
-                (7, 3),
-                FULL_TURN,
-                pale,
+                scale((0.013, 0.017, 0.013), s),
+                flat(0x161010),
             );
             if !fox {
                 ridge(
                     p,
                     &[
-                        (0.24, 0.53, 0.04),
-                        (0.14, 0.55, 0.045),
-                        (0.04, 0.54, 0.04),
-                        (-0.06, 0.5, 0.03),
+                        (0.22, 0.585, 0.045),
+                        (0.16, 0.575, 0.045),
+                        (0.09, 0.545, 0.04),
+                        (0.02, 0.52, 0.03),
                     ],
                     dark,
                 );
             }
-            let head = at((0.36, 0.0, 0.56), head_shift);
-            draw_prism(
-                p,
-                (at((0.2, 0.0, 0.47), torso), head),
-                (scale2(0.11, 0.1, s), scale2(0.075, 0.07, s)),
-                UP,
-                7,
-                fur,
-                false,
-            );
-            draw_ellipsoid(
-                p,
-                head,
-                axes,
-                scale((0.1, 0.085, 0.085), s),
-                (8, 4),
-                FULL_TURN,
-                fur,
-            );
-            let tip = add(head, lean((0.21, 0.0, -0.045)));
-            draw_prism(
-                p,
-                (add(head, lean((0.05, 0.0, -0.015))), tip),
-                (
-                    scale2(if fox { 0.045 } else { 0.055 }, 0.05, s),
-                    scale2(if fox { 0.016 } else { 0.025 }, 0.022, s),
-                ),
-                UP,
-                6,
-                fur,
-                true,
-            );
-            draw_prism(
-                p,
-                (
-                    add(head, lean((0.05, 0.0, -0.05))),
-                    add(tip, lean((-0.02, 0.0, -0.02))),
-                ),
-                (scale2(0.03, 0.04, s), round(0.012 * s)),
-                UP,
-                5,
-                pale,
-                false,
-            );
-            draw_ellipsoid(
-                p,
-                tip,
-                axes,
-                scale((0.02, 0.024, 0.02), s),
-                (5, 2),
-                FULL_TURN,
-                flat(0x161010),
-            );
             for side in [-1.0, 1.0] {
                 draw_block(
                     p,
-                    add(head, lean((0.075, side * 0.045, 0.03))),
+                    add(head, lean((0.072, side * 0.053, 0.026))),
                     axes,
-                    scale((0.01, 0.014, 0.009), s),
-                    flat(0xd8a030),
+                    scale((0.013, 0.012, 0.011), s),
+                    flat(if fox { 0x1c120c } else { 0xe0a834 }),
                 );
-                let ear = add(head, lean((-0.02, side * 0.05, 0.06)));
+                let ear = add(head, lean((-0.025, side * 0.05, 0.06)));
                 draw_prism(
                     p,
                     (
@@ -2099,7 +2063,7 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                         if fox {
                             scale2(0.045, 0.026, s)
                         } else {
-                            scale2(0.03, 0.02, s)
+                            scale2(0.036, 0.022, s)
                         },
                         round(0.002),
                     ),
@@ -2109,42 +2073,28 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
                     false,
                 );
             }
-            let tail = at((-0.31, 0.0, 0.44), torso);
             let wag = if pose.moving {
                 (pose.phase * std::f32::consts::TAU).sin() * 0.05
             } else {
                 0.0
             };
-            let bush = if fox { 1.5 } else { 1.0 };
-            let mid = add(tail, lean((-0.15, wag, -0.08)));
-            let end = add(mid, lean((-0.1 * bush, wag, -0.13)));
-            draw_prism(
-                p,
-                (tail, mid),
-                (round(0.04 * s), round(0.055 * s * bush)),
-                UP,
-                6,
-                fur,
-                false,
-            );
-            draw_prism(
-                p,
-                (mid, end),
-                (round(0.055 * s * bush), round(0.038 * s * bush)),
-                UP,
-                6,
-                fur,
-                false,
-            );
-            draw_ellipsoid(
-                p,
-                end,
-                axes,
-                scale((0.045, 0.04, 0.045), s * bush),
-                (6, 3),
-                FULL_TURN,
-                pale,
-            );
+            let brush = if fox { 1.45 } else { 1.0 };
+            let tail = |back: f32, z: f32, swing: f32, r: f32| {
+                (
+                    at((-0.32 - back, wag * swing, z), torso),
+                    (r * s * brush, r * s * brush),
+                )
+            };
+            let hairs = [
+                tail(0.0, 0.45, 0.0, 0.026),
+                tail(0.09, 0.42, 0.7, 0.042),
+                tail(0.17, 0.35, 1.4, 0.052),
+                tail(0.23, 0.27, 2.0, 0.045),
+                tail(0.27, 0.2, 2.4, 0.004),
+            ];
+            draw_hull(p, body.right, &hairs[..4], (fur, fur));
+            let brush_tip = if fox { pale } else { dark };
+            draw_hull(p, body.right, &hairs[3..], (brush_tip, brush_tip));
             Some((0.4, (0.18, -0.2, 0.08, 0.042, 1.0)))
         }
         Breed::Boar => {
@@ -2609,6 +2559,43 @@ fn draw_beast(p: &mut Painter, at: P3, colors: (u32, u32, f32), breed: Breed, po
     }
 }
 
+/// One smooth skin over a row of rings, each a centre and its half width and
+/// half height: `back` covers it, `belly` the underside.
+fn draw_hull(
+    p: &mut Painter,
+    across: P3,
+    rings: &[(P3, (f32, f32))],
+    (back, belly): (Paint, Paint),
+) {
+    const SIDES: usize = 8;
+    let skin: Vec<[(P3, P3); SIDES]> = (0..rings.len())
+        .map(|i| {
+            let (centre, (half, tall)) = rings[i];
+            let along = normalize(sub(
+                rings[(i + 1).min(rings.len() - 1)].0,
+                rings[i.saturating_sub(1)].0,
+            ));
+            let up = normalize(cross(across, along));
+            std::array::from_fn(|k| {
+                let (sin, cos) =
+                    ((k as f32 + 0.5) / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+                let spot = |a: f32, b: f32| add(scale(across, cos * a), scale(up, sin * b));
+                let normal = normalize(spot(1.0 / half, 1.0 / tall));
+                (add(centre, spot(half, tall)), light_at(normal))
+            })
+        })
+        .collect();
+    for pair in skin.windows(2) {
+        for k in 0..SIDES {
+            let n = (k + 1) % SIDES;
+            let (a, b, c, d) = (pair[0][k], pair[1][k], pair[1][n], pair[0][n]);
+            let paint = if (5..=6).contains(&k) { belly } else { back };
+            p.tri([a.0, b.0, c.0], [a.1, b.1, c.1], paint);
+            p.tri([a.0, c.0, d.0], [a.1, c.1, d.1], paint);
+        }
+    }
+}
+
 fn scale2(a: f32, b: f32, s: f32) -> (f32, f32) {
     (a * s, b * s)
 }
@@ -2953,6 +2940,29 @@ pub(crate) fn npc_look(kind: &str) -> Look {
                 trinket: Trinket::Stole(0xc9a24a),
                 prop: Prop::Book,
                 ..plain(0x5a2e1c)
+            },
+        ),
+        "carter" => human(
+            0x9a6a34,
+            0x4a3a2c,
+            Dress {
+                hat: Hat::Brim(0x6e5236),
+                beard: Beard::Short(0x4a2e1a),
+                garb: Garb::Apron(0x5e4a38),
+                trinket: Trinket::Satchel(0x3e2c1e),
+                ..plain(0x4a2e1a)
+            },
+        ),
+        "lieutenant" => human(
+            0x4a2228,
+            0x241c1e,
+            Dress {
+                hat: Hat::Hood(0x2a2024),
+                beard: Beard::Short(0x1c1412),
+                cloak: Some(0x33262a),
+                mail: Some((0x565a60, 0x8a3a2a)),
+                prop: Prop::Blade(0xb0b8c0, 0.46),
+                ..plain(0x1c1412)
             },
         ),
         "apothecary" => human(

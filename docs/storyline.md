@@ -294,6 +294,33 @@ and a per-player boss (F6).
 
 ### Arc C: The Bandit's Seal (conspiracy, after the Captain)
 
+**Status: implemented** in `crates/server/src/world/quests/`: `seal.rs` (the Marshal, Ned and
+the cart-day questions), `bram.rs` (the ledger), `carter.rs` (Ansel and both endings) and
+`staging.rs` (what a quest lays on the ground or brings to a fight). Tests are in
+`crates/server/src/world/tests/seal.rs`. Deviations from the plan below:
+
+- Ansel (id 30) has his own `NpcKind::Carter`, not a `Townsfolk` title, so that he has his
+  own clothes and can be hidden from one player.
+- C1 `seal`: the seal cannot be dropped, but it could be left where it fell. A player
+  without it gets the `Rubbing`. The Marshal keeps whichever it was at the end.
+- C2 `ledger`: the book lies at (33,7) for as long as the quest wants it, through log outs.
+- C3 `tally`: who has been asked is kept as bits in `count` (`TALLY_ASKS`).
+- C4 `ambush`: the south track is straight at (18,58), so the Marshal names the place by the
+  hideout path that meets it there. Stand within a tile of it for five ticks. Vask (id 31)
+  is level 15 with 30 hp, 3 damage, 8 accuracy and 5 defence, and all three attack at once.
+  In bronze at combat 10 the fight takes about half a minute and three cooked fish. Going
+  more than nine tiles away, falling or logging out ends it, and waiting starts it again.
+- Players on the track at the same time each get their own Vask. A second set takes the ids
+  1031 to 1033, and so on.
+- C5 `carter`: how it ended is its `step`, `TURNED_IN` or `PAID_BACK`, from the choice onward.
+  The Marshal pays afterwards. The buyer is a dealer downriver called Teasel. If `thane` is
+  done, the player can put the Thane's words about the lamp to Ansel.
+- "Pay it back" gives the coins and the dialogue. The cart-yard stall is not built yet; it
+  opens in `talk_ansel_paid_back`.
+- Xp the plan left out: `seal` 60 Hitpoints, `tally` 100 Hitpoints, `carter` 200 Attack,
+  200 Defence and 100 Hitpoints.
+- The Marshal offers "About the watch." whenever this arc and Arc A both have something to say.
+
 Prologue: the main line through `QuestStage::Done`, plus `lantern` (Bram's camp).
 
 **Depends on:** multi-NPC talk steps (F5), per-player ground items (F8), and spawns
@@ -376,6 +403,30 @@ triggered by a quest (F6). This arc needs the most new engine work, so it goes l
 
 ### Arc D: Wheel and Water (fishing, cooking, the mill)
 
+**Status: implemented** in `crates/server/src/world/quests/water.rs`, with tests in
+`crates/server/src/world/tests/water.rs`. Deviations from the plan below:
+
+- D1 `millrace`: the sluice takes the logs only once the three rats are dead. A wooden gate
+  stands at (17,33) for everyone, and the four logs show on it once laid
+  (`WorldChange::Sluice`).
+- D2 `eels`: the first spot is at (66,30), not (66,31), which has water on all eight sides
+  and could not be fished. Eel spots are `Fishing` nodes of tier 1 and need Fishing 15 from
+  anyone. Nim lends a rod to a player with none in the pack or the bank, at any time during
+  the quest. A raw eel cannot be eaten.
+- D3 `smokerack` also pays 100 Woodworking and 100 Cooking xp. Smoking an eel gives 12
+  Cooking xp. The server refuses `Recipe::Smoke` until the quest is done, so the "unlock" is
+  the quest itself and needs no flag.
+- D4 `harvest`: bread costs 5. Hob pays 1 for a fish, 2 for a cooked fish or an eel, and 4
+  for a smoked eel. The hall gets lit windows, two lanterns and sheaves by the wall.
+- Shops are a table now: `SHOPKEEPERS` in `world/shop.rs`. Ansel's stall in Arc C is one
+  more row and an `open_shop` call. A test fails if anyone buys a thing for as much as
+  anyone sells it.
+- Option strings: Hob "What would fix it?" / "I'll see to it." / "Where is the sluice?" /
+  "The gate is braced." / "What should I bring?" / "I'll bring the supper." / "Take it for
+  the table."; Nim "How many do you want?" / "I'll catch four." / "Where is the east pond?"
+  / "Lend me a rod." / "Take the eels."; Dorr "What would help?" / "I'll bring them." /
+  "Take the logs and the hide." / "How do I smoke an eel?"
+
 Prologue: `hides` (Hob), `catch` → `supper` (Nim).
 
 **Depends on:** visit tile (F4), kill counter (F3), a new fishing node and item, and one
@@ -399,7 +450,7 @@ new cooking recipe. It needs nothing from the concurrent branches.
 - **Giver:** Nim (34,62).
 - **Prereqs:** `supper` done, `millrace` done, Fishing 15.
 - **Steps:**
-  1. Catch 4 `Eel` at two new fishing nodes in the unused east pond: (66,31) and (65,32).
+  1. Catch 4 `Eel` at two new fishing nodes in the unused east pond: (66,30) and (65,32).
      **[new system: new `ItemKind` plus a level-gated node.]** Today's nodes have no
      level gate.
   2. Bring them to Nim. Uses `lend` for the rod. **[works today]**
@@ -442,6 +493,8 @@ new cooking recipe. It needs nothing from the concurrent branches.
 
 **Status:** `rope` and `wolves` are implemented in `crates/server/src/world/quests/square.rs`.
 `wolves` counts only the wolves by town, not dire wolves.
+`letter` is implemented in `bram.rs`, beside Bram's other business, with tests in
+`tests/seal.rs`. The letter and the reply are one item: the quest's `step` says which.
 
 These are deliberately unconnected to the arcs. Most are one-step. They suit new players
 and test engine features in isolation.
@@ -509,13 +562,13 @@ givers and the client quest marks.
 | F2 | **Done (Arc A), as `step: u8` and `count: u32` on `QuestProgress`.** **Quest step state** beyond `SideStage`. For example `QuestState { stage, step: u8, count: u16, flags: u32 }`, saved with `#[serde(default)]` so v2 saves still load. | only `waystone_seen: bool` | A4, B3, C1, C3, D1, `wolves` |
 | F3 | **Done, with `wolves`: `quarry` and `note_kill` in `quests/square.rs`.** **Kill counter.** In `on_kill`, bump `count` for the active quests that want that `NpcKind`. | quest drops only (`Seal`, `Locket`) | D1, `wolves` |
 | F4 | **Done (Arc B): `VISITS` in `quests/mod.rs`.** **Visit-tile objective.** Generalize `note_waystones` into a table of (quest, tile, optional item consumed). | one hardcoded `WAYSTONE` | B3, C4, D1 |
-| F5 | **Multi-NPC talk steps.** One flag bit per NPC spoken to, checked by the giver. | none | C1, C3, `letter` |
-| F6 | **Visibility done (Arc B): `shown_to` in `npcs.rs`. Triggered spawns are not.** **Per-player spawns and visibility.** Generalize `captain_shown` into a per-NPC predicate on quest state. Add a triggered spawn that despawns when the player leaves. | `captain_shown` only | B4, C4, C5 |
-| F7 | **Unlock flags.** Persistent per-player bits that gate recipes, stations, teleports, and dialogue. They could live in F2's `flags` or in a separate `unlocks: u64`. | none | A1, A4, B4, C5, D3 |
-| F8 | **Per-player ground item** that stays until taken (a quest item spawned on a tile). | loot ownership expires | C2 |
+| F5 | **Done (Arc C): `TALLY_ASKS` and `choose_tally`.** **Multi-NPC talk steps.** One flag bit per NPC spoken to, checked by the giver. | none | C1, C3, `letter` |
+| F6 | **Done: visibility (Arc B) is `shown_to` in `npcs.rs`, triggered spawns (Arc C) are `AMBUSHES` in `quests/staging.rs`.** **Per-player spawns and visibility.** Generalize `captain_shown` into a per-NPC predicate on quest state. Add a triggered spawn that despawns when the player leaves. | `captain_shown` only | B4, C4, C5 |
+| F7 | **D3 needed none: a finished quest is the gate.** **Unlock flags.** Persistent per-player bits that gate recipes, stations, teleports, and dialogue. They could live in F2's `flags` or in a separate `unlocks: u64`. | none | A1, A4, B4, C5, D3 |
+| F8 | **Done (Arc C): `FINDS` in `quests/staging.rs`.** **Per-player ground item** that stays until taken (a quest item spawned on a tile). | loot ownership expires | C2 |
 | F9 | **Done (Arc A): `reward_xp`, granted by `complete_quest`.** **Quest xp rewards.** Call `grant_xp` inside `finish_side`/`finish_piece`. | coins only | every arc |
 | F10 | New `ItemKind`s: `WardPaste`, `ThaneRing`, `Rubbing`, `Ledger`, `Orders`, `Eel`, `SmokedEel`, `Bread`, `Letter`. Each needs `item_name`, `stack_limit`, a client icon, and Ned's refusal list when it is a quest item. | — | B2, B4, C1, C2, C4, D2–D4, `letter` |
-| F11 | **Level-gated resource nodes.** | no gate | D2, A2 (the furnace branch may already add this for ores) |
+| F11 | **Done for eels (Arc D): a tier 1 fishing node.** **Level-gated resource nodes.** | no gate | D2, A2 (the furnace branch may already add this for ores) |
 | F12 | **Done for A4 (`warden_steel` in `forge.rs`).** **Grade-gated delivery.** Add a `min_grade` to `best_gear`. | tier only | A4 |
 
 Doing F1, F2, F9 and a small F7 first unblocks most of the plan. F3 to F5 are each about
@@ -547,9 +600,9 @@ steps run on today's `main` and which wait on a concurrent branch.
      one case (`note_waystones`, `captain_shown`), so they are the cheapest new systems.
    - Arc B can fill the gap while Arc A waits on the furnace merge.
 4. **`wolves`**, with F3 (done). Then **Arc D**, which needs F3 again for D1.
-5. **Arc C**, last. It needs the most new systems, and its finale reads flags from A4 and
+5. **Arc C** (done), last. It needs the most new systems, and its finale reads flags from A4 and
    B4.
-6. **`letter`** after F5 lands for C1. **`goat`** only if a follower system is built for
+6. **`letter`** (done). **`goat`** only if a follower system is built for
    other reasons.
 
 ## 8. Checklist for each new quest
@@ -583,8 +636,8 @@ Paths are in the Cargo workspace: the server is `crates/server`, the client is
       option of the same NPC, or guard the arm with a stage check.
 - [ ] Add quest-gated drops in `on_kill`, with an `owns_on_ground`/`locket_out`-style
       guard so a second kill does not drop a duplicate.
-- [ ] Add new `ItemKind`s to `item_name`, `stack_limit`, `use_slot`, and Ned's
-      `ned_buys`/refusal rules. Foods also need `meal_of`, `food_name`, `food_slot`, and
+- [ ] Add new `ItemKind`s to `item_name`, `stack_limit`, `use_slot`, and, if
+      someone should buy it, that keeper's `buys` list in `SHOPKEEPERS` (`world/shop.rs`). Foods also need `meal_of`, `food_name`, `food_slot`, and
       the eat arm in `use_slot`. A new `Recipe` needs an arm in `World::make` and a client
       menu entry.
 - [ ] Add tests in `tests/` (see `tests/forge.rs`: a playthrough, prerequisite gating, a

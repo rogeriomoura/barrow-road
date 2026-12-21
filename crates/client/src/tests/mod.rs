@@ -1,10 +1,13 @@
 pub(crate) mod actors;
 pub(crate) mod bank;
+pub(crate) mod chat;
 pub(crate) mod create;
 pub(crate) mod dialogue;
+pub(crate) mod doors;
 pub(crate) mod fight;
 pub(crate) mod hud;
 pub(crate) mod icons;
+pub(crate) mod keys;
 pub(crate) mod loot;
 pub(crate) mod menus;
 pub(crate) mod minimap;
@@ -13,8 +16,11 @@ pub(crate) mod quests;
 pub(crate) mod render;
 pub(crate) mod sheets;
 pub(crate) mod shop;
+pub(crate) mod sound;
+pub(crate) mod sound_waves;
 pub(crate) mod stones;
 pub(crate) mod text;
+mod trade;
 pub(crate) mod view;
 
 use std::time::Instant;
@@ -112,6 +118,8 @@ pub(crate) fn tiny_world() -> View {
             casts: vec![],
             marks: vec![],
             time: GameTime::default(),
+            doors: vec![],
+            folk: vec![],
         }))),
         Instant::now(),
     );
@@ -124,7 +132,7 @@ pub(crate) fn render_tiny(scene: &mut SceneBuffer, view: &mut View, camera: &Cam
     render_world(scene, view, camera, focus, None, now, 0.0);
 }
 
-pub(crate) const NPC_KINDS: [&str; 28] = [
+pub(crate) const NPC_KINDS: [&str; 30] = [
     "marshal",
     "townsfolk",
     "miller",
@@ -153,6 +161,8 @@ pub(crate) const NPC_KINDS: [&str; 28] = [
     "barrow spider",
     "barrow wight",
     "hollow thane",
+    "carter",
+    "lieutenant",
 ];
 
 pub(crate) fn ned_dialogue() -> Dialogue {
@@ -319,6 +329,7 @@ pub(crate) fn actor(id: u64, kind: &str, x: i32, y: i32) -> ActorView {
         statuses: vec![],
         ward: vec![],
         imbue: vec![],
+        looks_at: None,
     }
 }
 

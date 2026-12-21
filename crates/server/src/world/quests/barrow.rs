@@ -5,7 +5,7 @@ use crate::quests::{
 };
 
 use crate::world::npcs::{ID_OSS, ID_PELLIN, ID_WILLA};
-use crate::world::quests::{Line, WAYSTONE};
+use crate::world::quests::{menu, Line, Menu, WAYSTONE};
 use crate::world::World;
 
 const BONES_COINS: u32 = 35;
@@ -14,14 +14,8 @@ const WAKE_COINS: u32 = 50;
 const RETURN_XP: u32 = 250;
 const HITPOINTS: usize = 3;
 
-type Menu = (String, Vec<&'static str>);
-
-fn menu(text: &str, options: &[&'static str]) -> Menu {
-    (text.to_string(), options.to_vec())
-}
-
 impl World {
-    fn prereqs_met(&self, id: u64, quest: QuestId) -> bool {
+    pub(crate) fn prereqs_met(&self, id: u64, quest: QuestId) -> bool {
         self.players
             .get(&id)
             .is_some_and(|player| prereqs_done(&player.journal, player.quest, quest))

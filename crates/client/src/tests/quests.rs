@@ -53,14 +53,11 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
         QuestStage::SealFound,
         QuestStage::TurnedIn,
         QuestStage::CaptainDown,
+        QuestStage::Done,
     ] {
         assert!(offers_quest(&traveler(stage, vec![], vec![]), "marshal"));
     }
-    for stage in [
-        QuestStage::Accepted,
-        QuestStage::KeepAccepted,
-        QuestStage::Done,
-    ] {
+    for stage in [QuestStage::Accepted, QuestStage::KeepAccepted] {
         assert!(!offers_quest(&traveler(stage, vec![], vec![]), "marshal"));
     }
 
@@ -114,7 +111,7 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
         &with(QuestId::Lantern, SideStage::Accepted, ItemKind::Lantern, 1),
         "scout",
     ));
-    assert!(!offers_quest(
+    assert!(offers_quest(
         &with(QuestId::Lantern, SideStage::Done, ItemKind::Lantern, 1),
         "scout",
     ));
@@ -310,7 +307,10 @@ fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
 fn forge_traveler(done: &[QuestId], levels: &[(Skill, u32)]) -> SelfView {
     let mut you = traveler(
         QuestStage::Done,
-        done.iter().map(|id| side(*id, SideStage::Done)).collect(),
+        done.iter()
+            .chain(&[QuestId::Seal])
+            .map(|id| side(*id, SideStage::Done))
+            .collect(),
         vec![],
     );
     you.skills = levels
@@ -514,4 +514,192 @@ fn the_barrow_givers_mark_each_step_in_turn() {
     assert!(quest_tracker(&you, 400)
         .iter()
         .any(|line| line.text == "bring the Thane's ring to Oss"));
+}
+
+#[test]
+fn hob_marks_the_race_once_the_gate_is_braced() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        vec![side(QuestId::Hides, SideStage::Done)],
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.journal.push(side(QuestId::Catch, SideStage::Done));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::Available));
+    let tracks = |you: &SelfView, text: &str| {
+        quest_tracker(you, 400)
+            .iter()
+            .any(|line| line.text.contains(text))
+    };
+    let mut race = side(QuestId::Millrace, SideStage::Accepted);
+    race.count = 1;
+    you.journal.push(race.clone());
+    assert!(tracks(&you, "kill rats by the mill (1/3)"));
+    you.journal.pop();
+    race.count = 3;
+    you.journal.push(race.clone());
+    assert!(tracks(&you, "with four logs"));
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.journal.pop();
+    race.step = 1;
+    you.journal.push(race);
+    assert!(tracks(&you, "tell Hob"));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn nim_marks_the_eels_only_at_fishing_fifteen() {
+    let done = [
+        QuestId::Hides,
+        QuestId::Catch,
+        QuestId::Supper,
+        QuestId::Millrace,
+    ];
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        done.map(|id| side(id, SideStage::Done)).to_vec(),
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "fisher"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Fishing,
+        level: 15,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "fisher"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Eels, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "fisher"), None);
+    you.slots = vec![stack(ItemKind::Eel, 4)];
+    assert_eq!(quest_mark(&you, "fisher"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn dorr_marks_the_rack_when_the_logs_and_hide_are_carried() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        vec![side(QuestId::Eels, SideStage::Done)],
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "pondhand"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Woodworking,
+        level: 10,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "pondhand"), Some(QuestMark::Available));
+    you.journal
+        .push(side(QuestId::Smokerack, SideStage::Accepted));
+    you.slots = vec![stack(ItemKind::Log, 5)];
+    assert_eq!(quest_mark(&you, "pondhand"), None);
+    you.slots.push(stack(ItemKind::Hide, 1));
+    assert_eq!(quest_mark(&you, "pondhand"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn hob_marks_the_supper_when_all_of_it_is_carried() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        [QuestId::Hides, QuestId::Millrace, QuestId::Smokerack]
+            .map(|id| side(id, SideStage::Done))
+            .to_vec(),
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.skills = vec![SkillState {
+        skill: Skill::Cooking,
+        level: 15,
+        xp: 0,
+    }];
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::Available));
+    you.journal
+        .push(side(QuestId::Harvest, SideStage::Accepted));
+    you.slots = vec![stack(ItemKind::SmokedEel, 3)];
+    assert_eq!(quest_mark(&you, "miller"), None);
+    you.slots.push(stack(ItemKind::CookedFish, 2));
+    assert_eq!(quest_mark(&you, "miller"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn the_seal_arc_marks_whoever_is_wanted_next() {
+    let has =
+        |you: &SelfView, text: &str| quest_tracker(you, 400).iter().any(|line| line.text == text);
+    let at = |id, step, count| {
+        let mut entry = side(id, SideStage::Accepted);
+        (entry.step, entry.count) = (step, count);
+        entry
+    };
+    let mark = |you: &SelfView, name: &str| quest_mark(you, &giver("townsfolk", name));
+    let done =
+        |ids: &[QuestId]| -> Vec<_> { ids.iter().map(|id| side(*id, SideStage::Done)).collect() };
+    let mut you = traveler(QuestStage::Done, vec![], vec![]);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::Available));
+    you.journal = vec![at(QuestId::Seal, 0, 0)];
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    assert_eq!(quest_mark(&you, "shop"), None);
+    you.slots = vec![stack(ItemKind::Rubbing, 1)];
+    assert_eq!(quest_mark(&you, "shop"), Some(QuestMark::TurnIn));
+    you.journal = vec![at(QuestId::Seal, 1, 0)];
+    assert_eq!(quest_mark(&you, "shop"), None);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+
+    you.journal = done(&[QuestId::Seal, QuestId::Lantern, QuestId::Letter]);
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::Available));
+    you.journal.push(at(QuestId::Ledger, 1, 0));
+    you.slots = vec![stack(ItemKind::Ledger, 1)];
+    assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::TurnIn));
+    assert!(has(&you, "bring the captain's ledger to Bram"));
+
+    you.journal = done(&[
+        QuestId::Seal,
+        QuestId::Ledger,
+        QuestId::Rope,
+        QuestId::Wolves,
+    ]);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::Available));
+    you.journal.push(at(QuestId::Tally, 0, 0));
+    assert!(has(&you, "ask Rowan, Nell and Ansel about the cart days"));
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    assert_eq!(quest_mark(&you, "carter"), Some(QuestMark::TurnIn));
+    you.journal[4].count = 5;
+    assert!(has(&you, "ask Nell about the cart days"));
+    assert_eq!(mark(&you, "Rowan"), None);
+    assert_eq!(mark(&you, "Nell"), Some(QuestMark::TurnIn));
+    you.journal[4].count = 7;
+    assert_eq!(mark(&you, "Nell"), None);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+
+    you.journal = done(&[QuestId::Seal, QuestId::Tally]);
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    you.journal.push(at(QuestId::Ambush, 2, 0));
+    you.slots = vec![stack(ItemKind::Orders, 1)];
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+    you.journal = done(&[QuestId::Seal, QuestId::Ambush]);
+    you.journal.push(at(QuestId::Carter, 0, 0));
+    assert_eq!(quest_mark(&you, "carter"), Some(QuestMark::TurnIn));
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    you.journal[2].step = 2;
+    assert_eq!(quest_mark(&you, "carter"), None);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+}
+
+#[test]
+fn the_letter_marks_bram_then_tam_then_bram() {
+    let mut you = traveler(
+        QuestStage::NotStarted,
+        vec![side(QuestId::Lantern, SideStage::Done)],
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Letter, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "quarryhand"), None);
+    you.slots = vec![stack(ItemKind::Letter, 1)];
+    assert_eq!(quest_mark(&you, "scout"), None);
+    assert_eq!(quest_mark(&you, "quarryhand"), Some(QuestMark::TurnIn));
+    you.journal[1].step = 1;
+    assert_eq!(quest_mark(&you, "scout"), Some(QuestMark::TurnIn));
+    assert_eq!(quest_mark(&you, "quarryhand"), None);
+    assert!(quest_tracker(&you, 400)
+        .iter()
+        .any(|line| line.text == "bring Tam's reply to Bram"));
 }

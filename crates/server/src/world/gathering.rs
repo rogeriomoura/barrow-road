@@ -10,6 +10,11 @@ use crate::world::{Intent, World};
 pub(crate) const GATHER_TICKS: u32 = 3;
 pub(crate) const NODE_DOWN: u32 = 25;
 pub(crate) const GATHER_XP: u32 = 3;
+/// The tier of a fishing spot where the eels run.
+const EEL_WATER: u8 = 1;
+pub(crate) const EEL_SPOTS: [(i32, i32); 2] = [(66, 30), (65, 32)];
+/// How many times one click works a node before the player stops.
+pub(crate) const HAUL: u32 = 10;
 
 pub(crate) struct ResourceNode {
     pub(crate) id: u64,
@@ -33,6 +38,19 @@ impl World {
         (map::chebyshev((player.x, player.y), (node.x, node.y)) <= 1).then_some(node.kind)
     }
 
+    /// Working a node, or standing by a spent one until it can be worked again.
+    pub(crate) fn at_work(&self, id: u64) -> bool {
+        let Some(player) = self.players.get(&id) else {
+            return false;
+        };
+        let Intent::Gather(node_id) = player.intent else {
+            return false;
+        };
+        self.resources.iter().any(|node| {
+            node.id == node_id && map::chebyshev((player.x, player.y), (node.x, node.y)) <= 1
+        })
+    }
+
     pub fn gather(&mut self, id: u64, node: u64) {
         self.clear_dialogue(id);
         if !self.players.contains_key(&id) {
@@ -50,14 +68,16 @@ impl World {
         player.intent = Intent::Gather(node);
         player.path.clear();
         player.labor = 0;
+        player.haul = 0;
     }
 
     pub(crate) fn pursue_gather(&mut self, id: u64, pos: (i32, i32), node_id: u64) {
-        let Some((kind, tier, tile)) = self
+        let begun = self.players.get(&id).is_some_and(|player| player.haul > 0);
+        let Some((kind, tier, tile, spent)) = self
             .resources
             .iter()
-            .find(|node| node.id == node_id && node.down == 0)
-            .map(|node| (node.kind, node.tier, (node.x, node.y)))
+            .find(|node| node.id == node_id && (node.down == 0 || begun))
+            .map(|node| (node.kind, node.tier, (node.x, node.y), node.down > 0))
         else {
             self.log(id, Channel::System, "It's gone.");
             self.clear_intent(id);
@@ -74,6 +94,9 @@ impl World {
                     self.clear_intent(id);
                 }
             }
+            return;
+        }
+        if spent {
             return;
         }
         let tool = tool_for(kind);
@@ -137,7 +160,17 @@ impl World {
                 node.down = NODE_DOWN;
             }
         }
-        self.clear_intent(id);
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        player.haul += 1;
+        let haul = player.haul;
+        if haul >= HAUL {
+            self.log(id, Channel::System, "You stop to rest your arms.");
+            self.clear_intent(id);
+        } else if haul == 1 && kind != ResourceKind::Fishing {
+            self.log(id, Channel::System, wait_line(kind));
+        }
     }
 
     pub(crate) fn regrow(&mut self) {
@@ -161,6 +194,7 @@ fn yield_item(kind: ResourceKind, tier: u8) -> ItemKind {
     match kind {
         ResourceKind::Tree => ItemKind::Log,
         ResourceKind::Rock => ore_item(tier),
+        ResourceKind::Fishing if tier >= EEL_WATER => ItemKind::Eel,
         ResourceKind::Fishing => ItemKind::Fish,
     }
 }
@@ -191,6 +225,7 @@ fn node_level(kind: ResourceKind, tier: u8) -> u32 {
             2 => 15,
             _ => 30,
         },
+        ResourceKind::Fishing if tier >= EEL_WATER => 15,
         ResourceKind::Fishing => 1,
     }
 }
@@ -199,6 +234,7 @@ fn node_name(kind: ResourceKind, tier: u8) -> String {
     match kind {
         ResourceKind::Tree => format!("a {} tree", wood_name(tier)),
         ResourceKind::Rock => ore_name(tier).into(),
+        ResourceKind::Fishing if tier >= EEL_WATER => "for eels".into(),
         ResourceKind::Fishing => "here".into(),
     }
 }
@@ -219,11 +255,19 @@ fn tool_line(kind: ResourceKind) -> &'static str {
     }
 }
 
+fn wait_line(kind: ResourceKind) -> &'static str {
+    match kind {
+        ResourceKind::Rock => "You wait for the rock to give more.",
+        ResourceKind::Tree | ResourceKind::Fishing => "You wait for the tree to grow back.",
+    }
+}
+
 fn gather_line(kind: ResourceKind, tier: u8) -> String {
     match kind {
         ResourceKind::Tree => "You cut a log.".into(),
         ResourceKind::Rock if tier >= 3 => "You mine some coal.".into(),
         ResourceKind::Rock => format!("You mine some {} ore.", ore_name(tier)),
+        ResourceKind::Fishing if tier >= EEL_WATER => "You catch an eel.".into(),
         ResourceKind::Fishing => "You catch a fish.".into(),
     }
 }
@@ -252,6 +296,9 @@ pub(crate) fn resource_nodes() -> Vec<ResourceNode> {
     }
     for (x, y) in [(37, 65), (39, 66), (38, 64)] {
         push(ResourceKind::Fishing, 0, x, y);
+    }
+    for (x, y) in EEL_SPOTS {
+        push(ResourceKind::Fishing, EEL_WATER, x, y);
     }
     nodes
 }

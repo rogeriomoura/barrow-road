@@ -13,7 +13,7 @@ mod sim;
 mod world;
 
 pub use barrow_proto::{
-    anim, casting, clock, gear, ground, proto, quests, settings, styles, trade,
+    anim, casting, chat, clock, folk, gear, ground, proto, quests, settings, styles, trade,
 };
 
 use std::io;

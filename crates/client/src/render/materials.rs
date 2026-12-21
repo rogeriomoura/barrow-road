@@ -1,5 +1,8 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use crate::math::P3;
 use crate::render::raster::{run_parallel, Material};
+use crate::render::scenery::round_shade;
 use crate::render::terrain::{floor_material, is_water, shadow_height};
 use crate::theme::{hash2, lerp_rgb, mix_color, shift_color};
 use crate::view::{chebyshev, View};
@@ -12,6 +15,7 @@ pub(crate) struct GroundCache {
     pub(crate) height: i32,
     pub(crate) tiles: Vec<Option<(Material, Box<[u32]>)>>,
     map: (usize, usize),
+    down: Vec<(i32, i32)>,
 }
 
 impl GroundCache {
@@ -23,6 +27,26 @@ impl GroundCache {
             self.height = view.height.max(0);
             self.tiles = (0..self.width * self.height).map(|_| None).collect();
         }
+        let down: Vec<(i32, i32)> = view
+            .resources
+            .iter()
+            .filter(|node| node.down)
+            .map(|node| (node.x, node.y))
+            .collect();
+        let turned = |a: &[(i32, i32)], b: &[(i32, i32)]| -> Vec<(i32, i32)> {
+            a.iter().filter(|at| !b.contains(at)).copied().collect()
+        };
+        for (x, y) in turned(&down, &self.down)
+            .into_iter()
+            .chain(turned(&self.down, &down))
+        {
+            for (nx, ny) in (y - 1..=y + 1).flat_map(|ny| (x - 2..=x + 1).map(move |nx| (nx, ny))) {
+                if (0..self.width).contains(&nx) && (0..self.height).contains(&ny) {
+                    self.tiles[(ny * self.width + nx) as usize] = None;
+                }
+            }
+        }
+        self.down = down;
         let keep = reach + 6;
         let mut missing = Vec::new();
         for y in 0..self.height {
@@ -118,7 +142,7 @@ fn cached_ground(view: &View, x: i32, y: i32) -> Option<Material> {
 }
 
 /// How far the sun carries a shadow over the ground per unit of height.
-const SHADOW_DRIFT: (f32, f32) = (0.472, 0.18);
+pub(crate) const SHADOW_DRIFT: (f32, f32) = (0.472, 0.18);
 const SHADOW_CELLS: usize = 16;
 
 /// What a tile's ground meets at its edges: the floors, the water and the
@@ -128,14 +152,31 @@ struct Surround {
     wet: [[bool; 3]; 3],
     /// Heights of what casts shade, one tile west to two tiles east.
     tall: [[f32; 4]; 3],
+    crowns: Vec<Shade>,
+}
+
+/// A round patch of shade on the ground, soft to its rim.
+#[derive(Clone, Copy)]
+pub(crate) struct Shade {
+    pub(crate) at: (f32, f32),
+    pub(crate) radius: f32,
+    pub(crate) depth: f32,
 }
 
 impl Surround {
     fn of(view: &View, x: i32, y: i32) -> Self {
         let (mut floors, mut wet, mut tall) = ([[None; 3]; 3], [[false; 3]; 3], [[0.0; 4]; 3]);
+        let mut crowns = Vec::new();
         for dy in 0..3 {
             for dx in 0..4 {
                 let (tx, ty) = (x + dx as i32 - 1, y + dy as i32 - 1);
+                for shade in round_shade(view, tx, ty).into_iter().flatten() {
+                    let (cx, cy) = shade.at;
+                    crowns.push(Shade {
+                        at: (cx - x as f32, cy - y as f32),
+                        ..shade
+                    });
+                }
                 if (dx, dy) != (1, 1) {
                     tall[dy][dx] = shadow_height(view, tx, ty);
                 }
@@ -145,7 +186,12 @@ impl Surround {
                 }
             }
         }
-        Self { floors, wet, tall }
+        Self {
+            floors,
+            wet,
+            tall,
+            crowns,
+        }
     }
 
     fn uniform(&self, material: Material) -> bool {
@@ -156,7 +202,7 @@ impl Surround {
     }
 
     fn shaded(&self) -> bool {
-        self.tall.iter().flatten().any(|&height| height > 0.0)
+        !self.crowns.is_empty() || self.tall.iter().flatten().any(|&height| height > 0.0)
     }
 
     /// The four tiles whose centres surround a point given in tile units
@@ -258,7 +304,12 @@ impl Surround {
                 }
             }
         }
-        (1.0 - 0.36 * cover) * (0.8 + 0.2 * (near / 0.4).min(1.0))
+        let crown = self.crowns.iter().fold(0.0f32, |dark, shade| {
+            let gap = (u - shade.at.0).hypot(v - shade.at.1) / shade.radius;
+            let within = (1.0 - gap).clamp(0.0, 1.0);
+            dark.max(shade.depth * within * within * (3.0 - 2.0 * within))
+        });
+        (1.0 - (0.36 * cover).max(crown)) * (0.8 + 0.2 * (near / 0.4).min(1.0))
     }
 }
 
@@ -392,6 +443,40 @@ pub(crate) fn mean_color(material: Material) -> u32 {
         .iter()
         .position(|&kind| kind == material)
         .map_or_else(|| average(material), |index| means[index])
+}
+
+/// The average colour of one tile of ground, patches and all, so land drawn
+/// without texture carries on the lights and darks of the textured ground
+/// beside it. Each tile is worked out once and kept.
+pub(crate) fn tile_mean(material: Material, x: i32, y: i32) -> u32 {
+    const SIDE: usize = 256;
+    static KEPT: std::sync::OnceLock<Vec<AtomicU32>> = std::sync::OnceLock::new();
+    let kind = match material {
+        Material::Grass => 1,
+        Material::Meadow => 2,
+        Material::Path => 3,
+        Material::Earth => 4,
+        Material::Ash => 5,
+        Material::Gravel => 6,
+        _ => return mean_color(material),
+    };
+    let kept = KEPT.get_or_init(|| (0..SIDE * SIDE).map(|_| AtomicU32::new(0)).collect());
+    let slot = &kept[(y as usize % SIDE) * SIDE + x as usize % SIDE];
+    let held = slot.load(Ordering::Relaxed);
+    if held >> 24 == kind {
+        return held & 0xff_ffff;
+    }
+    let mut sum = [0u32; 3];
+    for k in 0..16 {
+        let (u, v) = ((k % 4) as f32 * 0.25 + 0.125, (k / 4) as f32 * 0.25 + 0.125);
+        let color = sample(material, x as f32 + u, y as f32 + v, 0.0);
+        for (channel, total) in sum.iter_mut().enumerate() {
+            *total += (color >> (16 - 8 * channel)) & 0xff;
+        }
+    }
+    let mean = ((sum[0] / 16) << 16) | ((sum[1] / 16) << 8) | (sum[2] / 16);
+    slot.store((kind << 24) | mean, Ordering::Relaxed);
+    mean
 }
 
 fn average(material: Material) -> u32 {
@@ -600,7 +685,29 @@ fn timber(x: f32, y: f32, z: f32) -> u32 {
     )
 }
 
-pub(crate) fn leaves(tier: u8, x: f32, y: f32, z: f32) -> u32 {
+/// Leaf codes below this are plain foliage by tier; each step above it is
+/// one more tint a tree of that tier may take.
+pub(crate) const LEAF_TINT: u8 = 4;
+
+pub(crate) fn leaves(code: u8, x: f32, y: f32, z: f32) -> u32 {
+    let (tier, tint) = (code % LEAF_TINT, code / LEAF_TINT);
+    let leaf = leaf_of(tier, x, y, z);
+    let (toward, share) = match (tier, tint) {
+        (_, 0) => return leaf,
+        (0, 1) => (0x8fb250, 0.3),
+        (0, 2) => (0xa9ae48, 0.36),
+        (0, _) => (0x76a852, 0.34),
+        (1, 1) => (0x3c4a1c, 0.3),
+        (1, 2) => (0x5a5420, 0.34),
+        (1, _) => (0x2a4418, 0.3),
+        (_, 1) => (0x2c5a62, 0.3),
+        (_, 2) => (0x4a7470, 0.3),
+        _ => (0x1c3c48, 0.3),
+    };
+    mix_color(leaf, toward, share)
+}
+
+fn leaf_of(tier: u8, x: f32, y: f32, z: f32) -> u32 {
     let (dark, light) = match tier {
         0 => return foliage(x, y, z),
         1 => (0x1e3a1a, 0x4f7a30),

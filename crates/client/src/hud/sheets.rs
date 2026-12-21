@@ -13,6 +13,7 @@ use crate::hud::minimap::map_chrome;
 use crate::hud::mixbook::{mixbook_chrome, paint_mixbook};
 use crate::hud::settings::{paint_settings, settings_chrome};
 use crate::hud::skills::{paint_skills, skills_chrome};
+use crate::hud::speaker::speaker_covers;
 use crate::hud::status::status_covers;
 use crate::hud::stones::stone_hit;
 use crate::hud::widgets::{paint_chrome, paint_title, paint_well, Canvas, TITLE_H};
@@ -68,7 +69,7 @@ pub(crate) fn bag_chrome(layout: &Layout) -> BagChrome {
 
 #[cfg(test)]
 pub(crate) fn quests_popup(layout: &Layout) -> HitBox {
-    journal_chrome(layout, None).frame
+    journal_chrome(layout, None, 0.0).frame
 }
 
 pub(crate) fn sheet_frame(layout: &Layout, sheet: Sheet, you: Option<&SelfView>) -> HitBox {
@@ -76,7 +77,7 @@ pub(crate) fn sheet_frame(layout: &Layout, sheet: Sheet, you: Option<&SelfView>)
         Sheet::Inventory => bag_chrome(layout).frame,
         Sheet::Equipment => equipment_chrome(layout, you).frame,
         Sheet::Skills => skills_chrome(layout, you).frame,
-        Sheet::Quests => journal_chrome(layout, you).frame,
+        Sheet::Quests => journal_chrome(layout, you, 0.0).frame,
         Sheet::Settings => settings_chrome(layout).frame,
         Sheet::Mixes => mixbook_chrome(layout, you).frame,
     }
@@ -91,7 +92,10 @@ pub(crate) fn blocks_ground(
     if message_panel(layout).contains(position) || button_at(layout, position).is_some() {
         return true;
     }
-    if stone_hit(layout, you, position).is_some() || fight_hit(layout, you, position).is_some() {
+    if stone_hit(layout, you, position).is_some()
+        || fight_hit(layout, you, position).is_some()
+        || speaker_covers(layout, position)
+    {
         return true;
     }
     if you
@@ -122,6 +126,7 @@ pub(crate) fn paint_sheet(
     layout: &Layout,
     you: &SelfView,
     sheet: Option<Sheet>,
+    journal_scroll: f32,
 ) {
     let Some(sheet) = sheet else {
         return;
@@ -136,7 +141,7 @@ pub(crate) fn paint_sheet(
         }
         Sheet::Equipment => paint_equipment(canvas, layout, you),
         Sheet::Skills => paint_skills(canvas, layout, you),
-        Sheet::Quests => paint_journal(canvas, layout, you),
+        Sheet::Quests => paint_journal(canvas, layout, you, journal_scroll),
         Sheet::Settings => paint_settings(canvas, layout, you),
         Sheet::Mixes => paint_mixbook(canvas, layout, you),
     }

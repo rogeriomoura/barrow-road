@@ -75,7 +75,7 @@ const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 33] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 40] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -109,6 +109,13 @@ pub(crate) const ALL_ITEMS: [ItemKind; 33] = [
     ItemKind::HideChaps,
     ItemKind::WardPaste,
     ItemKind::ThaneRing,
+    ItemKind::Eel,
+    ItemKind::SmokedEel,
+    ItemKind::Bread,
+    ItemKind::Rubbing,
+    ItemKind::Ledger,
+    ItemKind::Orders,
+    ItemKind::Letter,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -230,6 +237,47 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (Ellipse((0.5, 0.26), (0.115, 0.1), 0.0), 0x2f8f80),
             (Ellipse((0.46, 0.23), (0.04, 0.03), 0.0), 0xb8f4e4),
         ],
+        ItemKind::Rubbing => vec![
+            (
+                quad((0.2, 0.16), (0.78, 0.12), (0.82, 0.86), (0.22, 0.9)),
+                0xe6dcc0,
+            ),
+            (Circle((0.51, 0.5), 0.25), 0x6a645c),
+            (Ring((0.51, 0.5), 0.17, 0.035), 0xd6ccb2),
+            (tri((0.51, 0.39), (0.6, 0.57), (0.42, 0.57)), 0xd6ccb2),
+            (Capsule((0.3, 0.78), (0.52, 0.76), 0.018), 0x9a9284),
+        ],
+        ItemKind::Ledger => vec![
+            (Rect((0.52, 0.53), (0.31, 0.38), 0.05), 0x3e2618),
+            (Rect((0.54, 0.52), (0.29, 0.34), 0.02), 0xe8dcbc),
+            (Rect((0.47, 0.49), (0.29, 0.37), 0.05), 0x7a3e26),
+            (Rect((0.23, 0.49), (0.045, 0.37), 0.03), 0x552a1a),
+            (Rect((0.52, 0.34), (0.15, 0.08), 0.02), 0xd8c08a),
+            (Capsule((0.44, 0.34), (0.6, 0.34), 0.014), 0x5a4428),
+            (Rect((0.74, 0.55), (0.06, 0.045), 0.02), 0xc99a2e),
+        ],
+        ItemKind::Orders => vec![
+            (
+                quad((0.24, 0.2), (0.76, 0.2), (0.76, 0.82), (0.24, 0.82)),
+                0xdccfa8,
+            ),
+            (Capsule((0.22, 0.18), (0.78, 0.18), 0.065), 0xf0e6c6),
+            (Capsule((0.22, 0.83), (0.78, 0.83), 0.065), 0xc4b488),
+            (Capsule((0.34, 0.34), (0.66, 0.34), 0.02), 0x4a3c2c),
+            (Capsule((0.34, 0.45), (0.62, 0.45), 0.02), 0x4a3c2c),
+            (Capsule((0.34, 0.56), (0.5, 0.56), 0.02), 0x4a3c2c),
+            (Circle((0.63, 0.66), 0.085), 0x9a2a22),
+            (Circle((0.61, 0.64), 0.035), 0xc8584a),
+        ],
+        ItemKind::Letter => vec![
+            (Rect((0.5, 0.53), (0.37, 0.25), 0.03), 0xe9dfc4),
+            (Capsule((0.16, 0.76), (0.4, 0.53), 0.012), 0xb9ab88),
+            (Capsule((0.84, 0.76), (0.6, 0.53), 0.012), 0xb9ab88),
+            (tri((0.13, 0.28), (0.87, 0.28), (0.5, 0.6)), 0xcabd9a),
+            (tri((0.17, 0.28), (0.83, 0.28), (0.5, 0.55)), 0xf6efdb),
+            (Circle((0.5, 0.56), 0.085), 0x3f7a3a),
+            (Circle((0.48, 0.54), 0.035), 0x7ab86a),
+        ],
         ItemKind::Lantern => vec![
             (Ring((0.5, 0.17), 0.1, 0.04), 0x3a3530),
             (
@@ -325,6 +373,15 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
                 ),
                 0x4e7480,
             ),
+        ],
+        ItemKind::Eel => eel_icon([0x34463a, 0x5c7a5e, 0xc8cfa0]),
+        ItemKind::SmokedEel => eel_icon([0x7a3c18, 0xd08a3c, 0xe8b468]),
+        ItemKind::Bread => vec![
+            (Ellipse((0.5, 0.58), (0.38, 0.26), 0.0), 0xb06a2c),
+            (Ellipse((0.5, 0.52), (0.36, 0.22), 0.0), 0xd0903e),
+            (Capsule((0.3, 0.62), (0.36, 0.38), 0.032), 0xf2d49a),
+            (Capsule((0.47, 0.64), (0.53, 0.35), 0.032), 0xf2d49a),
+            (Capsule((0.64, 0.62), (0.7, 0.38), 0.032), 0xf2d49a),
         ],
         ItemKind::CookedFish => vec![
             (tri((0.72, 0.5), (0.94, 0.3), (0.92, 0.72)), 0x7a3212),
@@ -464,4 +521,33 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             ),
         ],
     }
+}
+
+/// An eel in an S, from its tail to its head: the back, the sheen along it,
+/// and the pale throat.
+fn eel_icon([back, sheen, throat]: [u32; 3]) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    let spine = [
+        ((0.2, 0.86), 0.03),
+        ((0.38, 0.84), 0.05),
+        ((0.56, 0.74), 0.068),
+        ((0.55, 0.58), 0.078),
+        ((0.38, 0.5), 0.084),
+        ((0.27, 0.36), 0.088),
+        ((0.4, 0.22), 0.09),
+        ((0.62, 0.21), 0.092),
+    ];
+    let mut layers: Vec<(Shape, u32)> = spine
+        .windows(2)
+        .map(|pair| (Capsule(pair[0].0, pair[1].0, pair[1].1), back))
+        .collect();
+    layers.push((Ellipse((0.74, 0.25), (0.15, 0.095), 0.25), back));
+    layers.extend(spine[1..].windows(2).map(|pair| {
+        let lift = |(x, y): (f32, f32)| (x - 0.01, y - 0.025);
+        (Capsule(lift(pair[0].0), lift(pair[1].0), 0.018), sheen)
+    }));
+    layers.push((Ellipse((0.76, 0.3), (0.11, 0.035), 0.25), throat));
+    layers.push((Circle((0.77, 0.215), 0.026), 0xf0d35a));
+    layers.push((Circle((0.775, 0.215), 0.013), 0x14181a));
+    layers
 }

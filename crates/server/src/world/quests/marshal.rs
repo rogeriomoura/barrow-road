@@ -33,7 +33,12 @@ impl World {
             ),
             QuestStage::CaptainDown => ("Word is the captain fell.", &["He's dead.", "Not now."]),
             QuestStage::Done => {
-                self.talk_marshal_forge(id);
+                match self.marshal_seal_menu(id) {
+                    Some((text, options)) => {
+                        self.say_menu(id, ID_MARSHAL, "Marshal", &text, &options)
+                    }
+                    None => self.talk_marshal_forge(id),
+                }
                 return;
             }
         };
@@ -101,6 +106,7 @@ impl World {
                     &["Goodbye."],
                 );
             }
+            _ if self.choose_marshal_seal(id, choice) => {}
             _ => self.choose_marshal_forge(id, choice),
         }
     }

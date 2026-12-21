@@ -1,5 +1,5 @@
 use barrow_proto::gear::{requirement, slot_of, GearSlot};
-use barrow_proto::proto::{Gear, ItemKind, Recipe, SelfView, Skill, SlotState};
+use barrow_proto::proto::{Gear, ItemKind, QuestId, Recipe, SelfView, SideStage, Skill, SlotState};
 use barrow_proto::settings::SettingKey;
 use barrow_proto::trade::TradeAct;
 use winit::dpi::PhysicalPosition;
@@ -19,6 +19,7 @@ use crate::hud::shop::{sell_price, shop_window, shopping};
 use crate::hud::skills::skills_hover;
 use crate::hud::status::status_hover;
 use crate::hud::stones::stones_hover;
+use crate::hud::tracker::side_stage;
 use crate::hud::trade::{bag_offer, offer_hover, offer_menu, trade_hover, TradeStep};
 use crate::hud::widgets::{inset, paint_well, Canvas};
 use crate::icons::{overlay, paint_icon, Overlay, Picture};
@@ -27,7 +28,7 @@ use crate::items::{
     smelt_inputs, tier_need, wood_word, worn_gear, worn_in,
 };
 use crate::layout::{HitBox, Layout, INV_COLS, INV_ROWS, SAY_BAND, SLOT_PX};
-use crate::text::{draw_text, text_width, TextRun, Weight, LINE};
+use crate::text::{draw_text, text_width, TextRun, Weight, LINE, PLAIN};
 use crate::theme::{DIM, HOVER, INK, PARCHMENT, QUEST_TODO, TIP_BG, TIP_EDGE};
 use crate::view::View;
 
@@ -122,6 +123,9 @@ fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
             }
         }
         ItemKind::Fish => rows.push(craft_row("Cook the fish", Recipe::Cook, 0)),
+        ItemKind::Eel if side_stage(&you.journal, QuestId::Smokerack) == SideStage::Done => {
+            rows.push(craft_row("Smoke the eel", Recipe::Smoke, 0));
+        }
         ItemKind::Hide => {
             let level = skill_level_of(you, Skill::Crafting);
             let has = |kind: ItemKind| you.slots.iter().any(|slot| slot.kind == kind);
@@ -228,6 +232,13 @@ pub(crate) fn bag_menu(you: &SelfView, slot: u8) -> Vec<MenuRow> {
     rows
 }
 
+fn cooked(kind: ItemKind) -> bool {
+    matches!(
+        kind,
+        ItemKind::CookedFish | ItemKind::SmokedEel | ItemKind::Bread
+    )
+}
+
 fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
     let name = item_title(item.kind);
     match bag_action(you, slot) {
@@ -251,7 +262,7 @@ fn primary_row(you: &SelfView, slot: u8, item: &SlotState) -> MenuRow {
             parts: vec![(format!("Eat {name}"), INK)],
             act: MenuAct::UseSlot(slot),
         },
-        _ if item.kind == ItemKind::CookedFish => MenuRow {
+        _ if cooked(item.kind) => MenuRow {
             parts: vec![(format!("Eat {}", piece_label(item)), INK)],
             act: MenuAct::UseSlot(slot),
         },
@@ -403,10 +414,21 @@ pub(crate) fn bag_cell(panel_x: i32, top: i32, slot: u8) -> HitBox {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn item_hover(
     layout: &Layout,
     you: &SelfView,
     sheet: Option<Sheet>,
+    position: PhysicalPosition<f64>,
+) -> ItemHover {
+    hover_at(layout, you, sheet, 0.0, position)
+}
+
+pub(crate) fn hover_at(
+    layout: &Layout,
+    you: &SelfView,
+    sheet: Option<Sheet>,
+    journal_scroll: f32,
     position: PhysicalPosition<f64>,
 ) -> ItemHover {
     let price = |amount: u32| (format!(" \u{2014} {amount} coins"), 0xe2b340);
@@ -444,7 +466,7 @@ pub(crate) fn item_hover(
     match sheet {
         Some(Sheet::Equipment) => return equipment_hover(layout, you, position),
         Some(Sheet::Skills) => return skills_hover(layout, you, position),
-        Some(Sheet::Quests) => return journal_hover(layout, you, position),
+        Some(Sheet::Quests) => return journal_hover(layout, you, journal_scroll, position),
         Some(Sheet::Settings) => return settings_hover(layout, you, position),
         Some(Sheet::Mixes) => return mixbook_hover(layout, you, position),
         Some(Sheet::Inventory) => {}
@@ -493,7 +515,7 @@ pub(crate) fn item_hover(
             (format!(" \u{2014} {} won't buy this", shop.name), DIM),
         ],
         None if item.kind == ItemKind::Meat => vec![(format!("Eat {name}"), INK)],
-        None if item.kind == ItemKind::CookedFish => {
+        None if cooked(item.kind) => {
             vec![(format!("Eat {}", piece_label(item)), INK)]
         }
         None if slot_of(item.kind).is_some() => {
@@ -523,7 +545,7 @@ pub(crate) fn paint_item_hover(
 ) -> bool {
     let over = match trade_hover(layout, you, position) {
         ItemHover::Nothing => match bank_hover(layout, you, view.bank_desk, position) {
-            ItemHover::Nothing => item_hover(layout, you, sheet, position),
+            ItemHover::Nothing => hover_at(layout, you, sheet, view.journal_scroll, position),
             found => found,
         },
         found => found,
@@ -552,6 +574,7 @@ pub(crate) fn paint_item_hover(
             text,
             color,
             weight: Weight::Regular,
+            face: PLAIN,
         }));
         x += advance;
     }

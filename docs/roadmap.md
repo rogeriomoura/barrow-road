@@ -62,7 +62,7 @@ These facts shape every item below.
 | 13 | Player trading, parties, chat channels | mid | M–L | the multiplayer social loop |
 | 14 | Day and night, then weather | mid | M | town life (14a), timed content |
 | 14a | Town life: every townsperson keeps a daily schedule of their own, with variation | mid | M–L | a town that feels lived in, Arc C's night scenes |
-| 15 | Sound | mid | M | feedback, atmosphere |
+| 15 | Sound (done) | mid | M | feedback, atmosphere |
 | 16 | Wayfaring (agility-like shortcuts) | mid | M | map traversal |
 | 17 | Pilfering (thieving-like) | mid | S–M | coin loop, bandit camp |
 | 18 | World events | long | M | shared goals |
@@ -187,13 +187,11 @@ as a mesh while it moves. `scripts/bench.sh` times the phases on fixed scenes.
 **Already in:** Cmd/Ctrl `+` `-` `0` scales the interface. Dialogue answers are
 numbered and answerable from the number keys. Camera turn and tilt have keys.
 Player toggles such as auto-retaliate live on the save and the settings sheet, and one
-of them is a blue and orange minimap.
+of them is a blue and orange minimap. Quest marks differ by shape. Chat text has a large
+size, one click gathers up to ten items, and Shift+arrows walk through the click-to-walk
+path.
 
-**Still open:**
-- Hitsplats and quest marks that use shape as well as colour.
-- Text size for the chat log.
-- Hold-to-repeat for gathering, so play needs fewer clicks.
-- Keyboard walking, if it can share the click-to-walk path instead of fighting it.
+**Still open:** hitsplats that use shape as well as colour.
 
 ### 7a. World map
 **Done (first cut):** Ctrl+M (or Cmd+M) opens `hud/worldmap.rs`: the whole valley at
@@ -372,8 +370,10 @@ counter it needs is in `quests/square.rs` (`quarry`, `note_kill`).
 
 **Scope, in order:**
 1. **Chat channels:** local (today's behavior), global, private message (`/w name`), and
-   party. A `channel` field on `Say`. `Channel` already exists on the message side.
-2. **Trading:** a two-step offer and confirm window. The trade resolves inside one tick on
+   party. **Done** for the first three, with log filters and a pace limit
+   (`proto/chat.rs`, `world/chat.rs`). The party channel comes with parties: one more
+   `Audience` and `Voice`.
+2. **Trading** (**done**, `world/trade.rs`): a two-step offer and confirm window. The trade resolves inside one tick on
    the world thread, so it is atomic, and it writes through SQLite (item 8). Ban quest
    items, using the same rule as Ned's refusals.
 3. **Parties:** shared quest-mark visibility and an xp share for kills within range.
@@ -409,6 +409,10 @@ light, the town (14a), and quests something to follow.
 changes with the time of day. Measure the light pass with `scripts/bench.sh`.
 
 ### 14a. Town life: daily schedules
+**Done:** steps 1 and 2 below, the town's seven with doors, sleep and knocking
+(`world/schedule.rs`, `world/routine.rs`), and step 3, variation and chatter
+(`world/meetings.rs`). Steps 4 and 5 are still to do.
+
 **Why:** Townsfolk wander the same few tiles for ever. If each has a day of their own,
 the town becomes a place with habits a player can learn. It also makes quest lines true:
 Rowan says he doesn't sleep, and Nell sees Ansel on the south road after dark (Arc C).
@@ -464,6 +468,9 @@ quarry, Nim and Dorr at the pond, Bram at his camp. Oss keeps odd hours at the s
 sleep and knocking; (3) variation and chatter; (4) the hamlets; (5) market and chapel days.
 
 ### 15. Sound
+**Done:** 20 effects, four place loops, mute and volume (`client/src/sound/`, on `cpal`). Still to
+do: tune it by ear. Possible later: left and right panning, footsteps, night loops.
+
 **Why:** Hitsplats, xp drops, and gathering have no audio feedback.
 
 **Scope:**

@@ -2,7 +2,9 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use barrow_proto::chat::Audience;
 use barrow_proto::proto::{Channel, Message};
+use barrow_proto::settings::SettingKey;
 use softbuffer::{Context, Surface};
 use tokio::sync::mpsc::UnboundedSender;
 use winit::application::ApplicationHandler;
@@ -18,23 +20,28 @@ use crate::hud::bank::{
     bank_action, bank_menu, bank_window, banking, counter_frame, trading, BankDesk,
 };
 use crate::hud::buttons::{button_at, toggle_sheet};
+use crate::hud::chat::{chat_hit, ChatHit};
 use crate::hud::create::{apply_choice, create_hit};
 use crate::hud::death::death_hit;
 use crate::hud::dialogue::{dialogue_chrome, dialogue_key, DialogueHit, DialogueKey};
-use crate::hud::fight::{fight_bar, fight_hit, fight_key, FightHit};
+use crate::hud::doors::door_at;
+use crate::hud::fight::{fight_hit, fight_key, fights, FightHit};
 use crate::hud::inventory::{
     bag_menu, filled_bag_slot, release_action, slot_under, ui_action, BagDrag, UiAction,
 };
+use crate::hud::journal::scroll_journal;
 use crate::hud::menus::{
     is_station, open_menu, station_at, station_rows, tile_menu, ActionMenu, MenuAct,
 };
 use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
+use crate::hud::speaker::{speaker_click, speaker_covers};
 use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
 use crate::hud::trade::{leave_act, open_trade, put_act, take_act, trade_action, trade_menu};
 use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::world_map;
 use crate::items::item_title;
+use crate::keywalk::KeyWalk;
 use crate::layout::{
     frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
 };
@@ -45,14 +52,16 @@ use crate::render::composite::{composite, upscale};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
 use crate::render::raster::{scene_scale, SceneBuffer};
 use crate::render::scenery::{resource_at, resource_on_tile};
+use crate::sound::Sound;
 use crate::text::flush_text;
 use crate::theme::BG;
 use crate::view::View;
 
 pub(crate) const FRAME: Duration = Duration::from_micros(16_667);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(50);
+const QUESTS_PER_NOTCH: f32 = 3.0;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct HeldArrows {
     pub(crate) left: bool,
     pub(crate) right: bool,
@@ -81,6 +90,7 @@ pub(crate) struct App {
     pub(crate) cursor: Option<PhysicalPosition<f64>>,
     pub(crate) orbiting: bool,
     pub(crate) arrows: HeldArrows,
+    pub(crate) key_walk: KeyWalk,
     pub(crate) last_frame: Instant,
     pub(crate) next_frame: Instant,
     pub(crate) focused: bool,
@@ -101,9 +111,68 @@ pub(crate) struct App {
     pub(crate) cmds: UnboundedSender<Cmd>,
     pub(crate) incoming: std::sync::mpsc::Receiver<Incoming>,
     pub(crate) view: View,
+    pub(crate) sound: Sound,
+}
+
+fn arrow(key: &Key) -> bool {
+    HeldArrows::default().set(key, true)
+}
+
+/// Commands that replace what the player is doing, so held keys must not
+/// walk away from them.
+fn gives_orders(cmd: &Cmd) -> bool {
+    matches!(
+        cmd,
+        Cmd::Walk { .. }
+            | Cmd::Attack { .. }
+            | Cmd::Talk { .. }
+            | Cmd::Take { .. }
+            | Cmd::Gather { .. }
+            | Cmd::Make { .. }
+            | Cmd::Cast { .. }
+    )
 }
 
 impl App {
+    pub(crate) fn new(
+        name: String,
+        view: View,
+        cmds: UnboundedSender<Cmd>,
+        incoming: std::sync::mpsc::Receiver<Incoming>,
+        sound: Sound,
+    ) -> Self {
+        Self {
+            name,
+            window: None,
+            surface: None,
+            cursor: None,
+            orbiting: false,
+            arrows: HeldArrows::default(),
+            key_walk: KeyWalk::default(),
+            last_frame: Instant::now(),
+            next_frame: Instant::now(),
+            focused: true,
+            occluded: false,
+            zoom: 0,
+            command_held: false,
+            shift_held: false,
+            say: String::new(),
+            sheet: None,
+            saw_shop: false,
+            menu: None,
+            drag: None,
+            world_map: false,
+            camera: Camera::new(),
+            epoch: Instant::now(),
+            frame: Vec::new(),
+            scene: SceneBuffer::new(),
+            cmds,
+            incoming,
+            view,
+            sound,
+        }
+    }
+
     fn command_actor(&mut self, id: u64, kind: &str) {
         let loaded = self
             .view
@@ -118,6 +187,13 @@ impl App {
     }
 
     pub(crate) fn send(&mut self, cmd: Cmd) {
+        if gives_orders(&cmd) {
+            self.key_walk.yield_to_mouse(self.arrows);
+        }
+        self.queue(cmd);
+    }
+
+    fn queue(&mut self, cmd: Cmd) {
         if self.cmds.send(cmd).is_err() {
             self.view.lose("Disconnected.".into());
         }
@@ -126,8 +202,10 @@ impl App {
     pub(crate) fn drain(&mut self) {
         let now = Instant::now();
         while let Ok(incoming) = self.incoming.try_recv() {
+            self.sound.hear(&self.view, &incoming);
             self.view.apply(incoming, now);
         }
+        self.sound.play();
         let trading = self.view.you.as_ref().is_some_and(trading);
         if trading && !self.saw_shop {
             self.sheet = Some(Sheet::Inventory);
@@ -159,12 +237,14 @@ impl App {
     }
 
     /// Tab readies the special and Shift+Tab steps the style, while the
-    /// fight bar is up.
+    /// fight bar is up. Neither fires while held arrows walk: Shift is then
+    /// part of the walk, and would turn a special into a change of style.
     fn fight_keyed(&self, key: &Key) -> Option<FightHit> {
-        let size = self.frame_size()?;
-        let you = self.view.you.as_ref()?;
-        fight_bar(&layout(size.width, size.height), you)?;
-        fight_key(key, self.shift_held, you.settings.style)
+        let you = self.view.you.as_ref().filter(|you| fights(you))?;
+        let hit = fight_key(key, self.shift_held, you.settings.style)?;
+        let walking =
+            self.arrows_walk() && self.arrows != HeldArrows::default() && self.may_walk_by_keys();
+        (!self.command_held && !walking).then_some(hit)
     }
 
     fn take_loot(&mut self, spot: LootSpot) {
@@ -247,13 +327,13 @@ impl App {
                     .and_then(|you| you.dialogue.as_ref())
                     .map_or("The shop", |dialogue| dialogue.name.as_str())
                     .to_string();
-                self.view.push_log(Message {
-                    channel: Channel::System,
-                    text: format!(
+                self.view.push_log(Message::new(
+                    Channel::System,
+                    format!(
                         "{shopkeeper} won't buy the {}.",
                         item_title(kind).to_lowercase()
                     ),
-                });
+                ));
             }
             UiAction::Block => {}
         }
@@ -289,6 +369,10 @@ impl App {
                 }
                 _ => self.world_map = false,
             }
+            return;
+        }
+        if let Some(volume) = speaker_click(&layout, self.sound.volume(), position) {
+            self.sound.set_volume(volume);
             return;
         }
         if self.view.you.as_ref().is_some_and(|you| !you.shaped) {
@@ -336,6 +420,10 @@ impl App {
         let bargain = self.view.you.as_ref();
         if let Some(action) = bargain.and_then(|you| trade_action(&layout, you, position)) {
             self.act(action);
+            return;
+        }
+        if let Some(hit) = chat_hit(&layout, &self.view, &self.say, position) {
+            self.click_chat(hit);
             return;
         }
         if let Some(sheet) = button_at(&layout, position) {
@@ -438,6 +526,12 @@ impl App {
         }
         if let Some((x, y)) = station_at(&self.view, &self.camera, focus, view, mouse) {
             self.use_station(x, y);
+            return;
+        }
+        if let Some(npc) =
+            door_at(&self.view, &self.camera, focus, view, mouse).map(|door| door.npc)
+        {
+            self.send(Cmd::Talk { npc });
             return;
         }
         let Some((x, y)) = ground_tile(&self.camera, focus, view, mouse) else {
@@ -610,6 +704,9 @@ impl App {
                 let others = &self.view.others;
                 let (id, _) = actor_at(others, &self.camera, focus, scene, mouse, now, tick)?;
                 others.get(&id).map(|other| (other.tile_x, other.tile_y))
+            })
+            .or_else(|| {
+                door_at(&self.view, &self.camera, focus, scene, mouse).map(|door| (door.x, door.y))
             });
         let Some((x, y)) = picked.or_else(|| ground_tile(&self.camera, focus, scene, mouse)) else {
             return;
@@ -626,19 +723,40 @@ impl App {
         ));
     }
 
-    /// Scrolls the bank's shelves when the pointer is over them.
-    fn scroll_bank(&mut self, rows: f32) -> bool {
+    fn scroll_volume(&mut self, up: f32) -> bool {
+        let (Some(position), Some(size)) = (self.cursor, self.frame_size()) else {
+            return false;
+        };
+        if !speaker_covers(&layout(size.width, size.height), position) {
+            return false;
+        }
+        self.sound.scroll(up);
+        true
+    }
+
+    /// Scrolls the bank's shelves or the quest list, whichever is under the
+    /// pointer.
+    fn scroll_panel(&mut self, rows: f32) -> bool {
         let (Some(position), Some(size)) = (self.cursor, self.frame_size()) else {
             return false;
         };
         let layout = layout(size.width, size.height);
-        let Some(you) = self.view.you.as_ref().filter(|you| banking(you)) else {
+        let Some(you) = self.view.you.as_ref() else {
             return false;
         };
-        if !counter_frame(&layout, you).is_some_and(|frame| frame.contains(position)) {
+        if counter_frame(&layout, you).is_some_and(|frame| frame.contains(position)) {
+            if banking(you) {
+                self.view.bank_desk.scroll_by(&layout, you, rows);
+            }
+            return banking(you);
+        }
+        if self.sheet != Some(Sheet::Quests)
+            || !sheet_frame(&layout, Sheet::Quests, Some(you)).contains(position)
+        {
             return false;
         }
-        self.view.bank_desk.scroll_by(&layout, you, rows);
+        let scroll = self.view.journal_scroll;
+        self.view.journal_scroll = scroll_journal(&layout, you, scroll, rows * QUESTS_PER_NOTCH);
         true
     }
 
@@ -671,10 +789,7 @@ impl App {
                 self.view.destination = Some((x, y));
                 self.send(Cmd::Walk { x, y });
             }
-            MenuAct::Examine(text) => self.view.push_log(Message {
-                channel: Channel::System,
-                text,
-            }),
+            MenuAct::Examine(text) => self.view.push_log(Message::new(Channel::System, text)),
             MenuAct::UseSlot(slot) => self.send(Cmd::Use { slot }),
             MenuAct::Split(slot) => self.send(Cmd::Split { slot }),
             MenuAct::Drop(slot) => self.send(Cmd::Drop { slot }),
@@ -688,8 +803,185 @@ impl App {
         }
     }
 
+    pub(crate) fn key(&mut self, key: &Key, pressed: bool, repeat: bool) {
+        if !(repeat && pressed) && self.arrows.set(key, pressed) {
+            self.walk_by_keys();
+        }
+        if !pressed || arrow(key) {
+            return;
+        }
+        let answer = if self.command_held || !self.say.is_empty() {
+            None
+        } else {
+            self.view
+                .you
+                .as_ref()
+                .and_then(|you| you.dialogue.as_ref())
+                .and_then(|dialogue| dialogue_key(dialogue, key, self.say.is_empty()))
+        };
+        if let Some(answer) = answer {
+            if !repeat {
+                match answer {
+                    DialogueKey::Choose(option) => self.send(Cmd::Choose { option }),
+                    DialogueKey::Close => self.send(Cmd::Close),
+                    DialogueKey::Swallow => {}
+                }
+            }
+            return;
+        }
+        if let Some(hit) = self.fight_keyed(key) {
+            if !repeat {
+                self.fight(hit);
+            }
+            return;
+        }
+        match key {
+            Key::Character(text) if self.command_held && text.eq_ignore_ascii_case("m") => {
+                if !repeat {
+                    self.world_map = !self.world_map;
+                    self.menu = None;
+                }
+            }
+            Key::Character(text) if self.command_held => {
+                let step = match text.as_str() {
+                    "=" | "+" => 1,
+                    "-" | "_" => -1,
+                    "0" => -self.zoom,
+                    _ => 0,
+                };
+                if let Some(window) = &self.window {
+                    let size = window.inner_size();
+                    self.zoom = settle_zoom(
+                        size.width,
+                        size.height,
+                        window.scale_factor(),
+                        self.zoom + step,
+                    );
+                }
+            }
+            Key::Named(NamedKey::Enter) if !repeat && !self.say.trim().is_empty() => {
+                match self.view.chat.enter(&mut self.say) {
+                    Ok(Some(cmd)) => self.send(cmd),
+                    Ok(None) => {}
+                    Err(help) => self.view.push_log(Message::notice(help)),
+                }
+            }
+            Key::Named(NamedKey::Backspace) => {
+                self.say.pop();
+            }
+            Key::Named(NamedKey::Space) => {
+                if !self.say.is_empty() {
+                    self.view.chat.type_text(&mut self.say, " ");
+                }
+            }
+            Key::Named(NamedKey::Escape) if self.menu.is_some() => {
+                self.menu = None;
+            }
+            Key::Named(NamedKey::Escape) if self.world_map => {
+                self.world_map = false;
+            }
+            Key::Named(NamedKey::Escape) => {
+                let (talking, holding) = self.view.you.as_ref().map_or((false, false), |you| {
+                    (you.dialogue.is_some(), !you.stones.is_empty())
+                });
+                if let Some(act) = self.view.you.as_ref().and_then(leave_act) {
+                    self.send(Cmd::Trade { act });
+                } else if talking {
+                    self.send(Cmd::Close);
+                } else if self.say.is_empty() && holding {
+                    self.send(Cmd::Unqueue);
+                } else if self.say.is_empty() {
+                    self.view.chat.audience = Audience::Local;
+                }
+                self.say.clear();
+            }
+            Key::Character(text) if self.say.is_empty() && text.as_str() == "1" && !repeat => {
+                self.send(Cmd::Eat);
+            }
+            Key::Character(text)
+                if self.say.is_empty()
+                    && !repeat
+                    && stone_key(text.as_str()).is_some()
+                    && self.view.you.as_ref().is_some_and(knows_stones) =>
+            {
+                if let Some(element) = stone_key(text.as_str()) {
+                    self.send(Cmd::Stone { element });
+                }
+            }
+            Key::Character(text)
+                if self.say.is_empty()
+                    && !repeat
+                    && shape_key(text.as_str()).is_some()
+                    && self.view.you.as_ref().is_some_and(knows_stones) =>
+            {
+                if let Some(shape) = shape_key(text.as_str()) {
+                    self.send(Cmd::Loose { shape });
+                }
+            }
+            Key::Character(text) => {
+                self.view.chat.type_text(&mut self.say, text);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the arrows walk now. Shift swaps walking and turning the view.
+    fn arrows_walk(&self) -> bool {
+        self.shift_held
+            != self
+                .view
+                .you
+                .as_ref()
+                .is_some_and(|you| you.settings.get(SettingKey::ArrowWalk))
+    }
+
+    /// Walking waits while anything else has the keyboard or covers the ground.
+    fn may_walk_by_keys(&self) -> bool {
+        self.say.is_empty()
+            && !self.command_held
+            && !self.world_map
+            && self.menu.is_none()
+            && self.view.width > 0
+            && self
+                .view
+                .you
+                .as_ref()
+                .is_some_and(|you| you.shaped && you.hp > 0 && you.dialogue.is_none())
+    }
+
+    pub(crate) fn walk_by_keys(&mut self) {
+        if !self.may_walk_by_keys() {
+            self.key_walk.forget();
+            return;
+        }
+        let arrows = if self.arrows_walk() {
+            self.arrows
+        } else {
+            HeldArrows::default()
+        };
+        if let Some((x, y)) = self.key_walk.steer(&self.view, &self.camera, arrows) {
+            self.view.you_focus = None;
+            self.view.destination = Some((x, y));
+            self.queue(Cmd::Walk { x, y });
+        }
+    }
+
+    fn click_chat(&mut self, hit: ChatHit) {
+        match hit {
+            ChatHit::Filter(kind) => self.view.chat.toggle(kind),
+            ChatHit::Channel => self.view.chat.next_channel(),
+            ChatHit::Bar => {}
+        }
+    }
+
     fn redraw(&mut self) {
         self.drain();
+        self.walk_by_keys();
+        let turning = if self.arrows_walk() {
+            HeldArrows::default()
+        } else {
+            self.arrows
+        };
         let Some(size) = self.frame_size() else {
             return;
         };
@@ -716,7 +1008,7 @@ impl App {
         self.scene.scale = scene_scale(size);
         let now = Instant::now();
         self.camera.turn_held(
-            self.arrows,
+            turning,
             now.saturating_duration_since(self.last_frame).as_secs_f32(),
         );
         self.last_frame = now;
@@ -729,6 +1021,7 @@ impl App {
             menu: self.menu.as_ref(),
             drag: self.drag.as_ref().map(|drag| (drag.slot, self.cursor)),
             world_map: self.world_map,
+            volume: self.sound.volume(),
         };
         let mut canvas = Canvas {
             buffer: &mut self.frame,
@@ -796,12 +1089,14 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseWheel { delta, .. } => match delta {
                 MouseScrollDelta::LineDelta(_, y) => {
-                    if !self.scroll_bank(-y) {
+                    if !self.scroll_volume(y) && !self.scroll_panel(-y) {
                         self.camera.zoom(y * 1.15);
                     }
                 }
                 MouseScrollDelta::PixelDelta(offset) => {
-                    if !self.scroll_bank(-offset.y as f32 / 80.0) {
+                    if !self.scroll_volume(offset.y as f32 / 40.0)
+                        && !self.scroll_panel(-offset.y as f32 / 80.0)
+                    {
                         self.camera
                             .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
                     }
@@ -849,142 +1144,22 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
+                self.sound.hide(occluded);
                 self.next_frame = Instant::now();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
                 self.command_held = state.super_key() || state.control_key();
                 self.shift_held = state.shift_key();
-            }
-            WindowEvent::KeyboardInput { event, .. } => {
-                let pressed = event.state == ElementState::Pressed;
-                if self.arrows.set(&event.logical_key, pressed) || !pressed {
-                    return;
-                }
-                let answer = if self.command_held {
-                    None
-                } else {
-                    self.view
-                        .you
-                        .as_ref()
-                        .and_then(|you| you.dialogue.as_ref())
-                        .and_then(|dialogue| {
-                            dialogue_key(dialogue, &event.logical_key, self.say.is_empty())
-                        })
-                };
-                if let Some(answer) = answer {
-                    if !event.repeat {
-                        match answer {
-                            DialogueKey::Choose(option) => self.send(Cmd::Choose { option }),
-                            DialogueKey::Close => self.send(Cmd::Close),
-                            DialogueKey::Swallow => {}
-                        }
-                    }
-                    return;
-                }
-                if !self.command_held {
-                    if let Some(hit) = self.fight_keyed(&event.logical_key) {
-                        if !event.repeat {
-                            self.fight(hit);
-                        }
-                        return;
-                    }
-                }
-                match event.logical_key {
-                    Key::Character(text) if self.command_held && text.eq_ignore_ascii_case("m") => {
-                        if !event.repeat {
-                            self.world_map = !self.world_map;
-                            self.menu = None;
-                        }
-                    }
-                    Key::Character(text) if self.command_held => {
-                        let step = match text.as_str() {
-                            "=" | "+" => 1,
-                            "-" | "_" => -1,
-                            "0" => -self.zoom,
-                            _ => 0,
-                        };
-                        if let Some(window) = &self.window {
-                            let size = window.inner_size();
-                            self.zoom = settle_zoom(
-                                size.width,
-                                size.height,
-                                window.scale_factor(),
-                                self.zoom + step,
-                            );
-                        }
-                    }
-                    Key::Named(NamedKey::Enter) if !event.repeat => {
-                        let text = self.say.trim().to_string();
-                        if !text.is_empty() {
-                            self.send(Cmd::Say { text });
-                            self.say.clear();
-                        }
-                    }
-                    Key::Named(NamedKey::Backspace) => {
-                        self.say.pop();
-                    }
-                    Key::Named(NamedKey::Space) => {
-                        if !self.say.is_empty() && self.say.chars().count() < 80 {
-                            self.say.push(' ');
-                        }
-                    }
-                    Key::Named(NamedKey::Escape) if self.menu.is_some() => {
-                        self.menu = None;
-                    }
-                    Key::Named(NamedKey::Escape) if self.world_map => {
-                        self.world_map = false;
-                    }
-                    Key::Named(NamedKey::Escape) => {
-                        let (talking, holding) =
-                            self.view.you.as_ref().map_or((false, false), |you| {
-                                (you.dialogue.is_some(), !you.stones.is_empty())
-                            });
-                        let leaving = self.view.you.as_ref().and_then(leave_act);
-                        if let Some(act) = leaving {
-                            self.send(Cmd::Trade { act });
-                        } else if talking {
-                            self.send(Cmd::Close);
-                        } else if holding && self.say.is_empty() {
-                            self.send(Cmd::Unqueue);
-                        }
-                        self.say.clear();
-                    }
-                    Key::Character(text)
-                        if self.say.is_empty() && text.as_str() == "1" && !event.repeat =>
-                    {
-                        self.send(Cmd::Eat);
-                    }
-                    Key::Character(text)
-                        if self.say.is_empty()
-                            && !event.repeat
-                            && stone_key(text.as_str()).is_some()
-                            && self.view.you.as_ref().is_some_and(knows_stones) =>
-                    {
-                        if let Some(element) = stone_key(text.as_str()) {
-                            self.send(Cmd::Stone { element });
-                        }
-                    }
-                    Key::Character(text)
-                        if self.say.is_empty()
-                            && !event.repeat
-                            && shape_key(text.as_str()).is_some()
-                            && self.view.you.as_ref().is_some_and(knows_stones) =>
-                    {
-                        if let Some(shape) = shape_key(text.as_str()) {
-                            self.send(Cmd::Loose { shape });
-                        }
-                    }
-                    Key::Character(text) => {
-                        for ch in text.chars() {
-                            if !ch.is_control() && self.say.chars().count() < 80 {
-                                self.say.push(ch);
-                            }
-                        }
-                    }
-                    _ => {}
+                if self.command_held {
+                    self.arrows = HeldArrows::default();
                 }
             }
+            WindowEvent::KeyboardInput { event, .. } => self.key(
+                &event.logical_key,
+                event.state == ElementState::Pressed,
+                event.repeat,
+            ),
             _ => {}
         }
     }

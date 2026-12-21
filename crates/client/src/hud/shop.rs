@@ -45,9 +45,11 @@ pub(crate) fn shop_window(layout: &Layout, dialogue: &Dialogue) -> Option<ShopWi
     let ceiling = message_panel(layout).y - 4;
     let y_top = layout.view_y + (layout.view_h / 8).clamp(8, 72);
     let mut fit = None;
-    for cell in (22..=SHOP_CELL).rev().step_by(2) {
+    let cells = || (22..=SHOP_CELL).rev().step_by(2);
+    let wider = cells().map(|cell| (cell, count));
+    for (cell, most) in cells().map(|cell| (cell, SHOP_COLS)).chain(wider) {
         let room = layout.view_w - 8 - SHOP_PAD * 2 + SHOP_GAP;
-        let cols = count.min(SHOP_COLS).min((room / (cell + SHOP_GAP)).max(1));
+        let cols = count.min(most).min((room / (cell + SHOP_GAP)).max(1));
         let rows = (count + cols - 1) / cols;
         let grid_w = cols * cell + (cols - 1) * SHOP_GAP;
         let grid_h = rows * cell + (rows - 1) * SHOP_GAP;

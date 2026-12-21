@@ -3,7 +3,8 @@ use crate::proto::{Channel, Gear, ItemKind};
 
 use crate::world::items::add_stack;
 use crate::world::npcs::{NpcKind, ID_BANDIT, ID_MARSHAL};
-use crate::world::tests::{boost, pos, world};
+use crate::world::tests::{boost, place, pos, world};
+use crate::world::Intent;
 
 #[test]
 fn walls_reject_the_walk() {
@@ -130,4 +131,24 @@ fn another_players_worn_gear_is_in_the_snapshot() {
         .npcs
         .iter()
         .all(|npc| npc.weapon.is_none() && npc.armor.is_none()));
+}
+
+#[test]
+fn walks_asked_for_one_tile_at_a_time_run_on_without_a_gap() {
+    let mut world = world("steer");
+    let id = world.connect("Ada", "").unwrap().id;
+    place(&mut world, id, 60, 50);
+    world.walk(id, 61, 50);
+    for x in 61..64 {
+        world.step();
+        assert_eq!(pos(&world, id), (x, 50));
+        world.walk(id, x + 2, 50);
+    }
+    world.walk(id, 64, 50);
+    for _ in 0..3 {
+        world.step();
+    }
+    assert_eq!(pos(&world, id), (64, 50));
+    world.walk(id, 64, 50);
+    assert_eq!(world.players[&id].intent, Intent::None);
 }

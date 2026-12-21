@@ -6,6 +6,14 @@ use crate::world::World;
 
 impl World {
     pub(crate) fn talk_hob(&mut self, id: u64, npc_id: u64) {
+        if self.side(id, QuestId::Harvest) == SideStage::Done {
+            self.open_shop(id, npc_id, "Hob", "Bread's on, and I'll take fish.");
+            return;
+        }
+        if let Some((text, options)) = self.hob_water_menu(id) {
+            self.say_menu(id, npc_id, "Hob", &text, &options);
+            return;
+        }
         let stage = self.side(id, QuestId::Hides);
         let hides = self.items(id, ItemKind::Hide);
         let (text, options): (&str, &[&str]) = match stage {
@@ -27,6 +35,9 @@ impl World {
     }
 
     pub(crate) fn choose_hob(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_hob_water(id, choice) {
+            return;
+        }
         match choice {
             "What's wrong?" => self.say_menu(
                 id,
@@ -74,6 +85,10 @@ impl World {
     }
 
     pub(crate) fn talk_bram(&mut self, id: u64, npc_id: u64) {
+        if let Some((text, options)) = self.bram_camp_menu(id) {
+            self.say_menu(id, npc_id, "Bram", &text, &options);
+            return;
+        }
         let stage = self.side(id, QuestId::Lantern);
         let lantern = self.items(id, ItemKind::Lantern) > 0;
         let (text, options): (&str, &[&str]) = match stage {
@@ -91,6 +106,9 @@ impl World {
     }
 
     pub(crate) fn choose_bram(&mut self, id: u64, npc_id: u64, choice: &str) {
+        if self.choose_bram_camp(id, npc_id, choice) {
+            return;
+        }
         match choice {
             "What do you need?" => self.say_menu(
                 id,

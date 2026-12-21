@@ -119,7 +119,7 @@ impl World {
                 npc.id != first
                     && npc.alive
                     && npc.kind.hostile()
-                    && self.may_meet(id, npc.kind)
+                    && self.may_face(id, npc)
                     && map::chebyshev((player.x, player.y), (npc.x, npc.y)) <= MELEE
             })
             .min_by_key(|npc| (npc.target != Some(id), npc.id))

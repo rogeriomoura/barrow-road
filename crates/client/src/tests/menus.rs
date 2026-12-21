@@ -1,6 +1,8 @@
 use std::time::Instant;
 
-use barrow_proto::proto::{Gear, ItemKind, Recipe, Skill, SkillState, SlotState};
+use barrow_proto::proto::{
+    Gear, ItemKind, QuestId, Recipe, SelfView, SideStage, Skill, SkillState, SlotState,
+};
 use winit::dpi::PhysicalPosition;
 
 use crate::hud::equipment::{gear_parts, stat_summary};
@@ -8,7 +10,7 @@ use crate::hud::inventory::{bag_menu, release_action, UiAction};
 use crate::hud::menus::{open_menu, tile_menu, MenuAct, MenuRow};
 use crate::layout::SAY_BAND;
 use crate::tests::{
-    field_with_a_wall, ned_dialogue, pile, shopper, shopping_hides_craft, standing,
+    field_with_a_wall, ned_dialogue, pile, shopper, shopping_hides_craft, side, standing,
 };
 use crate::theme::{DIM, INK};
 
@@ -31,6 +33,7 @@ fn a_tile_menu_lists_everyone_standing_there() {
             "Examine Hob",
             "Attack Wolf",
             "Examine Wolf",
+            "Trade with Bob",
             "Examine Bob",
             "Take Bone",
             "Examine Bone",
@@ -368,4 +371,29 @@ fn gear_hover_lists_its_bonuses_class_and_need() {
         }),
         "+1 melee acc, +2 melee str"
     );
+}
+
+#[test]
+fn eels_offer_smoking_only_once_dorr_has_a_rack() {
+    let mut you = shopper(None);
+    for (index, kind) in [(4, ItemKind::Eel), (5, ItemKind::SmokedEel)] {
+        you.slots.push(SlotState {
+            index,
+            kind,
+            count: 1,
+            tier: 0,
+            grade: 0,
+        });
+    }
+    let labels = |you: &SelfView, slot: u8| -> Vec<String> {
+        bag_menu(you, slot).iter().map(MenuRow::plain).collect()
+    };
+    assert!(!labels(&you, 4).contains(&"Smoke the eel".to_string()));
+    you.journal
+        .push(side(QuestId::Smokerack, SideStage::Accepted));
+    assert!(!labels(&you, 4).contains(&"Smoke the eel".to_string()));
+    you.journal.pop();
+    you.journal.push(side(QuestId::Smokerack, SideStage::Done));
+    assert!(labels(&you, 4).contains(&"Smoke the eel".to_string()));
+    assert_eq!(labels(&you, 5)[0], "Eat smoked eel");
 }

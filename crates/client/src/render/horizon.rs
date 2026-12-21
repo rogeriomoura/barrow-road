@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use barrow_proto::ground;
 
 use crate::math::{add, cross, dot, normalize, scale, sub, P3};
-use crate::render::materials::{mean_color, value_noise};
+use crate::render::materials::{mean_color, tile_mean, value_noise};
 use crate::render::painter::{draw_prism, Painter};
 use crate::render::raster::{light_at, Lens, Material, Paint};
 use crate::render::scenery::{house_origin, house_tones};
@@ -296,7 +296,7 @@ fn tile_tone(view: &View, x: i32, y: i32, near: bool) -> u32 {
     }
     let ch = view.tile_at(x, y);
     if near && matches!(ch, 'W' | 'K' | 'H' | 'p' | 'R' | 'Q') {
-        return mean_color(floor_under(view, x, y));
+        return tile_mean(floor_under(view, x, y), x, y);
     }
     match ch {
         '#' if x == 0 || y == 0 || x == view.width - 1 || y == view.height - 1 => {
@@ -311,8 +311,7 @@ fn tile_tone(view: &View, x: i32, y: i32, near: bool) -> u32 {
         'R' => 0x5d5853,
         'Q' => mean_color(Material::Rock),
         _ if is_water(ch) => WATER,
-        _ if ground::tree_tier(ch).is_some() => mean_color(Material::Grass),
-        _ => floor_material(view, x, y).map_or(mean_color(Material::Grass), mean_color),
+        _ => tile_mean(floor_material(view, x, y).unwrap_or(Material::Grass), x, y),
     }
 }
 

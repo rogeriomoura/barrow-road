@@ -3,12 +3,14 @@ use std::time::Instant;
 use barrow_proto::ground;
 use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage, Skill};
 use barrow_proto::quests::{
-    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, BONES_TO_REST, ROPE_HIDES, ROPE_LOGS,
-    WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER, WARD_BONES, WARD_HERBS, WATCH_MAIL_TIER,
-    WOLVES_TO_CULL,
+    can_start, progress_in, still_to_ask, ASKED_ANSEL, ASKED_NELL, ASKED_ROWAN, BELLOWS_HIDES,
+    BELLOWS_LOGS, BONES_TO_REST, EELS_FOR_NIM, HARVEST_EELS, HARVEST_FISH, RACK_HIDES, RACK_LOGS,
+    ROPE_HIDES, ROPE_LOGS, WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER, WARD_BONES, WARD_HERBS,
+    WATCH_MAIL_TIER, WOLVES_TO_CULL,
 };
 
 use crate::camera::Camera;
+use crate::hud::doors::door_marks;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{scene_to_window, HitBox, Layout, Viewport};
 use crate::view::View;
@@ -44,6 +46,9 @@ pub(crate) fn paint_quest_marks(
             .map(|rect| (rect, mark))
         })
         .collect();
+    marks.extend(door_marks(view).into_iter().filter_map(|(spot, mark)| {
+        quest_mark_box(layout, camera, focus, viewport, spot, time_secs).map(|rect| (rect, mark))
+    }));
     marks.sort_by_key(|(rect, _)| rect.w);
     for (rect, mark) in marks {
         paint_icon(Picture::Mark(mark), rect);
@@ -115,33 +120,56 @@ pub(crate) fn giver(kind: &str, name: &str) -> String {
 }
 
 pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
+    let letter = carried(you, ItemKind::Letter) > 0;
     let after = |id: QuestId| journal_stage(you, id) == SideStage::Done;
     match kind {
         "marshal" => match you.quest {
             QuestStage::NotStarted | QuestStage::TurnedIn => Some(QuestMark::Available),
             QuestStage::SealFound | QuestStage::CaptainDown => Some(QuestMark::TurnIn),
-            QuestStage::Done => marshal_forge_mark(you),
+            QuestStage::Done => foremost([marshal_forge_mark(you), marshal_seal_mark(you)]),
             _ => None,
         },
+        "quarryhand" if letter && awaited(you, QuestId::Letter).is_some() => {
+            Some(QuestMark::TurnIn)
+        }
         "quarryhand" => match journal_stage(you, QuestId::DeepCut) {
             SideStage::NotStarted => offered(you, QuestId::DeepCut),
             SideStage::Accepted => (carried(you, ItemKind::Coal) > 0).then_some(QuestMark::TurnIn),
             SideStage::Done => None,
         },
-        "nell" => goods_offer(
-            you,
-            QuestId::Rope,
-            &[(ItemKind::Hide, ROPE_HIDES), (ItemKind::Log, ROPE_LOGS)],
-        ),
-        "rowan" => match progress_in(&you.journal, QuestId::Wolves).map(|p| (p.stage, p.count)) {
-            None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::Wolves),
-            Some((SideStage::Accepted, felled)) => {
-                (felled >= WOLVES_TO_CULL).then_some(QuestMark::TurnIn)
-            }
-            Some((SideStage::Done, _)) => None,
-        },
-        "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
-        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
+        "nell" => foremost([
+            goods_offer(
+                you,
+                QuestId::Rope,
+                &[(ItemKind::Hide, ROPE_HIDES), (ItemKind::Log, ROPE_LOGS)],
+            ),
+            tally_ask(you, ASKED_NELL),
+        ]),
+        "rowan" => foremost([rowan_mark(you), tally_ask(you, ASKED_ROWAN)]),
+        "carter" => tally_ask(you, ASKED_ANSEL).or_else(|| awaited(you, QuestId::Carter)),
+        "shop" => {
+            let mark = carried(you, ItemKind::Seal) + carried(you, ItemKind::Rubbing) > 0;
+            awaited(you, QuestId::Seal).filter(|_| mark)
+        }
+        "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3)
+            .or_else(|| step_offer(you, QuestId::Millrace))
+            .or_else(|| {
+                goods_offer(
+                    you,
+                    QuestId::Harvest,
+                    &[
+                        (ItemKind::SmokedEel, HARVEST_EELS),
+                        (ItemKind::CookedFish, HARVEST_FISH),
+                    ],
+                )
+            }),
+        "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1).or_else(|| {
+            foremost([
+                goods_offer(you, QuestId::Ledger, &[(ItemKind::Ledger, 1)]),
+                step_offer(you, QuestId::Letter)
+                    .filter(|mark| *mark == QuestMark::Available || letter),
+            ])
+        }),
         "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2).or_else(|| {
             goods_offer(
                 you,
@@ -176,11 +204,18 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
                     .flatten()
             })
             .or_else(|| sela_forge_mark(you)),
-        "fisher" => count_offer(you, QuestId::Catch, ItemKind::Fish, 3).or_else(|| {
-            after(QuestId::Catch)
-                .then(|| count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
-                .flatten()
-        }),
+        "fisher" => count_offer(you, QuestId::Catch, ItemKind::Fish, 3)
+            .or_else(|| {
+                after(QuestId::Catch)
+                    .then(|| count_offer(you, QuestId::Supper, ItemKind::CookedFish, 3))
+                    .flatten()
+            })
+            .or_else(|| goods_offer(you, QuestId::Eels, &[(ItemKind::Eel, EELS_FOR_NIM)])),
+        "pondhand" => goods_offer(
+            you,
+            QuestId::Smokerack,
+            &[(ItemKind::Log, RACK_LOGS), (ItemKind::Hide, RACK_HIDES)],
+        ),
         _ => None,
     }
 }
@@ -277,6 +312,46 @@ fn marshal_forge_mark(you: &SelfView) -> Option<QuestMark> {
             .then_some(QuestMark::TurnIn),
         SideStage::Done => None,
     }
+}
+
+fn rowan_mark(you: &SelfView) -> Option<QuestMark> {
+    match progress_in(&you.journal, QuestId::Wolves).map(|p| (p.stage, p.count)) {
+        None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::Wolves),
+        Some((SideStage::Accepted, felled)) => {
+            (felled >= WOLVES_TO_CULL).then_some(QuestMark::TurnIn)
+        }
+        Some((SideStage::Done, _)) => None,
+    }
+}
+
+/// Someone a quest wants spoken to, while it is still at its first step.
+fn awaited(you: &SelfView, id: QuestId) -> Option<QuestMark> {
+    progress_in(&you.journal, id)
+        .filter(|progress| progress.stage == SideStage::Accepted && progress.step == 0)
+        .map(|_| QuestMark::TurnIn)
+}
+
+fn tally_ask(you: &SelfView, who: u32) -> Option<QuestMark> {
+    awaited(you, QuestId::Tally).filter(|_| {
+        progress_in(&you.journal, QuestId::Tally).is_some_and(|tally| tally.count & who == 0)
+    })
+}
+
+fn marshal_seal_mark(you: &SelfView) -> Option<QuestMark> {
+    let tally = match progress_in(&you.journal, QuestId::Tally) {
+        Some(tally) if tally.stage == SideStage::Accepted => still_to_ask(tally.count)
+            .next()
+            .is_none()
+            .then_some(QuestMark::TurnIn),
+        Some(tally) if tally.stage == SideStage::Done => None,
+        _ => offered(you, QuestId::Tally),
+    };
+    foremost([
+        step_offer(you, QuestId::Seal),
+        tally,
+        goods_offer(you, QuestId::Ambush, &[(ItemKind::Orders, 1)]),
+        step_offer(you, QuestId::Carter),
+    ])
 }
 
 fn gear_offer(you: &SelfView, id: QuestId, kind: ItemKind, min_tier: u8) -> Option<QuestMark> {

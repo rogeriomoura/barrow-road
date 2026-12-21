@@ -120,7 +120,7 @@ impl World {
             .filter(|npc| {
                 npc.alive
                     && npc.kind.hostile()
-                    && self.may_meet(id, npc.kind)
+                    && self.may_face(id, npc)
                     && map::chebyshev(at, (npc.x, npc.y)) <= SPRAY_REACH
             })
             .map(|npc| (npc.id, npc.kind))

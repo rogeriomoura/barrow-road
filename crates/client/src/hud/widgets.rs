@@ -1,3 +1,4 @@
+use crate::hud::minimap::BRASS;
 use crate::layout::HitBox;
 use crate::text::{draw_text_bold, hide_text_under, LINE};
 use crate::theme::{
@@ -162,6 +163,26 @@ pub(crate) fn paint_meter(canvas: &mut Canvas, rect: HitBox, fraction: f32, fill
         };
         fill_rect(canvas, inner.x, inner.y + row, filled, 1, color);
     }
+}
+
+pub(crate) const SCROLLBAR_W: i32 = 5;
+
+/// A bar beside a list too long for its panel, showing which of `total` rows
+/// are in sight: `shown` of them, from `first` on.
+pub(crate) fn paint_scrollbar(
+    canvas: &mut Canvas,
+    track: HitBox,
+    (first, shown, total): (i32, i32, i32),
+) {
+    paint_well(canvas, track);
+    fill_rect(
+        canvas,
+        track.x + 1,
+        track.y + track.h * first / total + 1,
+        track.w - 2,
+        track.h * shown / total - 2,
+        BRASS,
+    );
 }
 
 pub(crate) fn inset(rect: HitBox, by: i32) -> HitBox {

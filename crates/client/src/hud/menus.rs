@@ -9,6 +9,7 @@ use barrow_proto::trade::TradeAct;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::Camera;
+use crate::hud::doors::door_rows;
 use crate::hud::hover::{loot_name, HoverLabel};
 use crate::hud::minimap::BRASS;
 use crate::hud::quest_marks::carried;
@@ -169,6 +170,7 @@ fn examine_actor(kind: &str, name: &str) -> String {
         "bear" => "A brown bear at the forest edge. It wants to be left alone.".into(),
         "barrow spider" => "It nests in the black seam beside the barrow.".into(),
         "barrow wight" => "Old bones in rusted mail. It will not let the barrow's coal go.".into(),
+        "lieutenant" => "Vask carried the captain's orders. Now he carries them out.".into(),
         "hollow thane" => {
             "Lord of the mound, dug up and angry. His reach mends him; step away from it.".into()
         }
@@ -177,6 +179,7 @@ fn examine_actor(kind: &str, name: &str) -> String {
         "miller" => "Hob keeps the mill.".into(),
         "shop" => "Ned sells from his stall.".into(),
         "banker" => "Maren keeps the town's strongboxes, and the keys.".into(),
+        "carter" => "Ansel runs the cart yard. Chalk on his cuffs.".into(),
         "apothecary" => "Willa mixes draughts.".into(),
         "hermit" => "Oss keeps apart from the town.".into(),
         "scout" => "Bram watches the north road.".into(),
@@ -205,6 +208,8 @@ fn examine_change(change: WorldChange) -> (&'static str, &'static str) {
         WorldChange::Locket => ("Locket", "Oss's locket hangs where he can see it."),
         WorldChange::Waymark => ("Waystone", "The waystone bears a fresh mark."),
         WorldChange::Ward => ("Waystone", "The waystone is awake. It hums."),
+        WorldChange::Sluice => ("Sluice", "Four logs brace the gate. The race runs full."),
+        WorldChange::Harvest => ("Mill hall", "The hall is lit, and it smells of bread."),
         WorldChange::Banner => ("Banner", "A banner for a quiet valley."),
     }
 }
@@ -229,6 +234,9 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::Coal => "Coal. Iron needs it to become steel.",
         ItemKind::Fish => "A fish, still wet.",
         ItemKind::CookedFish => "A fish, cooked through.",
+        ItemKind::Eel => "An eel, slick and still turning.",
+        ItemKind::SmokedEel => "Smoked eel, dark and oily. It keeps for weeks.",
+        ItemKind::Bread => "A round loaf from Hob's oven, still warm.",
         ItemKind::Bar => "A bar of bronze. Hammer it at an anvil.",
         ItemKind::IronBar => "A bar of iron. Hammer it at an anvil.",
         ItemKind::SteelBar => "A bar of steel. Hammer it at an anvil.",
@@ -244,6 +252,10 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::HideChaps => "Hide chaps, laced at the hip.",
         ItemKind::WardPaste => "Ground bone and herb. It smells of wet stone. Not food.",
         ItemKind::ThaneRing => "Grave gold, cold however long you hold it.",
+        ItemKind::Rubbing => "The seal's mark, in charcoal on paper.",
+        ItemKind::Ledger => "The captain's book. Cart days, page after page.",
+        ItemKind::Orders => "Orders for Vask, in a carter's hand.",
+        ItemKind::Letter => "A folded letter, sealed with green wax. Not yours to read.",
     }
 }
 
@@ -253,6 +265,7 @@ fn resource_title(node: &ResourceView) -> String {
         ResourceKind::Tree => format!("{} tree", capitalized(wood_word(node.tier))),
         ResourceKind::Rock if node.down => "Spent rock".into(),
         ResourceKind::Rock => format!("{} rock", capitalized(ore_word(node.tier))),
+        ResourceKind::Fishing if node.tier > 0 => "Eel water".into(),
         ResourceKind::Fishing => "Fishing spot".into(),
     }
 }
@@ -297,6 +310,9 @@ fn resource_text(node: &ResourceView) -> String {
             2 => "Rust-dark iron. Needs level 15 Mining.".into(),
             _ => "A black seam of coal. Needs level 30 Mining.".into(),
         },
+        ResourceKind::Fishing if node.tier > 0 => {
+            "Eels turn under the surface. Needs level 15 Fishing.".into()
+        }
         ResourceKind::Fishing => "Fish break the surface here.".into(),
     }
 }
@@ -322,6 +338,7 @@ fn resource_rows(node: &ResourceView) -> Vec<MenuRow> {
     let action = match node.kind {
         ResourceKind::Tree => vec![("Chop ".into(), INK), (name, color)],
         ResourceKind::Rock => vec![("Mine ".into(), INK), (name, color)],
+        ResourceKind::Fishing if node.tier > 0 => vec![("Fish ".into(), INK), (name, color)],
         ResourceKind::Fishing => vec![("Fish".into(), INK)],
     };
     vec![
@@ -525,6 +542,7 @@ pub(crate) fn tile_menu(view: &View, x: i32, y: i32, now: Instant) -> Vec<MenuRo
     for node in nodes {
         rows.extend(resource_rows(node));
     }
+    rows.extend(door_rows(&view.doors, (x, y)));
     let stones = view
         .you
         .as_ref()

@@ -1,7 +1,8 @@
 use barrow_proto::proto::{QuestId, QuestProgress, QuestStage, SelfView, SideStage};
 
 use barrow_proto::quests::{
-    progress_in, DEEP_CUT_COAL, THANE_DOWN, WARDEN_MARKED, WOKEN, WOLVES_TO_CULL,
+    progress_in, still_to_ask, DEEP_CUT_COAL, LEDGER_FOUND, LETTER_ANSWERED, MARK_READ,
+    ORDERS_HELD, RATS_TO_CLEAR, THANE_DOWN, VASK_DOWN, WARDEN_MARKED, WOKEN, WOLVES_TO_CULL,
 };
 
 use crate::hud::quest_marks::quest_objective;
@@ -15,7 +16,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 23] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 33] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -75,6 +76,40 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 23] = [
         "thane",
         "put down the Hollow Thane in the crypt",
     ),
+    (QuestId::Millrace, "millrace", "kill rats by the mill"),
+    (
+        QuestId::Eels,
+        "eels",
+        "four eels from the east pond for Nim",
+    ),
+    (
+        QuestId::Smokerack,
+        "smokerack",
+        "five logs and a hide for Dorr at the pond",
+    ),
+    (
+        QuestId::Harvest,
+        "harvest",
+        "three smoked eels and two cooked fish for Hob",
+    ),
+    (QuestId::Seal, "seal", "show the seal's mark to Ned"),
+    (
+        QuestId::Ledger,
+        "ledger",
+        "search by the captain's tent, east of Bram's fire",
+    ),
+    (QuestId::Tally, "tally", "ask about the cart days"),
+    (
+        QuestId::Ambush,
+        "ambush",
+        "wait on the south track, where the hideout path meets it",
+    ),
+    (QuestId::Carter, "carter", "confront Ansel in the square"),
+    (
+        QuestId::Letter,
+        "letter",
+        "carry Bram's letter to Tam at the quarry",
+    ),
 ];
 
 fn objective(progress: &QuestProgress, base: &str) -> String {
@@ -85,12 +120,41 @@ fn objective(progress: &QuestProgress, base: &str) -> String {
         }
         QuestId::Wolves if progress.count >= WOLVES_TO_CULL => "tell Rowan it is quiet".into(),
         QuestId::Wolves => format!("{base} ({}/{WOLVES_TO_CULL})", progress.count),
+        QuestId::Millrace if progress.step >= WOKEN => "tell Hob the gate is braced".into(),
+        QuestId::Millrace if progress.count >= RATS_TO_CLEAR => {
+            "stand at the sluice north of the mill with four logs".into()
+        }
+        QuestId::Millrace => format!("{base} ({}/{RATS_TO_CLEAR})", progress.count),
         QuestId::Waystone | QuestId::Wake if progress.step >= WOKEN => {
             "tell Pellin at the chapel".into()
         }
         QuestId::Thane if progress.step >= THANE_DOWN => "bring the Thane's ring to Oss".into(),
+        QuestId::Seal if progress.step >= MARK_READ => "tell the Marshal whose mark it is".into(),
+        QuestId::Ledger if progress.step >= LEDGER_FOUND => {
+            "bring the captain's ledger to Bram".into()
+        }
+        QuestId::Tally => tally_objective(progress.count),
+        QuestId::Ambush if progress.step >= ORDERS_HELD => {
+            "bring Vask's orders to the Marshal".into()
+        }
+        QuestId::Ambush if progress.step >= VASK_DOWN => {
+            "take Vask's orders from the south track".into()
+        }
+        QuestId::Carter if progress.step > 0 => "tell the Marshal how it ended".into(),
+        QuestId::Letter if progress.step >= LETTER_ANSWERED => "bring Tam's reply to Bram".into(),
         QuestId::Stones if progress.step >= 1 => "tell Oss the spark ran through".into(),
         _ => base.into(),
+    }
+}
+
+fn tally_objective(count: u32) -> String {
+    let left: Vec<&str> = still_to_ask(count).collect();
+    match left.split_last() {
+        None => "tell the Marshal what Nell saw".into(),
+        Some((last, [])) => format!("ask {last} about the cart days"),
+        Some((last, rest)) => {
+            format!("ask {} and {last} about the cart days", rest.join(", "))
+        }
     }
 }
 

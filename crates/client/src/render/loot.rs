@@ -279,6 +279,37 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 flat(0x3fb8a4),
             );
         }
+        ItemKind::Rubbing | ItemKind::Orders | ItemKind::Letter => {
+            draw_block(
+                p,
+                at(0.0, 0.0, 0.006),
+                axes,
+                k3((0.075, 0.095, 0.004)),
+                cloth(0xe6dcc0),
+            );
+            let mark = match spot.kind {
+                ItemKind::Rubbing => 0x6a645c,
+                ItemKind::Letter => 0x3f7a3a,
+                _ => 0x9a2a22,
+            };
+            draw_block(
+                p,
+                at(0.02, 0.02, 0.012),
+                axes,
+                k3((0.028, 0.028, 0.003)),
+                flat(mark),
+            );
+        }
+        ItemKind::Ledger => {
+            for (z, half, color) in [
+                (0.01, (0.1, 0.13, 0.007), 0x552a1a),
+                (0.032, (0.09, 0.12, 0.016), 0xe8dcbc),
+                (0.055, (0.1, 0.13, 0.007), 0x8a482c),
+                (0.064, (0.05, 0.03, 0.003), 0xd8c08a),
+            ] {
+                draw_block(p, at(0.0, 0.0, z), axes, k3(half), cloth(color));
+            }
+        }
         ItemKind::Locket => {
             draw_ellipsoid(
                 p,
@@ -484,6 +515,49 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 FULL_TURN,
                 cloth(0x4e7480),
             );
+        }
+        ItemKind::Bread => {
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.04),
+                axes,
+                k3((0.11, 0.075, 0.055)),
+                (9, 4),
+                FULL_TURN,
+                cloth(0xc8863a),
+            );
+            for slash in [-0.045, 0.0, 0.045] {
+                draw_ellipsoid(
+                    p,
+                    at(slash, 0.0, 0.084),
+                    axes,
+                    k3((0.01, 0.035, 0.012)),
+                    (5, 2),
+                    FULL_TURN,
+                    cloth(0xf2d49a),
+                );
+            }
+        }
+        ItemKind::Eel | ItemKind::SmokedEel => {
+            let skin = cloth(if spot.kind == ItemKind::Eel {
+                0x3c5142
+            } else {
+                0x8a4a20
+            });
+            for step in 0..17 {
+                let along = step as f32 / 16.0;
+                let bend = (along * std::f32::consts::TAU).sin() * 0.05;
+                let thick = 0.014 + along * 0.014;
+                draw_ellipsoid(
+                    p,
+                    at(along * 0.26 - 0.13, bend, 0.026),
+                    axes,
+                    k3((0.026, thick, thick)),
+                    (6, 3),
+                    FULL_TURN,
+                    skin,
+                );
+            }
         }
         ItemKind::CookedFish => {
             draw_ellipsoid(

@@ -1215,8 +1215,23 @@ impl Mound {
         let u = (x - self.center.0) / self.axes.0;
         let v = (y - self.center.1) / self.axes.1;
         let dome = (1.0 - u * u - v * v).max(0.0).powf(0.65);
-        let taper = (near / 0.9).min(1.0);
-        MOUND_HIGH * (0.12 + 0.88 * dome) * taper * taper * (3.0 - 2.0 * taper)
+        const REACH: f32 = 1.3;
+        let share = |low: i32, at: f32| {
+            let low = low as f32;
+            ((at + REACH).min(low + 1.0) - (at - REACH).max(low)).max(0.0) / (2.0 * REACH)
+        };
+        let mut within = 0.0;
+        for oy in ty - 2..=ty + 2 {
+            for ox in tx - 2..=tx + 2 {
+                if matches!(view.tile_at(ox, oy), 'b' | '@') {
+                    within += share(ox, x) * share(oy, y);
+                }
+            }
+        }
+        let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+        let slope = ease(((within - 0.32) / 0.6).clamp(0.0, 1.0));
+        let kerb = (near / 0.3).min(1.0);
+        MOUND_HIGH * (0.12 + 0.88 * dome) * slope * kerb
     }
 }
 
@@ -1242,16 +1257,18 @@ fn draw_mound(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
     let height = |px: f32, py: f32| surface_at(px, py) + mound.rise(view, px, py);
     let n = MOUND_STEPS;
     let step = 1.0 / n as f32;
+    let heights: [[f32; MOUND_STEPS + 3]; MOUND_STEPS + 3] = std::array::from_fn(|j| {
+        std::array::from_fn(|i| height(xf + (i as f32 - 1.0) * step, yf + (j as f32 - 1.0) * step))
+    });
     let mut grid = [[((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)); MOUND_STEPS + 1]; MOUND_STEPS + 1];
     for (j, row) in grid.iter_mut().enumerate() {
         for (i, cell) in row.iter_mut().enumerate() {
             let (px, py) = (xf + i as f32 * step, yf + j as f32 * step);
-            let z = height(px, py);
-            let e = 0.12;
-            let dx = height(px + e, py) - height(px - e, py);
-            let dy = height(px, py + e) - height(px, py - e);
-            let light = light_at(normalize((-dx, -dy, 2.0 * e)));
-            let lift = mound.rise(view, px, py) / MOUND_HIGH;
+            let z = heights[j + 1][i + 1];
+            let dx = heights[j + 1][i + 2] - heights[j + 1][i];
+            let dy = heights[j + 2][i + 1] - heights[j][i + 1];
+            let light = light_at(normalize((-dx, -dy, 2.0 * step)));
+            let lift = (z - surface_at(px, py)) / MOUND_HIGH;
             let patch = hashf((px * 4.0) as i32, (py * 4.0) as i32, 31) - 0.5;
             let tint = (
                 1.0 + 0.05 * lift + patch * 0.06,

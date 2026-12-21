@@ -1,6 +1,7 @@
 use std::io;
 
 use barrow_proto::casting::{Element, Shape};
+use barrow_proto::chat::Audience;
 use barrow_proto::gear::GearSlot;
 use barrow_proto::proto::{Appearance, ClientMsg, Gear, ItemKind, Recipe, ServerMsg};
 use barrow_proto::settings::SettingKey;
@@ -11,6 +12,7 @@ use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
+#[derive(Debug, PartialEq)]
 pub(crate) enum Cmd {
     Walk { x: i32, y: i32 },
     Attack { npc: u64 },
@@ -39,6 +41,7 @@ pub(crate) enum Cmd {
     Recall { mix: Vec<Element> },
     Deposit { slot: u8, count: u32 },
     Withdraw { piece: Gear, count: u32 },
+    Speak { to: Audience, text: String },
     Style { style: FightStyle },
     Special,
     Trade { act: TradeAct },
@@ -158,6 +161,7 @@ async fn net_loop(
                     Cmd::Recall { mix } => ClientMsg::Recall { mix },
                     Cmd::Deposit { slot, count } => ClientMsg::Deposit { slot, count },
                     Cmd::Withdraw { piece, count } => ClientMsg::Withdraw { piece, count },
+                    Cmd::Speak { to, text } => ClientMsg::Speak { to, text },
                     Cmd::Style { style } => ClientMsg::Style { style },
                     Cmd::Special => ClientMsg::Special,
                     Cmd::Trade { act } => ClientMsg::Trade { act },

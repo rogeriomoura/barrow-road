@@ -6,8 +6,8 @@ use winit::dpi::PhysicalPosition;
 
 use crate::hud::buttons::hud_buttons;
 use crate::hud::equipment::{equipment_chrome, signed, stat_cells, you_stats};
-use crate::hud::inventory::{item_hover, ui_action, UiAction};
-use crate::hud::journal::{journal_chrome, quest_title};
+use crate::hud::inventory::{hover_at, item_hover, ui_action, UiAction};
+use crate::hud::journal::{journal_chrome, journal_entries, quest_title, scroll_journal};
 use crate::hud::minimap::map_chrome;
 use crate::hud::popups::drop_skill;
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
@@ -142,14 +142,14 @@ fn the_skill_grid_holds_every_skill_and_hover_names_it() {
 
 #[test]
 fn the_quest_list_groups_quests_by_state_and_colours_them() {
-    let layout = layout(1100, 760);
+    let layout = layout(1100, 960);
     let mut you = shopper(None);
     you.quest = QuestStage::SealFound;
     you.journal = vec![
         QuestProgress::new(QuestId::Hides, SideStage::Done),
         QuestProgress::new(QuestId::Timber, SideStage::Accepted),
     ];
-    let chrome = journal_chrome(&layout, Some(&you));
+    let chrome = journal_chrome(&layout, Some(&you), 0.0);
     let headings: Vec<&str> = chrome
         .rows
         .iter()
@@ -190,6 +190,62 @@ fn the_quest_list_groups_quests_by_state_and_colours_them() {
         )),
         "Now: Six logs for Holt"
     );
+}
+
+#[test]
+fn the_quest_list_scrolls_to_every_quest_in_a_small_window() {
+    let layout = layout(720, 480);
+    let mut you = shopper(None);
+    you.journal = vec![QuestProgress::new(QuestId::Timber, SideStage::Accepted)];
+    let top = journal_chrome(&layout, Some(&you), 0.0);
+    assert!(top.hidden > 0);
+    assert_eq!(top.first, 0);
+    let mut seen: Vec<String> = Vec::new();
+    let mut scroll = 0.0;
+    loop {
+        let chrome = journal_chrome(&layout, Some(&you), scroll);
+        assert_eq!(chrome.frame, top.frame);
+        for row in &chrome.rows {
+            assert!(chrome.frame.contains(center(row.hit)));
+            if !row.heading && !seen.contains(&row.title) {
+                seen.push(row.title.clone());
+            }
+        }
+        let next = scroll_journal(&layout, &you, scroll, 3.0);
+        if next == scroll {
+            break;
+        }
+        scroll = next;
+    }
+    assert_eq!(seen.len(), journal_entries(Some(&you)).len());
+    let end = journal_chrome(&layout, Some(&you), scroll);
+    assert_eq!(end.first, end.hidden);
+    let last = end.rows.last().unwrap();
+    assert_eq!(last.title, "A Letter to Tam");
+    assert_eq!(
+        hover_text(hover_at(
+            &layout,
+            &you,
+            Some(Sheet::Quests),
+            scroll,
+            center(last.hit)
+        )),
+        "Carry Bram's letter to Tam at the quarry"
+    );
+    assert_eq!(scroll_journal(&layout, &you, scroll, -500.0), 0.0);
+    assert_eq!(
+        scroll_journal(&layout, &you, 9000.0, -1.0),
+        end.hidden as f32 - 1.0
+    );
+}
+
+#[test]
+fn a_quest_list_that_fits_does_not_scroll() {
+    let layout = layout(1600, 1400);
+    let you = shopper(None);
+    let chrome = journal_chrome(&layout, Some(&you), 5.0);
+    assert_eq!((chrome.first, chrome.hidden), (0, 0));
+    assert_eq!(scroll_journal(&layout, &you, 0.0, 3.0), 0.0);
 }
 
 #[test]

@@ -6,6 +6,7 @@ use crate::quests::{
 
 use crate::world::crafting::{grade_name, metal_name};
 use crate::world::npcs::ID_MARSHAL;
+use crate::world::quests::bram::BRAM_WROTE;
 use crate::world::quests::Lend;
 use crate::world::quests::Line;
 use crate::world::World;
@@ -224,6 +225,10 @@ impl World {
     }
 
     pub(crate) fn talk_tam(&mut self, id: u64, npc_id: u64) {
+        if self.brings_tam_a_letter(id) {
+            self.offer_tam_letter(id, npc_id);
+            return;
+        }
         let deep = self.progress(id, QuestId::DeepCut);
         let coal = self.items(id, ItemKind::Coal);
         let text: String;
@@ -264,6 +269,7 @@ impl World {
 
     pub(crate) fn choose_tam(&mut self, id: u64, npc_id: u64, choice: &str) {
         match choice {
+            BRAM_WROTE if self.brings_tam_a_letter(id) => self.answer_letter(id, npc_id),
             "How much does she need?" if self.can_start(id, QuestId::DeepCut) => self.say_menu(
                 id,
                 npc_id,

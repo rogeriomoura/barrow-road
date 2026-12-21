@@ -432,7 +432,7 @@ impl World {
                 npc.id != from
                     && npc.alive
                     && npc.kind.hostile()
-                    && self.may_meet(id, npc.kind)
+                    && self.may_face(id, npc)
                     && map::chebyshev(tile, (npc.x, npc.y)) <= ARC_REACH
             })
             .map(|npc| (npc.id, npc.kind))

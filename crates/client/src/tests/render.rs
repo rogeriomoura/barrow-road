@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use barrow_proto::proto::{QuestId, QuestStage, SideStage};
+use barrow_proto::proto::{QuestId, QuestStage, ResourceKind, ResourceView, SideStage};
 
 use crate::camera::{focus_point, Camera};
 use crate::hud::menus::{tile_menu, MenuAct, MenuRow};
@@ -8,7 +8,9 @@ use crate::layout::{FrameSize, Layout, Viewport};
 use crate::math::{add, scale, P3};
 use crate::render::composite::{blit_scene, composite, upscale};
 use crate::render::horizon::Backdrop;
-use crate::render::materials::{sample, tile_of, GroundCache, GROUND_TEXELS};
+use crate::render::materials::{
+    mean_color, sample, tile_mean, tile_of, GroundCache, GROUND_TEXELS,
+};
 use crate::render::painter::{Facet, Painter};
 use crate::render::props::{
     draw_lamp_post, within_reach, world_changes, WorldChange, DRAUGHT_AT, LAMP_AT, LOCKET_AT,
@@ -455,6 +457,15 @@ fn the_world_changes_only_after_a_quest_is_finished() {
             WorldChange::Banner,
         ]
     );
+    let mut race = side(QuestId::Millrace, SideStage::Accepted);
+    you.quest = QuestStage::NotStarted;
+    you.journal = vec![race.clone()];
+    assert!(world_changes(&you).is_empty());
+    race.step = 1;
+    you.journal = vec![race];
+    assert_eq!(world_changes(&you), vec![WorldChange::Sluice]);
+    you.journal = vec![side(QuestId::Harvest, SideStage::Done)];
+    assert_eq!(world_changes(&you), vec![WorldChange::Harvest]);
     let (x, y) = LAMP_AT;
     let beside = ((x - 30.5).powi(2) + (y - 6.5).powi(2)).sqrt();
     assert!(beside < 0.7, "{beside}");
@@ -656,4 +667,59 @@ fn a_far_house_wears_the_roof_of_its_near_model() {
     assert_ne!(looks[0], looks[1]);
     assert_ne!(looks[1], looks[2]);
     assert_ne!(looks[0], looks[2]);
+}
+
+#[test]
+fn felling_a_tree_lifts_its_shade_from_the_ground() {
+    let mut view = open_ground(|x, y| if (x, y) == (5, 5) { '^' } else { '.' });
+    let mut ground = GroundCache::default();
+    let mut bright = |view: &View| {
+        ground.prepare(view, (5, 5), 4);
+        let texel = ground.lookup(Material::Grass, 5.1, 5.3).expect("baked");
+        let open = sample(Material::Grass, 5.1, 5.3, 0.0);
+        ((texel >> 8) & 0xff) as f32 / ((open >> 8) & 0xff) as f32
+    };
+    assert!(bright(&view) < 0.8);
+    view.resources = vec![ResourceView {
+        id: 1,
+        x: 5,
+        y: 5,
+        kind: ResourceKind::Tree,
+        tier: 0,
+        down: true,
+    }];
+    assert!(bright(&view) > 0.95);
+    view.resources.clear();
+    assert!(bright(&view) < 0.8);
+}
+
+#[test]
+fn trees_differ_by_place_but_stay_cheap() {
+    for (tree, most) in [('^', 300), ('T', 360), ('Y', 120)] {
+        let view = open_ground(|_, _| tree);
+        let facets = [(3, 3), (4, 3), (5, 6)].map(|(x, y)| tile_facets(&view, x, y));
+        for tile in &facets {
+            assert!(tile.len() <= most, "{tree} takes {}", tile.len());
+        }
+        let local = |tile: usize, (x, y): (f32, f32)| {
+            let first = facets[tile].last().expect("a tree").points[0];
+            (first.0 - x, first.1 - y)
+        };
+        assert_ne!(local(0, (3.0, 3.0)), local(1, (4.0, 3.0)));
+    }
+}
+
+#[test]
+fn far_land_keeps_the_lights_and_darks_of_its_own_ground() {
+    let green = |color: u32| (color >> 8) & 0xff;
+    let first = tile_mean(Material::Grass, 40, 40);
+    tile_mean(Material::Path, 40, 40);
+    assert_eq!(tile_mean(Material::Grass, 40, 40), first);
+    let greens: Vec<u32> = (0..400)
+        .map(|k| green(tile_mean(Material::Grass, k % 20, k / 20)))
+        .collect();
+    let (low, high) = (greens.iter().min(), greens.iter().max());
+    assert!(high.zip(low).is_some_and(|(high, low)| high - low > 20));
+    let mean = greens.iter().sum::<u32>() / 400;
+    assert!(mean.abs_diff(green(mean_color(Material::Grass))) < 8);
 }

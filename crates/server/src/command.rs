@@ -1,6 +1,7 @@
 use tokio::sync::{mpsc, oneshot};
 
 use crate::casting::{Element, Shape};
+use crate::chat::Audience;
 use crate::gear::GearSlot;
 use crate::proto::{Gear, ItemKind, Recipe, Snapshot};
 use crate::settings::SettingKey;
@@ -124,6 +125,11 @@ pub enum Command {
         piece: Gear,
         count: u32,
     },
+    Speak {
+        player: u64,
+        to: Audience,
+        text: String,
+    },
     Style {
         player: u64,
         style: FightStyle,
@@ -171,6 +177,7 @@ impl Command {
             | Command::Recall { player, .. }
             | Command::Deposit { player, .. }
             | Command::Withdraw { player, .. }
+            | Command::Speak { player, .. }
             | Command::Style { player, .. }
             | Command::Special { player }
             | Command::Trade { player, .. } => Some(*player),

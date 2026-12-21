@@ -165,6 +165,10 @@ mod tests {
             ItemKind::Rod,
             ItemKind::WardPaste,
             ItemKind::ThaneRing,
+            ItemKind::Rubbing,
+            ItemKind::Ledger,
+            ItemKind::Orders,
+            ItemKind::Letter,
             ItemKind::Locket,
         ] {
             assert!(!tradable(kind), "{kind:?}");

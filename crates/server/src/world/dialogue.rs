@@ -11,7 +11,11 @@ impl World {
         if !self.players.contains_key(&id) {
             return;
         }
-        if self.npcs.iter().all(|npc| npc.id != npc_id) {
+        if !self
+            .npcs
+            .iter()
+            .any(|npc| npc.id == npc_id && self.may_face(id, npc))
+        {
             self.log(id, Channel::System, "Nobody there.");
             return;
         }
@@ -54,7 +58,9 @@ impl World {
             NpcKind::Mason => self.choose_sela(id, npc_id, &choice),
             NpcKind::Fisher => self.choose_nim(id, npc_id, &choice),
             NpcKind::Quarryhand => self.choose_tam(id, npc_id, &choice),
-            NpcKind::Grovehand | NpcKind::Pondhand => self.choose_neighbor(id, npc_id, &choice),
+            NpcKind::Pondhand => self.choose_dorr(id, npc_id, &choice),
+            NpcKind::Grovehand => self.choose_neighbor(id, npc_id, &choice),
+            NpcKind::Carter => self.choose_ansel(id, npc_id, &choice),
             NpcKind::Banker
             | NpcKind::Wolf
             | NpcKind::Bandit
@@ -68,34 +74,8 @@ impl World {
             | NpcKind::Bear
             | NpcKind::Spider
             | NpcKind::Wight
-            | NpcKind::Thane => {}
-        }
-    }
-
-    pub fn say(&mut self, id: u64, text: String) {
-        let Some(speaker) = self.players.get(&id) else {
-            return;
-        };
-        let text = clean_say(&text);
-        if text.is_empty() {
-            return;
-        }
-        if self.dev {
-            if let Some(rest) = text.strip_prefix("::") {
-                self.dev_command(id, rest);
-                return;
-            }
-        }
-        let origin = (speaker.x, speaker.y);
-        let line = format!("{}: {text}", speaker.name);
-        let hearers: Vec<u64> = self
-            .players
-            .values()
-            .filter(|player| map::in_view(origin.0, origin.1, player.x, player.y))
-            .map(|player| player.id)
-            .collect();
-        for hearer in hearers {
-            self.log(hearer, Channel::Chat, line.clone());
+            | NpcKind::Thane
+            | NpcKind::Lieutenant => {}
         }
     }
 
@@ -115,7 +95,9 @@ impl World {
             return;
         }
         if map::chebyshev(pos, npc_pos) <= TALK_RANGE {
+            self.knock(id, npc_id);
             self.resolve_talk(id, npc_id, kind);
+            self.greeting = None;
         } else if let Some(step) = self.first_step(pos, npc_pos, TALK_RANGE) {
             self.move_player(id, step);
         } else {
@@ -149,7 +131,9 @@ impl World {
             NpcKind::Mason => self.talk_sela(id, npc_id),
             NpcKind::Fisher => self.talk_nim(id, npc_id),
             NpcKind::Quarryhand => self.talk_tam(id, npc_id),
-            NpcKind::Grovehand | NpcKind::Pondhand => self.talk_neighbor(id, npc_id),
+            NpcKind::Pondhand => self.talk_dorr(id, npc_id),
+            NpcKind::Grovehand => self.talk_neighbor(id, npc_id),
+            NpcKind::Carter => self.talk_ansel(id, npc_id),
             NpcKind::Wolf
             | NpcKind::Bandit
             | NpcKind::Captain
@@ -162,7 +146,8 @@ impl World {
             | NpcKind::Bear
             | NpcKind::Spider
             | NpcKind::Wight
-            | NpcKind::Thane => {}
+            | NpcKind::Thane
+            | NpcKind::Lieutenant => {}
         }
     }
 
@@ -233,12 +218,16 @@ impl World {
         shop: Vec<Offer>,
         options: Vec<String>,
     ) {
+        let text = match self.greeting.take() {
+            Some(greeting) => format!("{greeting} {text}"),
+            None => text.to_string(),
+        };
         self.log(id, Channel::Dialogue, format!("{name}: {text}"));
         if let Some(player) = self.players.get_mut(&id) {
             player.dialogue = Some(Dialogue {
                 npc,
                 name: name.to_string(),
-                text: text.to_string(),
+                text,
                 shop,
                 buys: Vec::new(),
                 options,
@@ -301,18 +290,4 @@ impl World {
         };
         self.say_menu(id, npc_id, &title, text, options);
     }
-}
-
-fn clean_say(text: &str) -> String {
-    let mut out = String::new();
-    for ch in text.trim().chars() {
-        if ch.is_control() {
-            continue;
-        }
-        out.push(ch);
-        if out.chars().count() >= 80 {
-            break;
-        }
-    }
-    out
 }

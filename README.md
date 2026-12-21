@@ -32,12 +32,13 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
 
 - **Walk, talk, and fight on a tick.** One world thread advances the game every 600 ms. Clients only send intents: walk, attack, talk, gather, make.
 - **Train thirteen skills.** Attack, Strength, Defence, Hitpoints, Ranged, Casting, Woodcutting, Mining, Fishing, Woodworking, Blacksmithing, Cooking, and Crafting. The client shows xp drops and level-ups.
-- **Cut, mine, fish, and craft.**
+- **Talk near and far.** Speak to whoever is near, to everyone, or whisper to one player. Click a name along the top of the log to hide that kind of line. Large chat text is in the settings.
+- **Cut, mine, fish, and craft.** One click works a node up to ten times. You wait by a stump or a spent rock until it can be worked again.
   - Trees come in pale, thorn, and ironwood. Copper, tin, iron, and coal smelt into bronze, iron, and steel bars at a furnace, and bars are smithed into blades, mail, helms, greaves, and shields at an anvil.
   - Hides are stitched into caps, chaps, and bodies anywhere. Studded and scaled leather add an iron or steel bar.
   - Bows and arrows are fletched. Fish are cooked over a fire.
   - Stackable items (coins, arrows, hides, ores, logs, and the rest) pile into one bag slot, up to four billion.
-- **Follow quests.** A main quest, side quests, and two four-part arcs, *Sela's Forge* and *The Quiet Stone*, where each quest unlocks the next. Every quest pays xp in the skills it exercises. Someone with a quest shows a gold `!`, or a `?` when you can hand one in. Answers are numbered: click one, or press its number.
+- **Follow quests.** A main quest, side quests, and four arcs, *Sela's Forge*, *The Quiet Stone*, *Wheel and Water* and *The Bandit's Seal*, where each quest unlocks the next. Every quest pays xp in the skills it exercises. Someone with a quest shows a gold `!`, or a `?` when you can hand one in. Answers are numbered: click one, or press its number.
 - **Wear what you smith.** Five slots: weapon, body, head, shield, legs. Each piece has melee and ranged accuracy, strength, and defence, shown on the equipment sheet and in its tooltip. Heavy metal armour spoils a bow shot. Light hide armour gets in the way of a blade. Iron and studded gear needs level 10, steel and scaled level 20: Attack for blades, Ranged for bows, Defence for armour. Auto-retaliate is on by default (settings tab): if something hits you while you stand or work a node, you fight back. Worn weapons, mail, helms, greaves, shields, and hide show on your character. Metal takes its tier colour, with brighter fittings as the grade rises. Hide stays leather: studded pieces gain iron studs, scaled pieces gain plates. A shield sits on the off arm, and moves to the back while a bow is in hand.
 - **Choose how you fight.** Four styles decide what your blows train: Balanced, Accurate, Aggressive, and Defensive. Vigour fills as you play. Spend half of it on a special: Reap with a blade strikes a second foe beside you, Stake with a bow holds a foe where it stands. Skeletons and the Hollow Thane draw back before a special blow. Step away as it falls and it misses.
 - **Cast with the weather.** Oss the hermit, on the shrine road, teaches four element stones: flame, tide, spark, and frost. Queue them in the stone bar (or press `2` `3` `4` `5`), then click a foe to loose them as one bolt. The skill grows with you: a new caster holds two stones and bolts with flame, tide, and spark; spray opens at Casting 5, frost at 10, ward at 15, a third stone at 20, and imbue at 25. Locked pieces show on the bar with the level they need. The mix is named by what is in it (Ember, Sleet, Stormfire, Icefork, ...). Flame puts out tide and frost. Tide and spark in one hand bite back, harder if you are wet. Every bolt leaves a mark the next one reads:
@@ -51,6 +52,10 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
   - Every mix you loose goes into your mix book (21 to find). Open it from the book at the end of the stone bar and click a mix to put it back in your hands in one go.
   - Bolts fly and burst. Statuses show as drips, flames, frost, ice, and crackles, on foes and players alike. A ward circles you, and an imbue glows at your weapon hand.
 - **Bank what you carry.** Maren keeps the bank in town, by the market. Talking to her opens it: 120 different stacks, and everything piles up in there, gear included, as long as metal and grade match. Pick 1, 5, 10, or All and click to move that many, right-click for a one-off amount, drag from the bag, or empty the whole pack in one click. Only you can see it, and it is saved with your character.
+- **Eat well.** Eels in the east pond, a smoke rack to cure them, and a harvest supper that opens Hob's bread counter at the mill.
+- **Trade with other players.** Right-click a player to ask. Both of you put goods up, then read and accept twice. If anything changes, you are told and must accept again.
+- **Listen.** Soft effects for work, fights, the element stones and quests, and a quiet background for town, river, forest and barrow. All of it is made in code when the client starts.
+- **Keep their hours.** A day lasts 48 minutes. The townspeople work, stroll, pray, stop to talk and go home to bed, and no two days are quite the same. Knock on a door at any hour: the bank, the shop and every quest stay open to you.
 - **Meet the valley.** A walled town with a market, well, and chapel. A crenellated keep. The barrow mound and its crypt. A graveyard, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower, and the farm. Higher-tier ore is guarded: copper and tin in a pit by town, iron by the ruined watchtower, coal on the barrow mound.
 - **Fight things that fight back.** Hitsplats, from level-3 rats up to level-27 barrow wights. Some hunt you. Foxes and bears only fight back. A killing blow drops the body. A mob lies there, then is gone. When you fall, a notice names what killed you, and Respawn wakes you in town. Kill loot is visible to the killer first. Items you drop are visible to everyone at once and vanish after 60 seconds.
 
@@ -59,7 +64,7 @@ The quest arcs are in [docs/storyline.md](docs/storyline.md). What comes next is
 ## Requirements
 
 - Rust (stable, 2021 edition) and Cargo. Install with [rustup](https://rustup.rs).
-- macOS, Linux, or Windows. The client opens a window through `winit` and draws with `softbuffer`. Development happens mostly on macOS.
+- macOS, Linux, or Windows. The client opens a window through `winit` and draws with `softbuffer`. Development happens mostly on macOS. On Linux, sound needs the ALSA headers: `sudo apt-get install libasound2-dev`.
 
 ## Quick start
 
@@ -99,11 +104,17 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Left click | Walk to a tile, or do the default action on a person, mob, item, tree, rock, furnace, or anvil |
 | Right click | Open the action menu (talk, attack, chop, mine, smelt, examine, take...) |
 | Middle drag, arrow keys, two-finger trackpad scroll or rotate | Turn and tilt the camera |
+| `Shift`+arrow keys | Walk that way (the "Arrow keys walk" setting swaps the two) |
 | Mouse wheel, trackpad pinch | Zoom the camera |
 | Click the compass | Face north |
 | Ctrl+M (Cmd+M on a Mac) | Open the world map; click a spot on it to walk there, Esc or Ctrl+M to close |
 | Cmd/Ctrl `+` `-` `0` | Scale the interface up, down, or back to default |
-| Type, then Enter | Say something in chat |
+| Click the speaker beside the clock | Mute or unmute |
+| Click its bar, or scroll over it | Set the volume (kept per computer) |
+| Type, then Enter | Send a line to the channel named at the left of the chat bar |
+| Click the channel name | Change channel: local, global, then an answer to whoever whispered last |
+| `/l`, `/g`, `/w name`, `/r` | Send one line locally, to everyone, to one player, or back to the last whisperer. Alone, they open that channel |
+| Click a name along the top of the log | Hide or show that kind of line |
 | `1`-`9` | Pick a dialogue answer |
 | Space or Enter | Continue a dialogue that has one answer |
 | Esc | Leave a dialogue |
@@ -118,9 +129,10 @@ There are no accounts yet: anyone who can reach the server can join under any na
 | Tabs at the bottom right | Inventory, equipment, skills, quests, and settings |
 | Drag in the bag | Rearrange items |
 | Click, or drag from the bag, with the bank open | Store or take out the amount picked under the shelves |
-| Mouse wheel or trackpad scroll over the bank | Scroll the shelves |
+| Mouse wheel or trackpad scroll over the bank or the quest list | Scroll it |
 | Right-click a bag item, Drop | Drop the whole stack on your tile |
 | Shift-click a bag item | Drop it at once |
+| Right-click a player, Trade | Ask to trade, then click goods in your bag to put them up; Esc leaves |
 | Click a worn piece | Take it off |
 | Settings tab, click a row | Toggle a setting such as auto-retaliate, or minimap colours (blue and orange instead of green and red) |
 

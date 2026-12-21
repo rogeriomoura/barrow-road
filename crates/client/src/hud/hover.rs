@@ -5,6 +5,7 @@ use barrow_proto::proto::ItemKind;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::{Camera, Sight};
+use crate::hud::doors::{door_at, door_label};
 use crate::hud::inventory::paint_item_hover;
 use crate::hud::menus::{resource_label, station_at, station_label};
 use crate::hud::sheets::{blocks_ground, Sheet};
@@ -183,6 +184,8 @@ pub(crate) fn paint_hover(
                     resource_label(node)
                 } else if let Some((x, y)) = station_at(view, camera, focus, viewport, mouse) {
                     station_label(Some(you), view.tile_at(x, y))
+                } else if let Some(door) = door_at(view, camera, focus, viewport, mouse) {
+                    door_label(door)
                 } else {
                     return;
                 }

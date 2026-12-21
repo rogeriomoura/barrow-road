@@ -5,6 +5,7 @@
 
 mod bank;
 mod casting;
+mod chat;
 mod clock;
 mod combat;
 mod crafting;
@@ -12,10 +13,13 @@ mod dev;
 mod dialogue;
 mod gathering;
 mod items;
+mod meetings;
 mod movement;
 mod npcs;
 mod quests;
+mod routine;
 mod saves;
+mod schedule;
 mod settings;
 mod shapes;
 mod shop;
@@ -51,20 +55,23 @@ use crate::proto::{
 use crate::gear::Worn;
 use crate::settings::Settings;
 
+use crate::world::chat::Pace;
 use crate::world::combat::{hit_visible, PLAYER_HP};
 use crate::world::crafting::Campfire;
 use crate::world::gathering::{resource_nodes, ResourceNode};
 use crate::world::items::{
     add_stack, empty_slots, slot_states, GroundItem, Stack, SLOTS, STARTING_COINS,
 };
+use crate::world::meetings::Meeting;
 use crate::world::npcs::{
-    npc, shown_to, Npc, NpcKind, CORPSE_TICKS, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
+    npc, Npc, NpcKind, CORPSE_TICKS, ID_ANSEL, ID_BANDIT_TWO, ID_BOAR, ID_BOAR_TWO, ID_BRAM,
     ID_CAPTAIN, ID_DORR, ID_HOB, ID_HOLT, ID_MAREN, ID_NED, ID_NELL, ID_NIM, ID_OSS, ID_PELLIN,
     ID_RAT, ID_RAT_TWO, ID_ROWAN, ID_SELA, ID_SKELETON, ID_SKELETON_TWO, ID_TAM, ID_THANE,
     ID_WILLA, ID_WOLF_NORTH, ID_WOLF_SOUTH, ID_WREN, RESPAWN_TICKS,
 };
 use crate::world::npcs::{wild_spawns, Effect};
 use crate::world::quests::{fresh_journal, journal_from_save, shown_journal};
+use crate::world::routine::Caller;
 use crate::world::saves::{
     bank_from_save, hash_password, password_matches, skills_from_save, slots_from_save, Joining,
 };
@@ -92,7 +99,7 @@ pub(crate) enum Intent {
     Trade(u64),
 }
 
-fn corpse_visible(npc: &Npc) -> bool {
+pub(crate) fn corpse_visible(npc: &Npc) -> bool {
     !npc.alive && npc.respawn_in + CORPSE_TICKS >= RESPAWN_TICKS
 }
 
@@ -125,6 +132,7 @@ pub(crate) struct Player {
     pub(crate) vigour: u32,
     pub(crate) primed: bool,
     pub(crate) labor: u32,
+    pub(crate) haul: u32,
     pub(crate) stones: Vec<Element>,
     pub(crate) statuses: Vec<Effect>,
     pub(crate) ward: Option<Charm>,
@@ -134,6 +142,7 @@ pub(crate) struct Player {
     pub(crate) bank: Vec<Stack>,
     pub(crate) inbox: Vec<Message>,
     pub(crate) held_messages: Vec<Message>,
+    pub(crate) pace: Pace,
     pub(crate) outbound: mpsc::Sender<Snapshot>,
 }
 
@@ -160,6 +169,10 @@ pub struct World {
     pub(crate) clock: Clock,
     pub(crate) now: GameTime,
     pub(crate) trades: Trades,
+    /// What the person being knocked for says before their usual words.
+    pub(crate) greeting: Option<&'static str>,
+    pub(crate) callers: Vec<Caller>,
+    pub(crate) meetings: Vec<Meeting>,
 }
 
 impl World {
@@ -195,9 +208,10 @@ impl World {
             npc(ID_DORR, NpcKind::Pondhand, (32, 61), "Dorr"),
             npc(ID_MAREN, NpcKind::Banker, (6, 10), "Maren"),
             npc(ID_THANE, NpcKind::Thane, (32, 22), "Hollow Thane"),
+            npc(ID_ANSEL, NpcKind::Carter, (7, 5), "Ansel"),
         ];
         npcs.extend(wild_spawns());
-        Self {
+        let mut world = Self {
             tick: 0,
             next_player_id: 1,
             players: HashMap::new(),
@@ -220,7 +234,12 @@ impl World {
             clock: Clock::Held(GameTime::default()),
             now: GameTime::default(),
             trades: Trades::default(),
-        }
+            greeting: None,
+            callers: Vec::new(),
+            meetings: Vec::new(),
+        };
+        world.settle();
+        world
     }
 
     pub fn handle(&mut self, command: Command) {
@@ -284,6 +303,7 @@ impl World {
                 piece,
                 count,
             } => self.withdraw(player, piece, count),
+            Command::Speak { player, to, text } => self.speak(player, to, text),
             Command::Style { player, style } => self.set_style(player, style),
             Command::Special { player } => self.special(player),
             Command::Trade { player, act } => self.trade(player, act),
@@ -398,6 +418,7 @@ impl World {
                 vigour: 0,
                 primed: false,
                 labor: 0,
+                haul: 0,
                 stones: Vec::new(),
                 statuses: Vec::new(),
                 ward: None,
@@ -407,6 +428,7 @@ impl World {
                 bank,
                 inbox: Vec::new(),
                 held_messages: Vec::new(),
+                pace: Pace::default(),
                 outbound,
             },
         );
@@ -463,6 +485,7 @@ impl World {
         self.regrow();
         self.players_act();
         self.note_visits();
+        self.stage_quests();
         self.npcs_act();
         self.shut_banks();
         self.weather_statuses();
@@ -543,18 +566,21 @@ impl World {
                 statuses: shown(&other.statuses),
                 ward: charm_of(&other.ward),
                 imbue: charm_of(&other.imbue),
+                looks_at: None,
             })
             .collect();
         others.sort_by_key(|actor| actor.id);
         let mut npcs: Vec<ActorView> = self
             .npcs
             .iter()
-            .filter(|npc| {
+            .enumerate()
+            .filter(|(_, npc)| {
                 (npc.alive || corpse_visible(npc))
+                    && !npc.indoors()
                     && map::in_view(x, y, npc.x, npc.y)
-                    && shown_to(you.quest, &you.journal, npc.kind)
+                    && self.may_face(id, npc)
             })
-            .map(|npc| ActorView {
+            .map(|(index, npc)| ActorView {
                 id: npc.id,
                 name: npc.title.clone(),
                 kind: npc.kind.noun().into(),
@@ -570,6 +596,9 @@ impl World {
                 statuses: npc.shown_statuses(),
                 ward: Vec::new(),
                 imbue: Vec::new(),
+                looks_at: self
+                    .partner_of(index)
+                    .map(|other| (self.npcs[other].x, self.npcs[other].y)),
             })
             .collect();
         npcs.sort_by_key(|actor| actor.id);
@@ -639,6 +668,8 @@ impl World {
             casts,
             marks,
             time: self.now,
+            doors: self.doors_in_view(x, y),
+            folk: self.whereabouts(),
         })
     }
 
@@ -736,10 +767,7 @@ impl World {
 
     pub(crate) fn log(&mut self, id: u64, channel: Channel, text: impl Into<String>) {
         if let Some(player) = self.players.get_mut(&id) {
-            player.inbox.push(Message {
-                channel,
-                text: text.into(),
-            });
+            player.inbox.push(Message::new(channel, text));
         }
     }
 

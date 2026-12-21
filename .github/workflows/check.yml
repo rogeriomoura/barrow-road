@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Window system headers for winit and softbuffer
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev pkg-config
+      - name: Window system headers for winit and softbuffer, and ALSA for sound
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev pkg-config
       - name: Toolchain from rust-toolchain.toml
         run: rustup show
       - uses: Swatinem/rust-cache@v2
