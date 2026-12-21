@@ -68,40 +68,59 @@ const ROAD_CENTER: [(i32, i32); 28] = [
     (28, 26),
 ];
 
-const TREES: [(i32, i32); 17] = [
-    (13, 11),
-    (20, 11),
-    (13, 18),
-    (20, 18),
-    (4, 17),
-    (8, 22),
-    (15, 3),
-    (27, 16),
-    (36, 8),
-    (13, 32),
-    (21, 34),
-    (44, 16),
-    (46, 34),
-    (68, 22),
-    (12, 50),
-    (30, 46),
-    (36, 48),
+const TREES: [(i32, i32, u8); 37] = [
+    (13, 11, 0),
+    (20, 11, 0),
+    (13, 18, 0),
+    (20, 18, 0),
+    (4, 17, 0),
+    (8, 22, 0),
+    (15, 3, 0),
+    (27, 16, 1),
+    (36, 8, 1),
+    (13, 32, 0),
+    (21, 34, 0),
+    (44, 16, 1),
+    (46, 34, 1),
+    (68, 22, 1),
+    (12, 50, 0),
+    (30, 46, 0),
+    (36, 48, 1),
+    (63, 36, 2),
+    (66, 35, 2),
+    (70, 34, 2),
+    (78, 17, 0),
+    (79, 18, 0),
+    (77, 19, 0),
+    (79, 21, 0),
+    (80, 20, 0),
+    (82, 18, 0),
+    (84, 22, 0),
+    (86, 19, 0),
+    (81, 22, 0),
+    (81, 16, 1),
+    (83, 17, 1),
+    (85, 16, 1),
+    (87, 17, 1),
+    (83, 23, 1),
+    (85, 23, 1),
+    (88, 19, 2),
+    (88, 22, 2),
 ];
 
-const WOOD: [(i32, i32); 12] = [
-    (78, 17),
-    (79, 18),
-    (77, 19),
-    (79, 21),
-    (81, 16),
-    (83, 17),
-    (85, 16),
-    (87, 17),
-    (88, 19),
-    (88, 22),
-    (85, 23),
-    (83, 23),
+const ROCKS: [(i32, i32, u8); 8] = [
+    (94, 34, 0),
+    (93, 36, 0),
+    (96, 33, 1),
+    (95, 36, 1),
+    (98, 35, 2),
+    (97, 37, 2),
+    (99, 32, 3),
+    (100, 37, 3),
 ];
+
+pub const FURNACES: [(i32, i32); 2] = [(92, 31), (9, 11)];
+pub const ANVILS: [(i32, i32); 2] = [(92, 33), (9, 9)];
 
 struct Grid {
     tiles: Vec<char>,
@@ -145,8 +164,17 @@ fn compute_tile(x: i32, y: i32) -> char {
     if ridge(x, y) {
         return '#';
     }
-    if TREES.contains(&(x, y)) || WOOD.contains(&(x, y)) {
-        return '^';
+    if let Some(&(_, _, tier)) = TREES.iter().find(|tree| (tree.0, tree.1) == (x, y)) {
+        return crate::ground::TREES[tier as usize];
+    }
+    if let Some(&(_, _, ore)) = ROCKS.iter().find(|rock| (rock.0, rock.1) == (x, y)) {
+        return crate::ground::ROCKS[ore as usize];
+    }
+    if FURNACES.contains(&(x, y)) {
+        return crate::ground::FURNACE;
+    }
+    if ANVILS.contains(&(x, y)) {
+        return crate::ground::ANVIL;
     }
     if timber(x, y) {
         return 'H';
@@ -725,13 +753,14 @@ mod tests {
         for x in 18..=33 {
             assert_eq!(tile_at(x, 62), '=', "{x},62");
         }
-        for (x, y) in [(80, 20), (82, 18), (84, 22), (86, 19), (81, 24)] {
-            assert!(!is_wall(x, y), "{x},{y}");
-            assert_ne!(tile_at(x, y), '^', "{x},{y}");
+        for (x, y) in [(80, 20), (82, 18), (84, 22), (86, 19), (81, 22)] {
+            assert_eq!(tile_at(x, y), '^', "{x},{y}");
         }
-        for (x, y) in [(94, 34), (96, 33), (95, 36), (98, 35), (93, 34)] {
-            assert_eq!(tile_at(x, y), ',', "{x},{y}");
+        assert_eq!(tile_at(81, 24), '=');
+        for (x, y) in [(94, 34), (96, 33), (95, 36), (98, 35)] {
+            assert!(crate::ground::rock_ore(tile_at(x, y)).is_some(), "{x},{y}");
         }
+        assert_eq!(tile_at(93, 34), ',');
         for x in 36..=40 {
             for y in 64..=67 {
                 assert_eq!(tile_at(x, y), '~', "{x},{y}");
@@ -743,7 +772,7 @@ mod tests {
         let mut trees = 0;
         for y in 14..24 {
             for x in 74..92 {
-                if tile_at(x, y) == '^' {
+                if crate::ground::tree_tier(tile_at(x, y)).is_some() {
                     trees += 1;
                 }
             }
@@ -755,6 +784,41 @@ mod tests {
             assert!(!path.is_empty(), "{goal:?}");
             assert_eq!(path.last().copied(), Some(goal));
             assert!(path.iter().all(|step| !is_wall(step.0, step.1)));
+        }
+    }
+
+    #[test]
+    fn every_tree_rock_and_station_can_be_reached_from_spawn() {
+        let mut solid = Vec::new();
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let ch = tile_at(x, y);
+                let work = crate::ground::tree_tier(ch).is_some()
+                    || crate::ground::rock_ore(ch).is_some()
+                    || ch == crate::ground::FURNACE
+                    || ch == crate::ground::ANVIL;
+                if work {
+                    solid.push((x, y));
+                }
+            }
+        }
+        assert!(solid.len() >= TREES.len() + ROCKS.len() + 4);
+        for (x, y) in solid {
+            assert!(is_wall(x, y), "{x},{y}");
+            assert!(first_step(SPAWN_TILE, (x, y), 1).is_some(), "{x},{y}");
+        }
+    }
+
+    #[test]
+    fn the_quarry_and_the_town_each_have_a_furnace_beside_an_anvil() {
+        for (furnace, anvil) in FURNACES.iter().zip(ANVILS.iter()) {
+            assert_eq!(tile_at(furnace.0, furnace.1), 'F');
+            assert_eq!(tile_at(anvil.0, anvil.1), 'A');
+            let shared = DIRS.iter().any(|&(dx, dy)| {
+                let at = (furnace.0 + dx, furnace.1 + dy);
+                !is_wall(at.0, at.1) && chebyshev(at, *anvil) <= 1
+            });
+            assert!(shared, "{furnace:?} {anvil:?}");
         }
     }
 

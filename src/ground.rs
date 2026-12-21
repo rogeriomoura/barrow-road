@@ -4,9 +4,32 @@
 //! A character blocks movement exactly when [`blocks`] says so. The client
 //! uses the same characters for walls, water, and trees.
 
+pub const FURNACE: char = 'F';
+pub const ANVIL: char = 'A';
+pub const TREES: [char; 3] = ['^', 'T', 'Y'];
+pub const ROCKS: [char; 4] = ['u', 'n', 'e', 'k'];
+
 /// Solid tiles. Everything else in the legend can be walked.
 pub fn blocks(ch: char) -> bool {
-    matches!(ch, '#' | 'H' | 'W' | 'B' | '^' | '~')
+    matches!(ch, '#' | 'H' | 'W' | 'B' | '~' | FURNACE | ANVIL)
+        || tree_tier(ch).is_some()
+        || rock_ore(ch).is_some()
+}
+
+/// Pale, thorn, and ironwood trees, in woodcutting order.
+pub fn tree_tier(ch: char) -> Option<u8> {
+    TREES
+        .iter()
+        .position(|&tree| tree == ch)
+        .map(|tier| tier as u8)
+}
+
+/// Copper, tin, iron, and coal rocks.
+pub fn rock_ore(ch: char) -> Option<u8> {
+    ROCKS
+        .iter()
+        .position(|&rock| rock == ch)
+        .map(|ore| ore as u8)
 }
 
 /// Terrace height. The town is flat, the road climbs, the mound is high.
@@ -43,9 +66,14 @@ mod tests {
 
     #[test]
     fn only_the_solid_chars_block() {
-        for ch in ['#', 'H', 'W', 'B', '^', '~'] {
+        for ch in [
+            '#', 'H', 'W', 'B', '^', 'T', 'Y', '~', 'u', 'n', 'e', 'k', 'F', 'A',
+        ] {
             assert!(blocks(ch), "{ch}");
         }
+        assert_eq!(tree_tier('T'), Some(1));
+        assert_eq!(rock_ore('k'), Some(3));
+        assert_eq!(rock_ore('^'), None);
         for ch in ['.', ',', '=', '+', 'c', 'g', 'd'] {
             assert!(!blocks(ch), "{ch}");
         }

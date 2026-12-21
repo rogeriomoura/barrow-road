@@ -37,6 +37,11 @@ pub enum ItemKind {
     Mail,
     Bow,
     Arrow,
+    TinOre,
+    IronOre,
+    Coal,
+    IronBar,
+    SteelBar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,6 +286,10 @@ pub struct ResourceView {
     pub kind: ResourceKind,
     pub x: i32,
     pub y: i32,
+    #[serde(default)]
+    pub tier: u8,
+    #[serde(default)]
+    pub down: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -556,6 +565,23 @@ mod tests {
             serde_json::to_string(&gather).unwrap(),
             r#"{"op":"gather","node":4}"#
         );
+    }
+
+    #[test]
+    fn new_ores_and_bars_have_snake_case_names_and_old_resources_still_read() {
+        assert_eq!(
+            serde_json::to_string(&ItemKind::TinOre).unwrap(),
+            r#""tin_ore""#
+        );
+        assert_eq!(
+            serde_json::to_string(&ItemKind::SteelBar).unwrap(),
+            r#""steel_bar""#
+        );
+        let ore: ItemKind = serde_json::from_str(r#""ore""#).unwrap();
+        assert_eq!(ore, ItemKind::Ore);
+        let line = r#"{"id":3,"kind":"tree","x":4,"y":5}"#;
+        let node: ResourceView = serde_json::from_str(line).unwrap();
+        assert_eq!((node.tier, node.down), (0, false));
     }
 
     #[test]

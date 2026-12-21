@@ -12,12 +12,13 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{self, error::TrySendError};
 
 use crate::command::{Command, Session};
+use crate::ground;
 use crate::map::{self, BANDIT_TILE, CAPTAIN_TILE, MARSHAL_TILE, SPAWN_TILE, WOLF_TILE};
 use crate::proto::{
     combat_level, level_for_xp, xp_for_level, ActorView, Channel, Dialogue, FireView, Gear,
     GroundItemView, Hitsplat, ItemKind, Message, Offer, QuestId, QuestProgress, QuestStage, Recipe,
     ResourceKind, ResourceView, SelfView, SideStage, Skill, SkillState, SlotState, Snapshot,
-    XpGain, TICK_MS,
+    XpGain, SKILL_NAMES, TICK_MS,
 };
 
 pub const ID_MARSHAL: u64 = 1;
@@ -293,6 +294,7 @@ enum Intent {
     Talk(u64),
     Take(u64),
     Gather(u64),
+    Craft(Recipe, u8, (i32, i32)),
 }
 
 struct GroundItem {
@@ -426,6 +428,7 @@ pub struct World {
 struct ResourceNode {
     id: u64,
     kind: ResourceKind,
+    tier: u8,
     x: i32,
     y: i32,
     down: u32,
@@ -771,7 +774,37 @@ impl World {
                     Err(_) => self.log(id, Channel::System, "No such item."),
                 }
             }
-            _ => self.log(id, Channel::System, "Dev: ::tp x y, ::give kind [count] [tier] [grade]"),
+            ["fell", x, y] => {
+                let (Ok(x), Ok(y)) = (x.parse::<i32>(), y.parse::<i32>()) else {
+                    return;
+                };
+                match self
+                    .resources
+                    .iter_mut()
+                    .find(|node| (node.x, node.y) == (x, y) && node.kind != ResourceKind::Fishing)
+                {
+                    Some(node) => node.down = NODE_DOWN,
+                    None => self.log(id, Channel::System, "Nothing to fell there."),
+                }
+            }
+            ["level", skill, level] => {
+                let index = SKILL_NAMES
+                    .iter()
+                    .position(|name| name.eq_ignore_ascii_case(skill));
+                match (index, level.parse::<u32>()) {
+                    (Some(index), Ok(level)) => {
+                        if let Some(player) = self.players.get_mut(&id) {
+                            player.xp[index] = xp_for_level(level.clamp(1, 99));
+                        }
+                    }
+                    _ => self.log(id, Channel::System, "No such skill."),
+                }
+            }
+            _ => self.log(
+                id,
+                Channel::System,
+                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::level skill n, ::fell x y",
+            ),
         }
     }
 
@@ -915,12 +948,17 @@ impl World {
         let resources = self
             .resources
             .iter()
-            .filter(|node| node.down == 0 && map::in_view(x, y, node.x, node.y))
+            .filter(|node| {
+                (node.down == 0 || map::is_wall(node.x, node.y))
+                    && map::in_view(x, y, node.x, node.y)
+            })
             .map(|node| ResourceView {
                 id: node.id,
                 kind: node.kind,
                 x: node.x,
                 y: node.y,
+                tier: node.tier,
+                down: node.down > 0,
             })
             .collect();
         let fires = self
@@ -971,6 +1009,7 @@ impl World {
             Intent::Talk(npc_id) => self.pursue_talk(id, pos, npc_id),
             Intent::Take(item) => self.pursue_take(id, pos, item),
             Intent::Gather(node) => self.pursue_gather(id, pos, node),
+            Intent::Craft(recipe, tier, tile) => self.pursue_craft(id, pos, recipe, tier, tile),
         }
     }
 
@@ -1827,7 +1866,7 @@ impl World {
                 ("That ore will seat the stone.", &["Take it.", "Not now."])
             }
             SideStage::Accepted => (
-                "I still need four ore for the footing.",
+                "I still need four copper ore for the footing.",
                 &["Where is the rock?", "Goodbye."],
             ),
             SideStage::Done => {
@@ -1844,7 +1883,7 @@ impl World {
                 id,
                 npc_id,
                 "Sela",
-                "The stone is rocking. I need four ore to seat it.",
+                "The stone is rocking. I need four copper ore to seat it.",
                 &["I'll mine it.", "Where is the rock?", "Not now."],
             ),
             "Where is the rock?" => {
@@ -1854,7 +1893,7 @@ impl World {
                         id,
                         npc_id,
                         "Sela",
-                        "The rocks are just south of me.",
+                        "The rocks are just south of me. Copper shows orange in the stone.",
                         &["Goodbye."],
                     );
                 } else {
@@ -1862,7 +1901,7 @@ impl World {
                         id,
                         npc_id,
                         "Sela",
-                        "The rocks are just south of me.",
+                        "The rocks are just south of me. Copper shows orange in the stone.",
                         &["I'll mine it.", "Not now."],
                     );
                 }
@@ -1870,7 +1909,7 @@ impl World {
             "I'll mine it." => {
                 let text = match self.lend(id, QuestId::Quarry, ItemKind::Pickaxe) {
                     Lend::Given => "The point is dull, but it still splits rock.",
-                    Lend::HadOne => "Four ore, then. The rocks are just south of me.",
+                    Lend::HadOne => "Four copper ore, then. The orange rocks are just south of me.",
                     Lend::NoRoom => "I would lend you a pickaxe, but your pack is full.",
                 };
                 self.say_menu(id, npc_id, "Sela", text, &["Goodbye."]);
@@ -1881,7 +1920,7 @@ impl World {
                         id,
                         npc_id,
                         "Sela",
-                        "That's not four ore yet.",
+                        "That's not four copper ore yet.",
                         &["Where is the rock?", "Goodbye."],
                     );
                     return;
@@ -1894,22 +1933,22 @@ impl World {
                     QUARRY_COINS,
                     npc_id,
                     "Sela",
-                    "Four ore. The footing will hold. Take these coins.",
+                    "Four copper ore. The footing will hold. Take these coins.",
                 );
             }
             "Teach me." => self.accept_edge(id, npc_id),
             "Take the blade." => self.turn_in_blade(id, npc_id, false),
-            "I'll smith redmetal." => {
+            "I'll smith iron." => {
                 self.set_side(id, QuestId::Redblade, SideStage::Accepted);
                 self.say_menu(
                     id,
                     npc_id,
                     "Sela",
-                    "Redmetal, or nightmetal if your arm is that far along. Culm will snap.",
+                    "Iron, or steel if your arm is that far along. Mine the rust-dark rock, melt the ore in my furnace, and hammer the bar on the anvil.",
                     &["Goodbye."],
                 );
             }
-            "Take the redmetal." => self.turn_in_blade(id, npc_id, true),
+            "Take the iron blade." => self.turn_in_blade(id, npc_id, true),
             _ => self.clear_dialogue(id),
         }
     }
@@ -2178,7 +2217,17 @@ impl World {
             Some(ItemKind::Pickaxe) => self.log(id, Channel::System, "The pickaxe breaks rock."),
             Some(ItemKind::Rod) => self.log(id, Channel::System, "The rod catches fish."),
             Some(ItemKind::Log) => self.log(id, Channel::System, "The log is already cut."),
-            Some(ItemKind::Ore) => self.log(id, Channel::System, "The ore is already mined."),
+            Some(ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre | ItemKind::Coal) => self
+                .log(
+                id,
+                Channel::System,
+                "Smelt it at a furnace. Sela keeps one at the quarry, and the town has another.",
+            ),
+            Some(ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar) => self.log(
+                id,
+                Channel::System,
+                "Hammer it at an anvil beside a furnace.",
+            ),
             Some(ItemKind::Fish) => self.log(id, Channel::System, "The fish is already caught."),
             Some(_) => self.log(id, Channel::System, "Nothing happens."),
             None => {}
@@ -2747,11 +2796,11 @@ impl World {
     }
 
     fn pursue_gather(&mut self, id: u64, pos: (i32, i32), node_id: u64) {
-        let Some((kind, tile)) = self
+        let Some((kind, tier, tile)) = self
             .resources
             .iter()
             .find(|node| node.id == node_id && node.down == 0)
-            .map(|node| (node.kind, (node.x, node.y)))
+            .map(|node| (node.kind, node.tier, (node.x, node.y)))
         else {
             self.log(id, Channel::System, "It's gone.");
             self.clear_intent(id);
@@ -2776,7 +2825,22 @@ impl World {
             self.clear_intent(id);
             return;
         }
-        let item = yield_item(kind);
+        let need = node_level(kind, tier);
+        if (self.skill_level(id, skill_index(kind)) as u32) < need {
+            self.log(
+                id,
+                Channel::System,
+                format!(
+                    "You need level {need} {} to {} {}.",
+                    SKILL_NAMES[skill_index(kind)],
+                    gather_verb(kind),
+                    node_name(kind, tier)
+                ),
+            );
+            self.clear_intent(id);
+            return;
+        }
+        let item = yield_item(kind, tier);
         let room = self
             .players
             .get(&id)
@@ -2809,8 +2873,8 @@ impl World {
             self.clear_intent(id);
             return;
         }
-        self.grant_xp(id, skill_index(kind), GATHER_XP, None);
-        self.log(id, Channel::Loot, gather_line(kind));
+        self.grant_xp(id, skill_index(kind), GATHER_XP + need / 4, None);
+        self.log(id, Channel::Loot, gather_line(kind, tier));
         if matches!(kind, ResourceKind::Tree | ResourceKind::Rock) {
             if let Some(node) = self.resources.iter_mut().find(|node| node.id == node_id) {
                 node.down = NODE_DOWN;
@@ -2844,10 +2908,7 @@ impl World {
         self.resources.iter().any(|node| {
             node.down == 0
                 && matches!(node.kind, ResourceKind::Tree | ResourceKind::Rock)
-                && node.x > 0
-                && node.y > 0
-                && node.x < map::WIDTH - 1
-                && node.y < map::HEIGHT - 1
+                && !map::is_wall(node.x, node.y)
         })
     }
 
@@ -3115,7 +3176,7 @@ impl World {
                 &["Where do I cut?", "Not now."],
             ),
             "Tam" => (
-                "Sela works the quarry. Keep off the loose rock.",
+                "Sela works the quarry. Her furnace and anvil are free to use.",
                 &["Where is the rock?", "Not now."],
             ),
             "Dorr" => (
@@ -3139,7 +3200,10 @@ impl World {
                 "East of Holt, where the trees stand clear of the cabins.",
                 &["Goodbye."],
             ),
-            ("Tam", "Where is the rock?") => ("South of Sela, in the cut.", &["Goodbye."]),
+            ("Tam", "Where is the rock?") => (
+                "South of Sela, in the cut. Orange is copper, pale grey is tin, rust-dark is iron, and the black seams are coal.",
+                &["Goodbye."],
+            ),
             ("Dorr", "Where do I fish?") => ("East, where the water slows.", &["Goodbye."]),
             _ => {
                 self.clear_dialogue(id);
@@ -3215,26 +3279,26 @@ impl World {
         let redmetal = self.best_gear(id, ItemKind::Blade, 1).is_some();
         let (text, options): (&str, &[&str]) = match (edge, red) {
             (SideStage::NotStarted, _) => (
-                "The quarry gate needs a blade. I can show you the fire and the forge.",
+                "The quarry gate needs a blade. I can show you the furnace and the anvil.",
                 &["Teach me.", "Not now."],
             ),
             (SideStage::Accepted, _) if blade => {
                 ("Let me see that blade.", &["Take the blade.", "Not now."])
             }
             (SideStage::Accepted, _) => (
-                "Light a log where you stand. Smelt the ore beside the fire. One bar makes a blade.",
+                "Copper and tin go in the furnace beside me. Take the bronze bar to the anvil and hammer out a blade. The tin rock is the pale grey one.",
                 &["Goodbye."],
             ),
             (SideStage::Done, SideStage::NotStarted) => (
-                "The gate still bows. Culm will snap. Bring me a redmetal blade.",
-                &["I'll smith redmetal.", "Not now."],
+                "The gate still bows. Bronze will bend. Bring me an iron blade.",
+                &["I'll smith iron.", "Not now."],
             ),
             (SideStage::Done, SideStage::Accepted) if redmetal => (
-                "Let me see that redmetal.",
-                &["Take the redmetal.", "Not now."],
+                "Let me see that iron.",
+                &["Take the iron blade.", "Not now."],
             ),
             (SideStage::Done, SideStage::Accepted) => (
-                "Culm will not hold that gate. Mine more ore and smith redmetal.",
+                "Bronze will not hold that gate. Mine iron ore, smelt it in my furnace, and smith an iron blade.",
                 &["Goodbye."],
             ),
             (SideStage::Done, SideStage::Done) => ("The waystone sits steady now.", &["Goodbye."]),
@@ -3243,25 +3307,25 @@ impl World {
     }
 
     fn accept_edge(&mut self, id: u64, npc_id: u64) {
-        let goods = [(ItemKind::Log, 1), (ItemKind::Ore, 1)];
+        let goods = [(ItemKind::Ore, 1), (ItemKind::TinOre, 1)];
         if !self.pack_fits(id, &goods) {
             self.say_menu(
                 id,
                 npc_id,
                 "Sela",
-                "Your pack is full. Free two slots and I will give you a log and some ore.",
+                "Your pack is full. Free two slots and I will give you copper and tin.",
                 &["Goodbye."],
             );
             return;
         }
         self.set_side(id, QuestId::Edge, SideStage::Accepted);
-        self.grant_quiet(id, ItemKind::Log, 1, 0, 0);
         self.grant_quiet(id, ItemKind::Ore, 1, 0, 0);
+        self.grant_quiet(id, ItemKind::TinOre, 1, 0, 0);
         self.say_menu(
             id,
             npc_id,
             "Sela",
-            "A log and a lump of ore. Light the log where you stand, smelt the ore beside the fire, then smith a blade from the bar. Right-click them in your pack.",
+            "Copper and tin. Melt them together in the furnace beside me, then hammer the bronze bar into a blade on the anvil. Click the furnace to start.",
             &["Goodbye."],
         );
     }
@@ -3270,7 +3334,7 @@ impl World {
         let min_tier = if redmetal { 1 } else { 0 };
         let Some((index, tier, grade)) = self.best_gear(id, ItemKind::Blade, min_tier) else {
             let text = if redmetal {
-                "Culm will not hold that gate."
+                "Bronze will not hold that gate."
             } else {
                 "That's not a blade yet."
             };
@@ -3344,15 +3408,120 @@ impl World {
     }
 
     pub fn make(&mut self, id: u64, recipe: Recipe, tier: u8) {
+        let Some(pos) = self.players.get(&id).map(|player| (player.x, player.y)) else {
+            return;
+        };
+        if let Some(station) = station_for(recipe) {
+            if let Err(line) = self.craft_ready(id, recipe, tier) {
+                self.log(id, Channel::System, line);
+                return;
+            }
+            if !station_beside(station, pos) {
+                match self.nearest_station(station, pos) {
+                    Some(tile) => {
+                        let player = self.players.get_mut(&id).unwrap();
+                        player.intent = Intent::Craft(recipe, tier, tile);
+                        player.path.clear();
+                    }
+                    None => self.log(id, Channel::System, station_line(station)),
+                }
+                return;
+            }
+        }
         match recipe {
             Recipe::Fire => self.light_fire(id),
             Recipe::Cook => self.cook_fish(id),
-            Recipe::Smelt => self.smelt_ore(id),
+            Recipe::Smelt => self.smelt_bar(id, tier),
             Recipe::Blade => self.smith(id, ItemKind::Blade, tier, 1),
             Recipe::Mail => self.smith(id, ItemKind::Mail, tier, 3),
             Recipe::Bow => self.shape(id, ItemKind::Bow, tier, 3, 1),
             Recipe::Arrows => self.shape(id, ItemKind::Arrow, tier, 1, 15),
         }
+    }
+
+    fn pursue_craft(
+        &mut self,
+        id: u64,
+        pos: (i32, i32),
+        recipe: Recipe,
+        tier: u8,
+        tile: (i32, i32),
+    ) {
+        if map::chebyshev(pos, tile) <= 1 {
+            self.clear_intent(id);
+            self.make(id, recipe, tier);
+            return;
+        }
+        match self.first_step(pos, tile, 1) {
+            Some(step) => self.move_player(id, step),
+            None => {
+                let name = station_for(recipe).map_or("bench", Station::name);
+                self.log(id, Channel::System, format!("You can't reach the {name}."));
+                self.clear_intent(id);
+            }
+        }
+    }
+
+    fn nearest_station(&self, station: Station, pos: (i32, i32)) -> Option<(i32, i32)> {
+        let reach = map::VIEW_RADIUS;
+        let mut best: Option<(i32, (i32, i32))> = None;
+        for y in pos.1 - reach..=pos.1 + reach {
+            for x in pos.0 - reach..=pos.0 + reach {
+                if map::tile_at(x, y) != station.tile() {
+                    continue;
+                }
+                let distance = map::chebyshev(pos, (x, y));
+                if best.is_some_and(|(near, _)| near <= distance) {
+                    continue;
+                }
+                if self.first_step(pos, (x, y), 1).is_some() {
+                    best = Some((distance, (x, y)));
+                }
+            }
+        }
+        best.map(|(_, tile)| tile)
+    }
+
+    fn craft_ready(&self, id: u64, recipe: Recipe, tier: u8) -> Result<(), String> {
+        match recipe {
+            Recipe::Smelt => {
+                if tier > 2 {
+                    return Err("There is no such bar.".into());
+                }
+                if !self.craft_tier(id, BLACKSMITHING, tier) {
+                    return Err(format!(
+                        "You need level {} Blacksmithing to smelt {}.",
+                        tier_level(tier),
+                        metal_name(tier)
+                    ));
+                }
+                if !self.holds_all(id, smelt_inputs(tier)) {
+                    return Err(smelt_need_line(tier).into());
+                }
+                Ok(())
+            }
+            Recipe::Blade | Recipe::Mail => {
+                if tier > 2 || !self.craft_tier(id, BLACKSMITHING, tier) {
+                    return Err("Your blacksmithing is not there yet.".into());
+                }
+                let bars = if recipe == Recipe::Mail { 3 } else { 1 };
+                if self.items(id, bar_item(tier)) < bars {
+                    return Err(if bars > 1 {
+                        format!("You need three {} bars for mail.", metal_name(tier))
+                    } else {
+                        format!("You need {}.", item_phrase(bar_item(tier), 1))
+                    });
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn holds_all(&self, id: u64, goods: &[(ItemKind, u32)]) -> bool {
+        goods
+            .iter()
+            .all(|&(kind, count)| self.items(id, kind) >= count)
     }
 
     pub fn unequip(&mut self, id: u64, weapon: bool) {
@@ -3479,56 +3648,70 @@ impl World {
         self.log(id, Channel::System, "You cook a fish.");
     }
 
-    fn smelt_ore(&mut self, id: u64) {
-        let Some((x, y)) = self.players.get(&id).map(|player| (player.x, player.y)) else {
+    fn smelt_bar(&mut self, id: u64, tier: u8) {
+        if let Err(line) = self.craft_ready(id, Recipe::Smelt, tier) {
+            self.log(id, Channel::System, line);
             return;
+        }
+        let bar = bar_item(tier);
+        let fits = {
+            let Some(player) = self.players.get(&id) else {
+                return;
+            };
+            let mut slots = player.slots;
+            for &(kind, count) in smelt_inputs(tier) {
+                take_items(&mut slots, kind, count);
+            }
+            can_hold(&slots, bar, 1)
         };
-        if !self.fire_beside(x, y) {
-            self.log(id, Channel::System, "You need a fire beside you.");
-            return;
-        }
-        if self.items(id, ItemKind::Ore) == 0 {
-            self.log(id, Channel::System, "You have no ore to smelt.");
-            return;
-        }
-        if !self.can_fit(id, ItemKind::Bar, 1, 0, 0) {
+        if !fits {
             self.log(id, Channel::System, "Your pack is full.");
             return;
         }
-        self.take_kind(id, ItemKind::Ore, 1);
-        self.grant_quiet(id, ItemKind::Bar, 1, 0, 0);
-        self.grant_xp(id, BLACKSMITHING, 10, None);
-        self.log(id, Channel::System, "You smelt a bar.");
+        for &(kind, count) in smelt_inputs(tier) {
+            self.take_kind(id, kind, count);
+        }
+        self.grant_quiet(id, bar, 1, 0, 0);
+        self.grant_xp(id, BLACKSMITHING, 10 + tier as u32 * 5, None);
+        self.log(
+            id,
+            Channel::System,
+            format!("You smelt {}.", item_phrase(bar, 1)),
+        );
     }
 
     fn smith(&mut self, id: u64, kind: ItemKind, tier: u8, bars: u32) {
-        if !self.craft_tier(id, BLACKSMITHING, tier) {
-            self.log(id, Channel::System, "Your blacksmithing is not there yet.");
-            return;
-        }
-        if self.items(id, ItemKind::Bar) < bars {
-            let line = if bars > 1 {
-                "You need three bars for mail."
-            } else {
-                "You need a bar."
-            };
+        let recipe = if kind == ItemKind::Mail {
+            Recipe::Mail
+        } else {
+            Recipe::Blade
+        };
+        if let Err(line) = self.craft_ready(id, recipe, tier) {
             self.log(id, Channel::System, line);
             return;
         }
         let grade = grade_for(self.skill_level(id, BLACKSMITHING) as u32, tier);
-        if !self.can_fit(id, kind, 1, tier, grade) {
+        let fits = {
+            let Some(player) = self.players.get(&id) else {
+                return;
+            };
+            let mut slots = player.slots;
+            take_items(&mut slots, bar_item(tier), bars);
+            can_hold_piece(&slots, kind, 1, tier, grade)
+        };
+        if !fits {
             self.log(id, Channel::System, "Your pack is full.");
             return;
         }
-        self.take_kind(id, ItemKind::Bar, bars);
+        self.take_kind(id, bar_item(tier), bars);
         self.grant_quiet(id, kind, 1, tier, grade);
         let xp = if kind == ItemKind::Mail { 30 } else { 20 };
-        self.grant_xp(id, BLACKSMITHING, xp, None);
+        self.grant_xp(id, BLACKSMITHING, xp + tier as u32 * 10, None);
         self.log(
             id,
             Channel::System,
             format!(
-                "You smith a {} {} {}.",
+                "You hammer out a {} {} {}.",
                 grade_name(grade),
                 metal_name(tier),
                 item_name(kind)
@@ -3794,11 +3977,57 @@ fn tool_for(kind: ResourceKind) -> ItemKind {
     }
 }
 
-fn yield_item(kind: ResourceKind) -> ItemKind {
+fn yield_item(kind: ResourceKind, tier: u8) -> ItemKind {
     match kind {
         ResourceKind::Tree => ItemKind::Log,
-        ResourceKind::Rock => ItemKind::Ore,
+        ResourceKind::Rock => ore_item(tier),
         ResourceKind::Fishing => ItemKind::Fish,
+    }
+}
+
+fn ore_item(ore: u8) -> ItemKind {
+    match ore {
+        0 => ItemKind::Ore,
+        1 => ItemKind::TinOre,
+        2 => ItemKind::IronOre,
+        _ => ItemKind::Coal,
+    }
+}
+
+fn ore_name(ore: u8) -> &'static str {
+    match ore {
+        0 => "copper",
+        1 => "tin",
+        2 => "iron",
+        _ => "coal",
+    }
+}
+
+fn node_level(kind: ResourceKind, tier: u8) -> u32 {
+    match kind {
+        ResourceKind::Tree => tier_level(tier),
+        ResourceKind::Rock => match tier {
+            0 | 1 => 1,
+            2 => 15,
+            _ => 30,
+        },
+        ResourceKind::Fishing => 1,
+    }
+}
+
+fn node_name(kind: ResourceKind, tier: u8) -> String {
+    match kind {
+        ResourceKind::Tree => format!("a {} tree", wood_name(tier)),
+        ResourceKind::Rock => ore_name(tier).into(),
+        ResourceKind::Fishing => "here".into(),
+    }
+}
+
+fn gather_verb(kind: ResourceKind) -> &'static str {
+    match kind {
+        ResourceKind::Tree => "cut",
+        ResourceKind::Rock => "mine",
+        ResourceKind::Fishing => "fish",
     }
 }
 
@@ -3810,38 +4039,40 @@ fn tool_line(kind: ResourceKind) -> &'static str {
     }
 }
 
-fn gather_line(kind: ResourceKind) -> &'static str {
+fn gather_line(kind: ResourceKind, tier: u8) -> String {
     match kind {
-        ResourceKind::Tree => "You cut a log.",
-        ResourceKind::Rock => "You mine some ore.",
-        ResourceKind::Fishing => "You catch a fish.",
+        ResourceKind::Tree => "You cut a log.".into(),
+        ResourceKind::Rock if tier >= 3 => "You mine some coal.".into(),
+        ResourceKind::Rock => format!("You mine some {} ore.", ore_name(tier)),
+        ResourceKind::Fishing => "You catch a fish.".into(),
     }
 }
 
 fn resource_nodes() -> Vec<ResourceNode> {
     let mut nodes = Vec::new();
-    let mut id = 1u64;
-    let mut push = |kind: ResourceKind, tiles: &[(i32, i32)]| {
-        for &(x, y) in tiles {
-            nodes.push(ResourceNode {
-                id,
-                kind,
-                x,
-                y,
-                down: 0,
-            });
-            id += 1;
-        }
+    let mut push = |kind: ResourceKind, tier: u8, x: i32, y: i32| {
+        nodes.push(ResourceNode {
+            id: nodes.len() as u64 + 1,
+            kind,
+            tier,
+            x,
+            y,
+            down: 0,
+        });
     };
-    push(
-        ResourceKind::Tree,
-        &[(80, 20), (82, 18), (84, 22), (86, 19), (81, 24)],
-    );
-    push(
-        ResourceKind::Rock,
-        &[(94, 34), (96, 33), (95, 36), (98, 35)],
-    );
-    push(ResourceKind::Fishing, &[(37, 65), (39, 66), (38, 64)]);
+    for y in 0..map::HEIGHT {
+        for x in 0..map::WIDTH {
+            let ch = map::tile_at(x, y);
+            if let Some(tier) = ground::tree_tier(ch) {
+                push(ResourceKind::Tree, tier, x, y);
+            } else if let Some(ore) = ground::rock_ore(ch) {
+                push(ResourceKind::Rock, ore, x, y);
+            }
+        }
+    }
+    for (x, y) in [(37, 65), (39, 66), (38, 64)] {
+        push(ResourceKind::Fishing, 0, x, y);
+    }
     nodes
 }
 
@@ -4053,10 +4284,15 @@ fn item_name(kind: ItemKind) -> &'static str {
         ItemKind::Pickaxe => "pickaxe",
         ItemKind::Rod => "rod",
         ItemKind::Log => "log",
-        ItemKind::Ore => "ore",
+        ItemKind::Ore => "copper ore",
+        ItemKind::TinOre => "tin ore",
+        ItemKind::IronOre => "iron ore",
+        ItemKind::Coal => "coal",
         ItemKind::Fish => "fish",
         ItemKind::CookedFish => "cooked fish",
-        ItemKind::Bar => "bar",
+        ItemKind::Bar => "bronze bar",
+        ItemKind::IronBar => "iron bar",
+        ItemKind::SteelBar => "steel bar",
         ItemKind::Blade => "blade",
         ItemKind::Mail => "mail",
         ItemKind::Bow => "bow",
@@ -4071,14 +4307,28 @@ fn item_phrase(kind: ItemKind, count: u32) -> String {
         (ItemKind::Meat, 1) => "a piece of meat".into(),
         (ItemKind::Seal, 1) => "the bandit's seal".into(),
         (ItemKind::Axe, 1) => "an axe".into(),
-        (ItemKind::Ore, 1) => "a piece of ore".into(),
-        (ItemKind::Ore, n) => format!("{n} pieces of ore"),
+        (ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre, 1) => {
+            format!("a lump of {}", item_name(kind))
+        }
+        (ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre, n) => {
+            format!("{n} lumps of {}", item_name(kind))
+        }
+        (ItemKind::Coal, 1) => "a lump of coal".into(),
+        (ItemKind::Coal, n) => format!("{n} lumps of coal"),
         (ItemKind::Fish, n) => format!("{n} fish"),
         (ItemKind::CookedFish, 1) => "a cooked fish".into(),
         (ItemKind::CookedFish, n) => format!("{n} cooked fish"),
         (ItemKind::Arrow, 1) => "an arrow".into(),
         (ItemKind::Arrow, n) => format!("{n} arrows"),
-        (kind, 1) => format!("a {}", item_name(kind)),
+        (kind, 1) => {
+            let name = item_name(kind);
+            let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                "an"
+            } else {
+                "a"
+            };
+            format!("{article} {name}")
+        }
         (kind, n) => format!("{n} {}s", item_name(kind)),
     }
 }
@@ -4101,9 +4351,14 @@ fn stack_limit(kind: ItemKind) -> u32 {
         | ItemKind::Bone
         | ItemKind::Log
         | ItemKind::Ore
+        | ItemKind::TinOre
+        | ItemKind::IronOre
+        | ItemKind::Coal
         | ItemKind::Fish
         | ItemKind::CookedFish
         | ItemKind::Bar
+        | ItemKind::IronBar
+        | ItemKind::SteelBar
         | ItemKind::Arrow => 100,
     }
 }
@@ -4321,10 +4576,81 @@ fn grade_name(grade: u8) -> &'static str {
 
 fn metal_name(tier: u8) -> &'static str {
     match tier {
-        0 => "culm",
-        1 => "redmetal",
-        _ => "nightmetal",
+        0 => "bronze",
+        1 => "iron",
+        _ => "steel",
     }
+}
+
+fn bar_item(tier: u8) -> ItemKind {
+    match tier {
+        0 => ItemKind::Bar,
+        1 => ItemKind::IronBar,
+        _ => ItemKind::SteelBar,
+    }
+}
+
+fn smelt_inputs(tier: u8) -> &'static [(ItemKind, u32)] {
+    match tier {
+        0 => &[(ItemKind::Ore, 1), (ItemKind::TinOre, 1)],
+        1 => &[(ItemKind::IronOre, 1)],
+        _ => &[(ItemKind::IronOre, 1), (ItemKind::Coal, 1)],
+    }
+}
+
+fn smelt_need_line(tier: u8) -> &'static str {
+    match tier {
+        0 => "Bronze takes one copper ore and one tin ore.",
+        1 => "An iron bar takes one iron ore.",
+        _ => "Steel takes one iron ore and one coal.",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Station {
+    Furnace,
+    Anvil,
+}
+
+impl Station {
+    fn tile(self) -> char {
+        match self {
+            Station::Furnace => ground::FURNACE,
+            Station::Anvil => ground::ANVIL,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Station::Furnace => "furnace",
+            Station::Anvil => "anvil",
+        }
+    }
+}
+
+fn station_for(recipe: Recipe) -> Option<Station> {
+    match recipe {
+        Recipe::Smelt => Some(Station::Furnace),
+        Recipe::Blade | Recipe::Mail => Some(Station::Anvil),
+        Recipe::Fire | Recipe::Cook | Recipe::Bow | Recipe::Arrows => None,
+    }
+}
+
+fn station_line(station: Station) -> &'static str {
+    match station {
+        Station::Furnace => {
+            "Ore only melts in a furnace. Sela keeps one at the quarry, and the town has one by the east wall."
+        }
+        Station::Anvil => {
+            "You need an anvil to smith. There is one beside each furnace, at the quarry and in town."
+        }
+    }
+}
+
+fn station_beside(station: Station, at: (i32, i32)) -> bool {
+    STEP_DIRS
+        .iter()
+        .any(|&(dx, dy)| map::tile_at(at.0 + dx, at.1 + dy) == station.tile())
 }
 
 fn wood_name(tier: u8) -> &'static str {
@@ -5690,6 +6016,7 @@ mod tests {
         world.resources.push(ResourceNode {
             id,
             kind,
+            tier: 0,
             x,
             y,
             down: 0,
@@ -5911,7 +6238,7 @@ mod tests {
         assert!(has(ResourceKind::Tree, 82, 18));
         assert!(has(ResourceKind::Tree, 84, 22));
         assert!(has(ResourceKind::Tree, 86, 19));
-        assert!(has(ResourceKind::Tree, 81, 24));
+        assert!(has(ResourceKind::Tree, 81, 22));
         assert!(has(ResourceKind::Rock, 94, 34));
         assert!(has(ResourceKind::Rock, 96, 33));
         assert!(has(ResourceKind::Rock, 95, 36));
@@ -5968,13 +6295,13 @@ mod tests {
     }
 
     #[test]
-    fn grades_improve_a_tier_and_a_fine_culm_blade_beats_crude_redmetal() {
+    fn grades_improve_a_tier_and_a_fine_bronze_blade_beats_crude_iron() {
         assert_eq!(grade_for(1, 0), 0);
         assert_eq!(grade_for(13, 0), 4);
         assert_eq!(grade_for(15, 1), 0);
-        let fine_culm = 2 + grade_for(13, 0) as i32;
-        let crude_red = 2 + 2 + grade_for(15, 1) as i32;
-        assert!(fine_culm > crude_red);
+        let fine_bronze = 2 + grade_for(13, 0) as i32;
+        let crude_iron = 2 + 2 + grade_for(15, 1) as i32;
+        assert!(fine_bronze > crude_iron);
 
         let mut world = world("grades");
         let id = world.connect("Ada").unwrap().id;
@@ -5987,7 +6314,8 @@ mod tests {
         assert_eq!(bow.grade, 4);
 
         world.players.get_mut(&id).unwrap().xp[BLACKSMITHING] = xp_for_level(15);
-        give(&mut world, id, 1, ItemKind::Bar, 1, 0, 0);
+        place(&mut world, id, 8, 10);
+        give(&mut world, id, 1, ItemKind::IronBar, 1, 0, 0);
         world.make(id, Recipe::Blade, 1);
         let blade = world.players[&id]
             .slots
@@ -6138,7 +6466,7 @@ mod tests {
     }
 
     #[test]
-    fn sela_teaches_the_fire_and_pays_for_a_blade() {
+    fn sela_teaches_the_furnace_and_anvil_and_pays_for_a_blade() {
         let mut world = world("edge");
         let id = world.connect("Ada").unwrap().id;
         mark(&mut world, id, QuestId::Quarry, SideStage::Done);
@@ -6146,11 +6474,19 @@ mod tests {
         speak(&mut world, id, ID_SELA);
         world.choose(id, 0);
         assert_eq!(side(&world, id, QuestId::Edge), SideStage::Accepted);
-        assert_eq!(count(&world, id, ItemKind::Log), 1);
         assert_eq!(count(&world, id, ItemKind::Ore), 1);
-        world.make(id, Recipe::Fire, 0);
+        assert_eq!(count(&world, id, ItemKind::TinOre), 1);
         world.make(id, Recipe::Smelt, 0);
+        for _ in 0..6 {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::Bar), 1);
+        assert_eq!(count(&world, id, ItemKind::Ore), 0);
         world.make(id, Recipe::Blade, 0);
+        for _ in 0..6 {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::Blade), 1);
         speak(&mut world, id, ID_SELA);
         world.choose(id, 0);
         assert_eq!(side(&world, id, QuestId::Edge), SideStage::Done);
@@ -6158,7 +6494,7 @@ mod tests {
     }
 
     #[test]
-    fn sela_pays_more_for_a_redmetal_blade() {
+    fn sela_pays_more_for_an_iron_blade() {
         let mut world = world("red");
         let id = world.connect("Ada").unwrap().id;
         mark(&mut world, id, QuestId::Quarry, SideStage::Done);
@@ -6168,7 +6504,7 @@ mod tests {
         speak(&mut world, id, ID_SELA);
         assert_eq!(
             world.players[&id].dialogue.as_ref().unwrap().options[0],
-            "I'll smith redmetal."
+            "I'll smith iron."
         );
         world.choose(id, 0);
         assert_eq!(side(&world, id, QuestId::Redblade), SideStage::Accepted);
@@ -6178,7 +6514,7 @@ mod tests {
             .as_ref()
             .unwrap()
             .text
-            .contains("Culm will not hold"));
+            .contains("Bronze will not hold"));
         give(&mut world, id, 0, ItemKind::Blade, 1, 1, 2);
         speak(&mut world, id, ID_SELA);
         world.choose(id, 0);
@@ -6236,5 +6572,258 @@ mod tests {
             .unwrap()
             .text
             .contains("pack is full"));
+    }
+
+    fn node_at(world: &World, x: i32, y: i32) -> u64 {
+        world
+            .resources
+            .iter()
+            .find(|node| (node.x, node.y) == (x, y))
+            .unwrap()
+            .id
+    }
+
+    #[test]
+    fn every_tree_and_rock_on_the_map_is_a_node() {
+        let world = world("allnodes");
+        for y in 0..map::HEIGHT {
+            for x in 0..map::WIDTH {
+                let ch = map::tile_at(x, y);
+                let wanted = ground::tree_tier(ch)
+                    .map(|tier| (ResourceKind::Tree, tier))
+                    .or_else(|| ground::rock_ore(ch).map(|ore| (ResourceKind::Rock, ore)));
+                let Some((kind, tier)) = wanted else {
+                    continue;
+                };
+                assert!(
+                    world.resources.iter().any(|node| (node.x, node.y) == (x, y)
+                        && node.kind == kind
+                        && node.tier == tier),
+                    "{x},{y}"
+                );
+            }
+        }
+        let trees = world
+            .resources
+            .iter()
+            .filter(|node| node.kind == ResourceKind::Tree)
+            .count();
+        assert!(trees >= 30, "{trees}");
+    }
+
+    #[test]
+    fn a_player_walks_around_a_scenery_tree() {
+        let mut world = world("around");
+        let id = world.connect("Ada").unwrap().id;
+        assert_eq!(map::tile_at(4, 17), '^');
+        place(&mut world, id, 3, 17);
+        world.walk(id, 5, 17);
+        let mut seen = vec![pos(&world, id)];
+        for _ in 0..6 {
+            world.step();
+            seen.push(pos(&world, id));
+        }
+        assert_eq!(pos(&world, id), (5, 17));
+        assert!(!seen.contains(&(4, 17)));
+        world.walk(id, 4, 17);
+        world.step();
+        assert_eq!(pos(&world, id), (5, 17));
+    }
+
+    #[test]
+    fn a_former_scenery_tree_can_be_cut_leaves_a_solid_stump_and_regrows() {
+        let mut world = world("scenery");
+        let id = world.connect("Ada").unwrap().id;
+        place(&mut world, id, 3, 17);
+        world.give(id, ItemKind::Axe, 1);
+        let node = node_at(&world, 4, 17);
+        world.gather(id, node);
+        for _ in 0..GATHER_TICKS {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::Log), 1);
+        assert!(world.players[&id].xp[4] > 0);
+        let spot = world.resources.iter().find(|spot| spot.id == node).unwrap();
+        assert!(spot.down > 0);
+        assert!(!world.passable(4, 17));
+        let snap = world.snapshot_for(id).unwrap();
+        let view = snap.resources.iter().find(|spot| spot.id == node).unwrap();
+        assert!(view.down);
+        world.gather(id, node);
+        assert!(heard(&world, id, "It's gone."));
+        for _ in 0..NODE_DOWN {
+            world.step();
+        }
+        let snap = world.snapshot_for(id).unwrap();
+        assert!(snap
+            .resources
+            .iter()
+            .any(|spot| spot.id == node && !spot.down));
+    }
+
+    #[test]
+    fn higher_trees_and_rocks_wait_for_the_level() {
+        let mut world = world("tiers");
+        let id = world.connect("Ada").unwrap().id;
+        world.give(id, ItemKind::Axe, 1);
+        world.give(id, ItemKind::Pickaxe, 1);
+        assert_eq!(map::tile_at(27, 16), 'T');
+        place(&mut world, id, 26, 16);
+        world.gather(id, node_at(&world, 27, 16));
+        for _ in 0..GATHER_TICKS {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::Log), 0);
+        assert!(heard(
+            &world,
+            id,
+            "You need level 15 Woodcutting to cut a thorn tree."
+        ));
+        world.players.get_mut(&id).unwrap().xp[4] = xp_for_level(15);
+        world.gather(id, node_at(&world, 27, 16));
+        for _ in 0..GATHER_TICKS {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::Log), 1);
+
+        place(&mut world, id, 98, 34);
+        world.gather(id, node_at(&world, 98, 35));
+        world.step();
+        assert_eq!(count(&world, id, ItemKind::IronOre), 0);
+        assert!(heard(&world, id, "You need level 15 Mining to mine iron."));
+        world.players.get_mut(&id).unwrap().xp[5] = xp_for_level(30);
+        world.gather(id, node_at(&world, 98, 35));
+        for _ in 0..GATHER_TICKS {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::IronOre), 1);
+        place(&mut world, id, 99, 33);
+        world.gather(id, node_at(&world, 99, 32));
+        for _ in 0..GATHER_TICKS {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::Coal), 1);
+        place(&mut world, id, 95, 33);
+        world.gather(id, node_at(&world, 96, 33));
+        for _ in 0..GATHER_TICKS {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::TinOre), 1);
+        assert_eq!(count(&world, id, ItemKind::Ore), 0);
+    }
+
+    #[test]
+    fn ore_only_melts_at_a_furnace_and_bars_only_take_shape_at_an_anvil() {
+        let mut world = world("faraway");
+        let id = world.connect("Ada").unwrap().id;
+        place(&mut world, id, 50, 50);
+        give(&mut world, id, 1, ItemKind::Ore, 1, 0, 0);
+        give(&mut world, id, 2, ItemKind::TinOre, 1, 0, 0);
+        give(&mut world, id, 3, ItemKind::Bar, 1, 0, 0);
+        world.make(id, Recipe::Smelt, 0);
+        assert!(heard(&world, id, "Ore only melts in a furnace."));
+        world.make(id, Recipe::Blade, 0);
+        assert!(heard(&world, id, "You need an anvil to smith."));
+        for _ in 0..3 {
+            world.step();
+        }
+        assert_eq!(pos(&world, id), (50, 50));
+        assert_eq!(count(&world, id, ItemKind::Ore), 1);
+        assert_eq!(count(&world, id, ItemKind::Bar), 1);
+        assert_eq!(count(&world, id, ItemKind::Blade), 0);
+        world.make(id, Recipe::Fire, 0);
+        world.give(id, ItemKind::Log, 1);
+        world.make(id, Recipe::Fire, 0);
+        world.make(id, Recipe::Smelt, 0);
+        assert_eq!(count(&world, id, ItemKind::Bar), 1);
+    }
+
+    #[test]
+    fn choosing_smelt_near_a_furnace_walks_there_first() {
+        let mut world = world("walkfurnace");
+        let id = world.connect("Ada").unwrap().id;
+        place(&mut world, id, 4, 7);
+        give(&mut world, id, 1, ItemKind::Ore, 2, 0, 0);
+        give(&mut world, id, 2, ItemKind::TinOre, 2, 0, 0);
+        world.make(id, Recipe::Smelt, 0);
+        assert_eq!(count(&world, id, ItemKind::Bar), 0);
+        for _ in 0..10 {
+            world.step();
+        }
+        assert_eq!(count(&world, id, ItemKind::Bar), 1);
+        assert!(map::chebyshev(pos(&world, id), map::FURNACES[1]) <= 1);
+        world.make(id, Recipe::Smelt, 0);
+        assert_eq!(count(&world, id, ItemKind::Bar), 2);
+    }
+
+    #[test]
+    fn bronze_takes_copper_and_tin_iron_takes_iron_and_steel_adds_coal() {
+        let mut world = world("alloys");
+        let id = world.connect("Ada").unwrap().id;
+        place(&mut world, id, 8, 10);
+        world.players.get_mut(&id).unwrap().slots = empty_slots();
+        give(&mut world, id, 0, ItemKind::Ore, 1, 0, 0);
+        world.make(id, Recipe::Smelt, 0);
+        assert!(heard(
+            &world,
+            id,
+            "Bronze takes one copper ore and one tin ore."
+        ));
+        assert_eq!(count(&world, id, ItemKind::Bar), 0);
+        give(&mut world, id, 1, ItemKind::TinOre, 1, 0, 0);
+        world.make(id, Recipe::Smelt, 0);
+        assert_eq!(count(&world, id, ItemKind::Bar), 1);
+        assert_eq!(count(&world, id, ItemKind::Ore), 0);
+        assert_eq!(count(&world, id, ItemKind::TinOre), 0);
+
+        give(&mut world, id, 2, ItemKind::IronOre, 2, 0, 0);
+        give(&mut world, id, 3, ItemKind::Coal, 1, 0, 0);
+        world.make(id, Recipe::Smelt, 1);
+        assert!(heard(
+            &world,
+            id,
+            "You need level 15 Blacksmithing to smelt iron."
+        ));
+        world.players.get_mut(&id).unwrap().xp[BLACKSMITHING] = xp_for_level(30);
+        world.make(id, Recipe::Smelt, 1);
+        assert_eq!(count(&world, id, ItemKind::IronBar), 1);
+        world.make(id, Recipe::Smelt, 2);
+        assert_eq!(count(&world, id, ItemKind::SteelBar), 1);
+        assert_eq!(count(&world, id, ItemKind::IronOre), 0);
+        assert_eq!(count(&world, id, ItemKind::Coal), 0);
+
+        world.make(id, Recipe::Mail, 2);
+        assert!(heard(&world, id, "You need three steel bars for mail."));
+        world.make(id, Recipe::Blade, 2);
+        world.make(id, Recipe::Blade, 1);
+        world.make(id, Recipe::Blade, 0);
+        let blades: Vec<u8> = world.players[&id]
+            .slots
+            .iter()
+            .flatten()
+            .filter(|stack| stack.kind == ItemKind::Blade)
+            .map(|stack| stack.tier)
+            .collect();
+        assert_eq!(blades.len(), 3);
+        for tier in 0..3 {
+            assert!(blades.contains(&tier));
+        }
+        world.make(id, Recipe::Blade, 1);
+        assert!(heard(&world, id, "You need an iron bar."));
+    }
+
+    #[test]
+    fn an_old_save_with_ore_bars_and_redmetal_gear_still_loads() {
+        let mut world = world("oldmetal");
+        let body = r#"{"v":2,"x":90,"y":35,"hp":14,"quest":"done","slots":[{"kind":"coin","count":40},{"kind":"ore","count":3},{"kind":"bar","count":2},{"kind":"blade","count":1,"tier":1,"grade":2},null],"skills":[0,0,0,1200],"weapon":{"kind":"blade","tier":2,"grade":0},"armor":null}"#;
+        fs::write(world.saves_dir.join("Ada.json"), body).unwrap();
+        let id = world.connect("Ada").unwrap().id;
+        assert_eq!(count(&world, id, ItemKind::Ore), 3);
+        assert_eq!(count(&world, id, ItemKind::Bar), 2);
+        assert_eq!(item_name(ItemKind::Ore), "copper ore");
+        assert_eq!(item_name(ItemKind::Bar), "bronze bar");
+        let weapon = world.players[&id].weapon.unwrap();
+        assert_eq!(gear_phrase(&weapon), "crude steel blade");
+        assert_eq!(pos(&world, id), (90, 35));
     }
 }

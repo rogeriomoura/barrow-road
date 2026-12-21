@@ -669,6 +669,15 @@ impl App {
         self.send(Cmd::Take { item: spot.id });
     }
 
+    fn use_station(&mut self, x: i32, y: i32) {
+        let rows = station_rows(self.view.you.as_ref(), self.view.tile_at(x, y));
+        if let Some(row) = rows.into_iter().next() {
+            self.view.you_focus = None;
+            self.view.destination = Some((x, y));
+            self.run_menu(row.act);
+        }
+    }
+
     fn gather_node(&mut self, id: u64, x: i32, y: i32) {
         self.view.you_focus = None;
         self.view.destination = Some((x, y));
@@ -806,6 +815,10 @@ impl App {
             self.gather_node(id, x, y);
             return;
         }
+        if let Some((x, y)) = station_at(&self.view, &self.camera, focus, view, mouse) {
+            self.use_station(x, y);
+            return;
+        }
         let Some((x, y)) = ground_tile(&self.camera, focus, view, mouse) else {
             return;
         };
@@ -821,6 +834,10 @@ impl App {
             resource_on_tile(&self.view.resources, x, y).map(|node| (node.id, node.x, node.y))
         {
             self.gather_node(id, tx, ty);
+            return;
+        }
+        if is_station(self.view.tile_at(x, y)) {
+            self.use_station(x, y);
             return;
         }
         if self.view.wall_at(x, y) {
@@ -934,7 +951,10 @@ impl App {
             return;
         }
         let mouse = scene_mouse(&layout, position);
-        let Some((x, y)) = ground_tile(&self.camera, focus, scene, mouse) else {
+        let picked = resource_at(&self.view.resources, &self.camera, focus, scene, mouse)
+            .map(|node| (node.x, node.y))
+            .or_else(|| station_at(&self.view, &self.camera, focus, scene, mouse));
+        let Some((x, y)) = picked.or_else(|| ground_tile(&self.camera, focus, scene, mouse)) else {
             return;
         };
         let rows = tile_menu(&self.view, x, y, now);
@@ -2121,6 +2141,13 @@ fn map_ink(view: &View, x: i32, y: i32) -> u32 {
         'B' => 0x6a655e,
         'H' => 0x7c4034,
         '^' => 0x1d4018,
+        'T' => 0x173416,
+        'Y' => 0x12302c,
+        'u' => 0xb8683a,
+        'n' => 0xb4b2aa,
+        'e' => 0x7a3e2a,
+        'k' => 0x24221f,
+        'F' | 'A' => 0xd06a2a,
         '~' => 0x3a7090,
         '=' => 0xc4a36a,
         '+' => 0xa39c92,
@@ -2363,7 +2390,9 @@ enum Material {
     Timber,
     Bark,
     Roof,
-    Foliage,
+    Leaves(u8),
+    Ore(u8),
+    Glow(u32),
     Water(u32),
     Flat(u32),
     Cloth(u32),
@@ -2423,6 +2452,7 @@ struct StaticKey {
     center: (i32, i32),
     radius: i32,
     map: (usize, usize),
+    felled: u64,
 }
 
 impl StaticKey {
@@ -2450,8 +2480,19 @@ impl StaticKey {
             center,
             radius: view.view_radius,
             map: (view.tiles.as_ptr() as usize, view.tiles.len()),
+            felled: felled_print(&view.resources),
         }
     }
+}
+
+fn felled_print(nodes: &[ResourceView]) -> u64 {
+    nodes
+        .iter()
+        .filter(|node| node.down)
+        .fold(0xcbf2_9ce4_8422_2325u64, |hash, node| {
+            let key = ((node.x as u64) << 32) ^ node.y as u64;
+            (hash ^ key).wrapping_mul(0x0100_0000_01b3)
+        })
 }
 
 enum Prefill<'a> {
@@ -2564,7 +2605,8 @@ fn tile_of(corners: [P3; 3]) -> Option<(i32, i32)> {
 
 fn cached_ground(ch: char) -> Option<Material> {
     match ch {
-        '^' => Some(Material::Grass),
+        _ if ground::tree_tier(ch).is_some() => Some(Material::Grass),
+        _ if ground::rock_ore(ch).is_some() || is_station(ch) => Some(Material::Earth),
         _ if ground::blocks(ch) => None,
         _ => Some(ground_material(ch)),
     }
@@ -3073,6 +3115,11 @@ struct Painter {
 
 impl Painter {
     fn tri(&mut self, points: [P3; 3], light: [P3; 3], paint: Paint) {
+        let light = if matches!(paint.material, Material::Glow(_)) {
+            [(1.3, 1.18, 1.05); 3]
+        } else {
+            light
+        };
         let normal = cross(sub(points[1], points[0]), sub(points[2], points[0]));
         if dot(normal, sub(self.lens.eye, points[0])) <= 0.0 {
             return;
@@ -3360,9 +3407,14 @@ fn render_world(
         scene.ground.prepare(view, (px, py), reach);
         p.tris.reserve(16_384);
     }
+    let mut furnaces = Vec::new();
     for y in y0..y1 {
         for x in x0..x1 {
-            let water = view.tile_at(x, y) == '~';
+            let ch = view.tile_at(x, y);
+            if ch == ground::FURNACE {
+                furnaces.push((x, y));
+            }
+            let water = ch == '~';
             if !water && !rebuild {
                 continue;
             }
@@ -3372,6 +3424,9 @@ fn render_world(
         }
     }
     p.live = true;
+    for (x, y) in furnaces {
+        draw_furnace_fire(&mut p, view, x, y, time_secs);
+    }
     if within_reach(px, py, WAYSTONE_AT, reach) {
         draw_waystone(&mut p, WAYSTONE_AT.0, WAYSTONE_AT.1, false);
     }
@@ -4322,9 +4377,28 @@ fn draw_tile(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool, time_ms: u
             open,
         ),
         'H' => draw_house(p, view, x, y, dim),
-        '^' => {
+        _ if ground::tree_tier(ch).is_some() => {
             draw_ground(p, x, y, Material::Grass, dim);
-            draw_tree(p, x, y, surface_at(xf + 0.5, yf + 0.5), dim);
+            let tier = ground::tree_tier(ch).unwrap_or(0);
+            let z = surface_at(xf + 0.5, yf + 0.5);
+            if felled(view, x, y) {
+                draw_stump(p, x, y, z, tier, dim);
+            } else {
+                draw_tree(p, x, y, z, tier, dim);
+            }
+        }
+        _ if ground::rock_ore(ch).is_some() => {
+            draw_ground(p, x, y, Material::Earth, dim);
+            let ore = ground::rock_ore(ch).unwrap_or(0);
+            draw_ore_rock(p, x, y, ore, felled(view, x, y), dim);
+        }
+        ground::FURNACE => {
+            draw_ground(p, x, y, Material::Earth, dim);
+            draw_furnace(p, x, y, station_front(view, x, y), dim);
+        }
+        ground::ANVIL => {
+            draw_ground(p, x, y, Material::Earth, dim);
+            draw_anvil(p, x, y, dim);
         }
         _ => draw_ground(p, x, y, ground_material(ch), dim),
     }
@@ -4627,44 +4701,490 @@ fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
     }
 }
 
-fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, dim: bool) {
+fn felled(view: &View, x: i32, y: i32) -> bool {
+    view.resources
+        .iter()
+        .any(|node| node.x == x && node.y == y && node.down)
+}
+
+fn tree_bark(tier: u8, dim: bool) -> Paint {
+    match tier {
+        0 => Paint::dim(Material::Bark, dim),
+        1 => Paint::dim(Material::Cloth(0x4a3626), dim),
+        _ => Paint::dim(Material::Cloth(0x2e2a28), dim),
+    }
+}
+
+fn draw_tree(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: bool) {
     let seed = hash2(x * 31 + 7, y * 17 + 3);
     let s = 0.86 + (seed % 30) as f32 / 100.0;
     let lean = ((seed >> 8) % 20) as f32 / 100.0 - 0.1;
     let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-    soft_shadow(p, cx + 0.12, cy + 0.06, 0.5 * s, 0.42 * s);
     let world = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
+    let leaves = Paint::dim(Material::Leaves(tier), dim);
+    match tier {
+        0 => {
+            soft_shadow(p, cx + 0.12, cy + 0.06, 0.5 * s, 0.42 * s);
+            draw_prism(
+                p,
+                (cx, cy, z - 0.05),
+                (cx + lean * 0.3, cy, z + 0.82 * s),
+                round(0.09 * s),
+                round(0.055 * s),
+                (1.0, 0.0, 0.0),
+                7,
+                tree_bark(0, dim),
+                false,
+            );
+            let crown = cx + lean * 0.3;
+            let lobes = [
+                ((0.0, 0.0, 1.05), (0.46, 0.46, 0.36)),
+                ((0.14, -0.1, 1.38), (0.34, 0.34, 0.3)),
+                ((-0.12, 0.12, 1.3), (0.32, 0.3, 0.28)),
+                ((0.0, 0.02, 1.62), (0.22, 0.22, 0.2)),
+            ];
+            for (offset, radii) in lobes {
+                draw_ellipsoid(
+                    p,
+                    (crown + offset.0 * s, cy + offset.1 * s, z + offset.2 * s),
+                    world,
+                    scale(radii, s),
+                    9,
+                    5,
+                    FULL_TURN,
+                    leaves,
+                );
+            }
+        }
+        1 => {
+            let s = s * 1.05;
+            soft_shadow(p, cx + 0.12, cy + 0.06, 0.62 * s, 0.52 * s);
+            let bark = tree_bark(1, dim);
+            let top = (cx + lean * 0.2, cy, z + 0.7 * s);
+            draw_prism(
+                p,
+                (cx, cy, z - 0.05),
+                top,
+                round(0.15 * s),
+                round(0.1 * s),
+                (1.0, 0.0, 0.0),
+                8,
+                bark,
+                false,
+            );
+            for (dx, dy) in [(0.3, -0.12), (-0.26, 0.16), (0.04, 0.3)] {
+                draw_prism(
+                    p,
+                    top,
+                    (top.0 + dx * s, top.1 + dy * s, top.2 + 0.28 * s),
+                    round(0.07 * s),
+                    round(0.04 * s),
+                    UP,
+                    6,
+                    bark,
+                    false,
+                );
+            }
+            let lobes = [
+                ((0.0, 0.0, 1.02), (0.6, 0.56, 0.3)),
+                ((0.3, -0.16, 1.1), (0.36, 0.34, 0.26)),
+                ((-0.3, 0.18, 1.08), (0.36, 0.34, 0.25)),
+                ((0.06, 0.32, 1.0), (0.32, 0.3, 0.22)),
+                ((-0.1, -0.26, 1.2), (0.32, 0.3, 0.24)),
+                ((0.02, 0.0, 1.32), (0.34, 0.32, 0.2)),
+            ];
+            for (offset, radii) in lobes {
+                draw_ellipsoid(
+                    p,
+                    (top.0 + offset.0 * s, cy + offset.1 * s, z + offset.2 * s),
+                    world,
+                    scale(radii, s),
+                    9,
+                    4,
+                    FULL_TURN,
+                    leaves,
+                );
+            }
+        }
+        _ => {
+            let s = s * 1.08;
+            soft_shadow(p, cx + 0.1, cy + 0.06, 0.44 * s, 0.38 * s);
+            draw_prism(
+                p,
+                (cx, cy, z - 0.05),
+                (cx, cy, z + 0.6 * s),
+                round(0.1 * s),
+                round(0.08 * s),
+                (1.0, 0.0, 0.0),
+                7,
+                tree_bark(2, dim),
+                false,
+            );
+            let tiers = [
+                (0.42, 0.5, 0.62),
+                (0.88, 0.4, 0.55),
+                (1.28, 0.3, 0.5),
+                (1.62, 0.19, 0.42),
+            ];
+            for (index, (base, radius, height)) in tiers.into_iter().enumerate() {
+                let twist = (seed >> (index * 3)) as f32 * 0.37;
+                draw_prism(
+                    p,
+                    (cx, cy, z + base * s),
+                    (cx, cy, z + (base + height) * s),
+                    round(radius * s),
+                    round(0.015),
+                    (twist.cos(), twist.sin(), 0.0),
+                    9,
+                    leaves,
+                    false,
+                );
+                draw_prism(
+                    p,
+                    (cx, cy, z + base * s - 0.06),
+                    (cx, cy, z + base * s),
+                    round(radius * s * 0.7),
+                    round(radius * s),
+                    (twist.cos(), twist.sin(), 0.0),
+                    9,
+                    leaves,
+                    false,
+                );
+            }
+        }
+    }
+}
+
+fn draw_stump(p: &mut Painter, x: i32, y: i32, z: f32, tier: u8, dim: bool) {
+    let seed = hash2(x * 31 + 7, y * 17 + 3);
+    let s = 0.86 + (seed % 30) as f32 / 100.0;
+    let radius = match tier {
+        0 => 0.13,
+        1 => 0.19,
+        _ => 0.14,
+    } * s;
+    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+    soft_shadow(p, cx + 0.05, cy + 0.03, radius * 1.8, radius * 1.5);
+    let height = 0.2 + (seed % 7) as f32 / 100.0;
     draw_prism(
         p,
         (cx, cy, z - 0.05),
-        (cx + lean * 0.3, cy, z + 0.82 * s),
-        round(0.09 * s),
-        round(0.055 * s),
+        (cx, cy, z + height),
+        round(radius * 1.15),
+        round(radius),
         (1.0, 0.0, 0.0),
-        7,
+        9,
+        tree_bark(tier, dim),
+        false,
+    );
+    draw_prism(
+        p,
+        (cx, cy, z + height),
+        (cx, cy, z + height + 0.01),
+        round(radius * 0.98),
+        round(radius * 0.98),
+        (1.0, 0.0, 0.0),
+        9,
+        Paint::dim(Material::Flat(0xd2b48a), dim),
+        true,
+    );
+    draw_prism(
+        p,
+        (cx, cy, z + height + 0.01),
+        (cx, cy, z + height + 0.016),
+        round(radius * 0.45),
+        round(radius * 0.45),
+        (1.0, 0.0, 0.0),
+        8,
+        Paint::dim(Material::Flat(0xb08c60), dim),
+        true,
+    );
+    let (sin, cos) = ((seed % 628) as f32 / 100.0).sin_cos();
+    for (index, reach) in [0.26f32, 0.33].into_iter().enumerate() {
+        let turn = if index == 0 { (cos, sin) } else { (-sin, cos) };
+        let at = (cx + turn.0 * reach, cy + turn.1 * reach);
+        draw_box(
+            p,
+            (at.0 - 0.035, at.1 - 0.02, surface_at(at.0, at.1)),
+            (at.0 + 0.035, at.1 + 0.02, surface_at(at.0, at.1) + 0.02),
+            Paint::dim(Material::Flat(0xc8a878), dim),
+        );
+    }
+}
+
+fn draw_ore_rock(p: &mut Painter, x: i32, y: i32, ore: u8, spent: bool, dim: bool) {
+    let seed = hash2(x * 13 + 5, y * 29 + 11);
+    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.52);
+    let z = surface_at(cx, cy);
+    soft_shadow(p, cx + 0.04, cy + 0.04, 0.44, 0.36);
+    let axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
+    let stone = if spent {
+        Paint::dim(Material::Rock, dim)
+    } else {
+        Paint::dim(Material::Ore(ore), dim)
+    };
+    let turn = (seed % 100) as f32 / 100.0 * std::f32::consts::TAU;
+    let spin = |dx: f32, dy: f32| {
+        let (sin, cos) = turn.sin_cos();
+        (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
+    };
+    let lumps: [((f32, f32), P3); 3] = if spent {
+        [
+            ((0.0, 0.02), (0.3, 0.26, 0.13)),
+            ((0.2, -0.14), (0.16, 0.14, 0.09)),
+            ((-0.2, -0.1), (0.13, 0.12, 0.07)),
+        ]
+    } else {
+        [
+            ((0.0, 0.02), (0.36, 0.3, 0.26)),
+            ((0.22, -0.16), (0.2, 0.18, 0.18)),
+            ((-0.22, -0.12), (0.18, 0.17, 0.14)),
+        ]
+    };
+    for ((dx, dy), radii) in lumps {
+        let (lx, ly) = spin(dx, dy);
+        draw_ellipsoid(
+            p,
+            (lx, ly, z + radii.2 * 0.55),
+            axes,
+            radii,
+            8,
+            4,
+            FULL_TURN,
+            stone,
+        );
+    }
+    if spent {
+        return;
+    }
+    let (_, vein) = ore_tones(match ore {
+        0 => ItemKind::Ore,
+        1 => ItemKind::TinOre,
+        2 => ItemKind::IronOre,
+        _ => ItemKind::Coal,
+    })
+    .unwrap_or((0, 0xd4783a));
+    let shine = match ore {
+        2 => 0x7a3426,
+        3 => 0x585c66,
+        _ => mix_color(vein, 0xffffff, 0.2),
+    };
+    for (dx, dy, dz, r) in [
+        (0.12, 0.2, 0.34, 0.06),
+        (-0.14, 0.18, 0.28, 0.05),
+        (0.02, -0.06, 0.44, 0.055),
+        (0.26, -0.08, 0.3, 0.045),
+        (-0.24, -0.02, 0.22, 0.04),
+    ] {
+        let (lx, ly) = spin(dx, dy);
+        draw_ellipsoid(
+            p,
+            (lx, ly, z + dz),
+            axes,
+            (r, r * 0.9, r * 0.7),
+            6,
+            3,
+            FULL_TURN,
+            Paint::dim(Material::Flat(shine), dim),
+        );
+    }
+}
+
+fn station_front(view: &View, x: i32, y: i32) -> (f32, f32) {
+    [Side::South, Side::West, Side::East, Side::North]
+        .into_iter()
+        .map(Side::step)
+        .find(|&(dx, dy)| !view.wall_at(x + dx, y + dy))
+        .map(|(dx, dy)| (dx as f32, dy as f32))
+        .unwrap_or((0.0, 1.0))
+}
+
+fn draw_furnace(p: &mut Painter, x: i32, y: i32, front: (f32, f32), dim: bool) {
+    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+    let z = surface_at(cx, cy);
+    let f = (front.0, front.1, 0.0);
+    let r = (front.1, -front.0, 0.0);
+    let axes = [r, f, UP];
+    let at = |across: f32, along: f32, up: f32| {
+        add(
+            (cx, cy, z),
+            add(add(scale(r, across), scale(f, along)), (0.0, 0.0, up)),
+        )
+    };
+    let stone = Paint::dim(Material::Rock, dim);
+    let rough = Paint::dim(Material::Cloth(0x4c4640), dim);
+    let soot = Paint::dim(Material::Flat(0x2a2420), dim);
+    soft_shadow(p, cx + 0.08, cy + 0.06, 0.62, 0.54);
+    draw_block(p, at(0.0, 0.0, 0.07), axes, (0.48, 0.46, 0.09), rough);
+    draw_block(p, at(0.0, -0.03, 0.5), axes, (0.41, 0.38, 0.35), stone);
+    draw_ellipsoid(
+        p,
+        at(0.0, -0.03, 0.84),
+        axes,
+        (0.41, 0.38, 0.24),
+        10,
+        3,
+        (0.0, std::f32::consts::FRAC_PI_2),
+        stone,
+    );
+    draw_block(p, at(0.0, -0.17, 1.22), axes, (0.13, 0.13, 0.34), rough);
+    draw_block(p, at(0.0, -0.17, 1.57), axes, (0.17, 0.17, 0.035), rough);
+    draw_block(p, at(0.0, -0.17, 1.61), axes, (0.09, 0.09, 0.01), soot);
+    draw_block(p, at(0.0, 0.36, 0.4), axes, (0.27, 0.03, 0.24), soot);
+    draw_block(p, at(0.0, 0.39, 0.66), axes, (0.3, 0.05, 0.045), rough);
+    draw_block(p, at(-0.27, 0.39, 0.4), axes, (0.045, 0.05, 0.22), rough);
+    draw_block(p, at(0.27, 0.39, 0.4), axes, (0.045, 0.05, 0.22), rough);
+    draw_block(p, at(0.0, 0.46, 0.17), axes, (0.32, 0.1, 0.03), rough);
+    for (across, along) in [(-0.42, 0.52), (0.4, 0.5)] {
+        draw_box(
+            p,
+            at(across - 0.05, along - 0.04, 0.0),
+            at(across + 0.05, along + 0.04, 0.07),
+            Paint::dim(Material::Flat(0x1c1a18), dim),
+        );
+    }
+}
+
+fn draw_furnace_fire(p: &mut Painter, view: &View, x: i32, y: i32, time_secs: f32) {
+    let (fx, fy) = station_front(view, x, y);
+    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+    let z = surface_at(cx, cy);
+    let f = (fx, fy, 0.0);
+    let r = (fy, -fx, 0.0);
+    let axes = [r, f, UP];
+    let at = |across: f32, along: f32, up: f32| {
+        add(
+            (cx, cy, z),
+            add(add(scale(r, across), scale(f, along)), (0.0, 0.0, up)),
+        )
+    };
+    let seed = (x * 7 + y * 13) as f32;
+    let flick = ((time_secs * 9.0 + seed).sin() * 0.5 + 0.5) * 0.6
+        + ((time_secs * 23.0 + seed).sin() * 0.5 + 0.5) * 0.4;
+    draw_block(
+        p,
+        at(0.0, 0.392, 0.4),
+        axes,
+        (0.22, 0.008, 0.2),
+        Paint::of(Material::Glow(mix_color(0xc8360c, 0xe8501a, flick))),
+    );
+    draw_block(
+        p,
+        at(0.0, 0.398, 0.32),
+        axes,
+        (0.16, 0.008, 0.1 + flick * 0.04),
+        Paint::of(Material::Glow(mix_color(0xff8a1e, 0xffa83a, flick))),
+    );
+    draw_block(
+        p,
+        at(0.0, 0.404, 0.25),
+        axes,
+        (0.1, 0.008, 0.04 + flick * 0.03),
+        Paint::of(Material::Glow(mix_color(0xffd46a, 0xfff0b0, flick))),
+    );
+    let mut corners = [(0.0, 0.0, 0.0); 12];
+    for (i, corner) in corners.iter_mut().enumerate() {
+        let (sin, cos) = (i as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+        let (gx, gy) = (cos * 0.34, 0.66 + sin * 0.22);
+        let (wx, wy) = (cx + r.0 * gx + f.0 * gy, cy + r.1 * gx + f.1 * gy);
+        *corner = lay(wx, wy, 0.03);
+    }
+    p.face(
+        &corners,
+        Paint::glaze(Material::Glow(0xff8a2a), 0.12 + flick * 0.1),
+    );
+    for (index, phase) in [0.0f32, 0.33, 0.66].into_iter().enumerate() {
+        let rise = (time_secs * 0.35 + phase + seed * 0.1).fract();
+        let drift = (time_secs * 1.1 + index as f32 * 2.0).sin() * 0.06 + rise * 0.12;
+        let size = 0.07 + rise * 0.12;
+        draw_ellipsoid(
+            p,
+            at(drift, -0.17, 1.66 + rise * 0.8),
+            [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP],
+            (size, size, size * 0.85),
+            8,
+            3,
+            FULL_TURN,
+            Paint::glaze(Material::Flat(0xb8b4ae), 0.45 * (1.0 - rise)),
+        );
+    }
+}
+
+fn draw_anvil(p: &mut Painter, x: i32, y: i32, dim: bool) {
+    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+    let z = surface_at(cx, cy);
+    let axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
+    let iron = Paint::dim(Material::Flat(0x3e4146), dim);
+    let face = Paint::dim(Material::Flat(0x8a9096), dim);
+    soft_shadow(p, cx + 0.05, cy + 0.04, 0.36, 0.28);
+    draw_prism(
+        p,
+        (cx, cy, z - 0.04),
+        (cx, cy, z + 0.3),
+        round(0.2),
+        round(0.17),
+        (1.0, 0.0, 0.0),
+        9,
         Paint::dim(Material::Bark, dim),
         false,
     );
-    let leaves = Paint::dim(Material::Foliage, dim);
-    let crown = cx + lean * 0.3;
-    let lobes = [
-        ((0.0, 0.0, 1.05), (0.46, 0.46, 0.36)),
-        ((0.14, -0.1, 1.38), (0.34, 0.34, 0.3)),
-        ((-0.12, 0.12, 1.3), (0.32, 0.3, 0.28)),
-        ((0.0, 0.02, 1.62), (0.22, 0.22, 0.2)),
-    ];
-    for (offset, radii) in lobes {
-        draw_ellipsoid(
-            p,
-            (crown + offset.0 * s, cy + offset.1 * s, z + offset.2 * s),
-            world,
-            scale(radii, s),
-            9,
-            5,
-            FULL_TURN,
-            leaves,
-        );
-    }
+    draw_prism(
+        p,
+        (cx, cy, z + 0.3),
+        (cx, cy, z + 0.305),
+        round(0.17),
+        round(0.17),
+        (1.0, 0.0, 0.0),
+        9,
+        Paint::dim(Material::Flat(0xb89868), dim),
+        true,
+    );
+    draw_block(p, (cx, cy, z + 0.34), axes, (0.17, 0.11, 0.035), iron);
+    draw_block(p, (cx, cy, z + 0.42), axes, (0.08, 0.06, 0.06), iron);
+    draw_block(p, (cx - 0.02, cy, z + 0.52), axes, (0.2, 0.09, 0.05), iron);
+    draw_block(
+        p,
+        (cx - 0.02, cy, z + 0.575),
+        axes,
+        (0.19, 0.08, 0.006),
+        face,
+    );
+    draw_prism(
+        p,
+        (cx + 0.18, cy, z + 0.53),
+        (cx + 0.38, cy, z + 0.56),
+        (0.07, 0.045),
+        (0.008, 0.008),
+        UP,
+        6,
+        iron,
+        false,
+    );
+    draw_block(
+        p,
+        (cx - 0.24, cy, z + 0.51),
+        axes,
+        (0.035, 0.07, 0.06),
+        iron,
+    );
+    draw_prism(
+        p,
+        (cx - 0.12, cy + 0.02, z + 0.6),
+        (cx + 0.02, cy + 0.2, z + 0.6),
+        round(0.015),
+        round(0.015),
+        UP,
+        5,
+        Paint::dim(Material::Flat(0x6b4428), dim),
+        false,
+    );
+    draw_block(
+        p,
+        (cx - 0.13, cy + 0.01, z + 0.61),
+        axes,
+        (0.05, 0.025, 0.025),
+        Paint::dim(Material::Flat(0x5a5e64), dim),
+    );
 }
 
 fn water_level(view: &View, x: i32, y: i32) -> f32 {
@@ -5173,6 +5693,9 @@ fn resource_at<'a>(
 ) -> Option<&'a ResourceView> {
     let mut best: Option<(f32, usize)> = None;
     for (index, node) in nodes.iter().enumerate() {
+        if node.down {
+            continue;
+        }
         let point = resource_point(node);
         let Some(screen) = camera.project(point, focus, viewport) else {
             continue;
@@ -5188,85 +5711,15 @@ fn resource_at<'a>(
 }
 
 fn resource_on_tile(nodes: &[ResourceView], x: i32, y: i32) -> Option<&ResourceView> {
-    nodes.iter().find(|node| node.x == x && node.y == y)
+    nodes
+        .iter()
+        .find(|node| node.x == x && node.y == y && !node.down)
 }
 
 fn draw_resource(p: &mut Painter, node: &ResourceView, time_secs: f32) {
-    let x = node.x as f32;
-    let y = node.y as f32;
-    match node.kind {
-        ResourceKind::Tree => draw_resource_tree(p, x, y),
-        ResourceKind::Rock => draw_rock(p, x, y),
-        ResourceKind::Fishing => draw_fishing(p, x, y, time_secs),
+    if node.kind == ResourceKind::Fishing {
+        draw_fishing(p, node.x as f32, node.y as f32, time_secs);
     }
-}
-
-fn draw_resource_tree(p: &mut Painter, x: f32, y: f32) {
-    let cx = x + 0.5;
-    let cy = y + 0.52;
-    let z = surface_at(cx, cy);
-    soft_shadow(p, cx, cy, 0.28, 0.22);
-    let trunk = Paint::of(Material::Flat(0x6b4428));
-    draw_prism(
-        p,
-        (cx, cy, z),
-        (cx, cy, z + 0.55),
-        (0.07, 0.07),
-        (0.05, 0.05),
-        (1.0, 0.15, 0.0),
-        6,
-        trunk,
-        false,
-    );
-    let axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
-    draw_ellipsoid(
-        p,
-        (cx, cy, z + 0.82),
-        axes,
-        (0.32, 0.3, 0.26),
-        8,
-        4,
-        FULL_TURN,
-        Paint::of(Material::Flat(0x2f6b34)),
-    );
-    draw_ellipsoid(
-        p,
-        (cx + 0.06, cy - 0.04, z + 1.05),
-        axes,
-        (0.18, 0.16, 0.14),
-        7,
-        3,
-        FULL_TURN,
-        Paint::of(Material::Flat(0x3e8a46)),
-    );
-}
-
-fn draw_rock(p: &mut Painter, x: f32, y: f32) {
-    let cx = x + 0.46;
-    let cy = y + 0.55;
-    let z = surface_at(cx, cy);
-    soft_shadow(p, x + 0.5, y + 0.55, 0.26, 0.2);
-    let axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), UP];
-    draw_ellipsoid(
-        p,
-        (cx, cy, z + 0.14),
-        axes,
-        (0.28, 0.22, 0.16),
-        8,
-        3,
-        FULL_TURN,
-        Paint::of(Material::Flat(0x6e6a64)),
-    );
-    draw_ellipsoid(
-        p,
-        (cx + 0.16, cy - 0.08, z + 0.08),
-        axes,
-        (0.14, 0.12, 0.1),
-        7,
-        3,
-        FULL_TURN,
-        Paint::of(Material::Flat(0x8d877e)),
-    );
 }
 
 fn draw_fishing(p: &mut Painter, x: f32, y: f32, time_secs: f32) {
@@ -5326,10 +5779,15 @@ fn loot_name(kind: ItemKind, count: u32) -> String {
         ItemKind::Pickaxe => "Pickaxe",
         ItemKind::Rod => "Rod",
         ItemKind::Log => "Log",
-        ItemKind::Ore => "Ore",
+        ItemKind::Ore => "Copper ore",
+        ItemKind::TinOre => "Tin ore",
+        ItemKind::IronOre => "Iron ore",
+        ItemKind::Coal => "Coal",
         ItemKind::Fish => "Fish",
         ItemKind::CookedFish => "Cooked fish",
-        ItemKind::Bar => "Bar",
+        ItemKind::Bar => "Bronze bar",
+        ItemKind::IronBar => "Iron bar",
+        ItemKind::SteelBar => "Steel bar",
         ItemKind::Blade => "Blade",
         ItemKind::Mail => "Mail",
         ItemKind::Bow => "Bow",
@@ -5497,10 +5955,15 @@ fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::Pickaxe => "A pickaxe, heavy in the head.",
         ItemKind::Rod => "A rod with line on the reel.",
         ItemKind::Log => "A log, freshly cut.",
-        ItemKind::Ore => "A lump of ore.",
+        ItemKind::Ore => "Copper ore, streaked orange. Smelt it with tin.",
+        ItemKind::TinOre => "Tin ore, soft and pale. Smelt it with copper.",
+        ItemKind::IronOre => "Iron ore, heavy and rust-dark.",
+        ItemKind::Coal => "Coal. Iron needs it to become steel.",
         ItemKind::Fish => "A fish, still wet.",
         ItemKind::CookedFish => "A fish, cooked through.",
-        ItemKind::Bar => "A bar of metal.",
+        ItemKind::Bar => "A bar of bronze. Hammer it at an anvil.",
+        ItemKind::IronBar => "A bar of iron. Hammer it at an anvil.",
+        ItemKind::SteelBar => "A bar of steel. Hammer it at an anvil.",
         ItemKind::Blade => "A blade with an edge on it.",
         ItemKind::Mail => "A shirt of linked mail.",
         ItemKind::Bow => "A bow strung and ready.",
@@ -5508,21 +5971,82 @@ fn examine_item(kind: ItemKind) -> &'static str {
     }
 }
 
-fn resource_rows(node: &ResourceView) -> Vec<MenuRow> {
-    let (verb, name, text, color) = match node.kind {
-        ResourceKind::Tree => ("Chop ", "Tree", "A tree with wood worth cutting.", 0x3d8a42),
-        ResourceKind::Rock => ("Mine ", "Rock", "A rock with ore in it.", 0x9a948c),
-        ResourceKind::Fishing => (
-            "Fish",
-            "Fishing spot",
-            "Fish break the surface here.",
-            0x7eb8d4,
-        ),
-    };
-    let action = if node.kind == ResourceKind::Fishing {
-        vec![(verb.into(), INK)]
+fn resource_title(node: &ResourceView) -> String {
+    match node.kind {
+        ResourceKind::Tree if node.down => "Tree stump".into(),
+        ResourceKind::Tree => format!("{} tree", capitalized(wood_word(node.tier))),
+        ResourceKind::Rock if node.down => "Spent rock".into(),
+        ResourceKind::Rock => format!("{} rock", capitalized(ore_word(node.tier))),
+        ResourceKind::Fishing => "Fishing spot".into(),
+    }
+}
+
+fn article(word: &str) -> &'static str {
+    if word.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
     } else {
-        vec![(verb.into(), INK), (name.into(), color)]
+        "a"
+    }
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+fn ore_word(ore: u8) -> &'static str {
+    match ore {
+        0 => "copper",
+        1 => "tin",
+        2 => "iron",
+        _ => "coal",
+    }
+}
+
+fn resource_text(node: &ResourceView) -> String {
+    match node.kind {
+        ResourceKind::Tree if node.down => "A fresh stump. The tree will grow back.".into(),
+        ResourceKind::Tree => match node.tier {
+            0 => "A pale tree. Any axe will bite it.".into(),
+            1 => "A thorn tree, hard and knotted. Needs level 15 Woodcutting.".into(),
+            _ => "An ironwood tree, dark as old iron. Needs level 30 Woodcutting.".into(),
+        },
+        ResourceKind::Rock if node.down => "The seam is spent. It will come back.".into(),
+        ResourceKind::Rock => match node.tier {
+            0 => "Orange veins of copper.".into(),
+            1 => "Pale streaks of tin.".into(),
+            2 => "Rust-dark iron. Needs level 15 Mining.".into(),
+            _ => "A black seam of coal. Needs level 30 Mining.".into(),
+        },
+        ResourceKind::Fishing => "Fish break the surface here.".into(),
+    }
+}
+
+fn resource_color(node: &ResourceView) -> u32 {
+    match node.kind {
+        ResourceKind::Tree => 0x3d8a42,
+        ResourceKind::Rock => 0x9a948c,
+        ResourceKind::Fishing => 0x7eb8d4,
+    }
+}
+
+fn resource_rows(node: &ResourceView) -> Vec<MenuRow> {
+    let name = resource_title(node);
+    let color = resource_color(node);
+    let examine = MenuRow {
+        parts: vec![("Examine ".into(), DIM), (name.clone(), color)],
+        act: MenuAct::Examine(resource_text(node)),
+    };
+    if node.down {
+        return vec![examine];
+    }
+    let action = match node.kind {
+        ResourceKind::Tree => vec![("Chop ".into(), INK), (name, color)],
+        ResourceKind::Rock => vec![("Mine ".into(), INK), (name, color)],
+        ResourceKind::Fishing => vec![("Fish".into(), INK)],
     };
     vec![
         MenuRow {
@@ -5532,11 +6056,158 @@ fn resource_rows(node: &ResourceView) -> Vec<MenuRow> {
                 tile: (node.x, node.y),
             },
         },
-        MenuRow {
-            parts: vec![("Examine ".into(), DIM), (name.into(), color)],
-            act: MenuAct::Examine(text.into()),
-        },
+        examine,
     ]
+}
+
+fn station_rows(you: Option<&SelfView>, ch: char) -> Vec<MenuRow> {
+    let smithing = you.map_or(1, |you| skill_level_of(you, Skill::Blacksmithing));
+    let tiers = (0..3u8).filter(|&tier| smithing >= tier_need(tier));
+    let mut rows: Vec<(bool, MenuRow)> = Vec::new();
+    let (name, text) = if ch == ground::FURNACE {
+        for tier in tiers {
+            let ready = you.is_some_and(|you| {
+                smelt_inputs(tier)
+                    .iter()
+                    .all(|&kind| carried(you, kind) > 0)
+            });
+            let bar = bar_of(tier);
+            rows.push((
+                ready,
+                MenuRow {
+                    parts: vec![
+                        ("Smelt ".into(), INK),
+                        (item_title(bar).into(), metal_ink(tier)),
+                    ],
+                    act: MenuAct::Make {
+                        recipe: Recipe::Smelt,
+                        tier,
+                    },
+                },
+            ));
+        }
+        (
+            "Furnace",
+            "A stone furnace. Copper and tin make bronze; iron ore makes iron; iron and coal make steel.",
+        )
+    } else {
+        for tier in tiers {
+            let bars = you.map_or(0, |you| carried(you, bar_of(tier)));
+            let metal = capitalized(metal_word(tier));
+            for (recipe, piece, need) in [(Recipe::Blade, "blade", 1), (Recipe::Mail, "mail", 3)] {
+                rows.push((
+                    bars >= need,
+                    MenuRow {
+                        parts: vec![
+                            ("Smith ".into(), INK),
+                            (format!("{metal} {piece}"), metal_ink(tier)),
+                        ],
+                        act: MenuAct::Make { recipe, tier },
+                    },
+                ));
+            }
+        }
+        (
+            "Anvil",
+            "A heavy anvil. One bar makes a blade, three make a shirt of mail.",
+        )
+    };
+    let best = rows
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, (ready, row))| {
+            *ready && matches!(row.act, MenuAct::Make { recipe, .. } if recipe != Recipe::Mail)
+        })
+        .or_else(|| rows.iter().enumerate().rev().find(|(_, (ready, _))| *ready))
+        .map(|(index, _)| index);
+    if let Some(index) = best {
+        let row = rows.remove(index);
+        rows.insert(0, row);
+    }
+    let mut rows: Vec<MenuRow> = rows.into_iter().map(|(_, row)| row).collect();
+    rows.push(MenuRow {
+        parts: vec![("Examine ".into(), DIM), (name.into(), STATION_INK)],
+        act: MenuAct::Examine(text.into()),
+    });
+    rows
+}
+
+const STATION_INK: u32 = 0xe09a52;
+
+fn metal_ink(tier: u8) -> u32 {
+    match tier {
+        0 => 0xd8a060,
+        1 => 0xb4b8bc,
+        _ => 0xcfe0ee,
+    }
+}
+
+fn is_station(ch: char) -> bool {
+    ch == ground::FURNACE || ch == ground::ANVIL
+}
+
+fn station_at(
+    view: &View,
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    mouse: (f32, f32),
+) -> Option<(i32, i32)> {
+    let (px, py) = view.you.as_ref().map(|you| (you.x, you.y))?;
+    let reach = view.view_radius;
+    let mut best: Option<(f32, (i32, i32))> = None;
+    for y in py - reach..=py + reach {
+        for x in px - reach..=px + reach {
+            let ch = view.tile_at(x, y);
+            if !is_station(ch) {
+                continue;
+            }
+            let lift = if ch == ground::FURNACE { 0.7 } else { 0.3 };
+            let point = (
+                x as f32 + 0.5,
+                y as f32 + 0.5,
+                surface_at(x as f32 + 0.5, y as f32 + 0.5) + lift,
+            );
+            let Some(screen) = camera.project(point, focus, viewport) else {
+                continue;
+            };
+            let (dx, dy) = (screen.x - mouse.0, screen.y - mouse.1);
+            let dist2 = dx * dx + dy * dy;
+            let radius = (300.0 / screen.z.max(1.0)).clamp(22.0, 60.0);
+            if dist2 <= radius * radius && best.is_none_or(|(near, _)| dist2 < near) {
+                best = Some((dist2, (x, y)));
+            }
+        }
+    }
+    best.map(|(_, tile)| tile)
+}
+
+fn station_label(you: Option<&SelfView>, ch: char) -> HoverLabel {
+    let rows = station_rows(you, ch);
+    let parts = rows
+        .first()
+        .filter(|row| matches!(row.act, MenuAct::Make { .. }))
+        .map(|row| row.parts.clone())
+        .unwrap_or_else(|| {
+            let name = if ch == ground::FURNACE {
+                "Furnace"
+            } else {
+                "Anvil"
+            };
+            vec![("Use ".into(), INK), (name.into(), STATION_INK)]
+        });
+    HoverLabel { parts }
+}
+
+fn resource_label(node: &ResourceView) -> HoverLabel {
+    let rows = resource_rows(node);
+    HoverLabel {
+        parts: rows
+            .first()
+            .map(|row| row.parts.clone())
+            .unwrap_or_default(),
+    }
 }
 
 fn tile_menu(view: &View, x: i32, y: i32, now: Instant) -> Vec<MenuRow> {
@@ -5566,6 +6237,9 @@ fn tile_menu(view: &View, x: i32, y: i32, now: Instant) -> Vec<MenuRow> {
         .collect();
     nodes.sort_by_key(|node| node.id);
     let mut rows = Vec::new();
+    if is_station(view.tile_at(x, y)) {
+        rows.extend(station_rows(view.you.as_ref(), view.tile_at(x, y)));
+    }
     for node in nodes {
         rows.extend(resource_rows(node));
     }
@@ -6060,7 +6734,8 @@ fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 true,
             );
         }
-        ItemKind::Ore => {
+        ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre | ItemKind::Coal => {
+            let (rock, vein) = ore_tones(spot.kind).unwrap_or((0x5c564e, 0x8a6238));
             draw_ellipsoid(
                 p,
                 at(0.0, 0.0, 0.04),
@@ -6069,7 +6744,7 @@ fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 7,
                 3,
                 FULL_TURN,
-                flat(0x5c564e),
+                flat(rock),
             );
             draw_ellipsoid(
                 p,
@@ -6079,7 +6754,7 @@ fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 6,
                 3,
                 FULL_TURN,
-                flat(0x8a6238),
+                flat(vein),
             );
         }
         ItemKind::Fish => {
@@ -6126,16 +6801,19 @@ fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 cloth(0x8a3e22),
             );
         }
-        ItemKind::Bar => {
-            draw_ellipsoid(
+        ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => {
+            let (face, light, _) = bar_tones(spot.kind).unwrap_or((0xc8c0b0, 0xe8e0d0, 0));
+            draw_box(
                 p,
-                at(0.0, 0.0, 0.03),
-                axes,
-                k3((0.1, 0.035, 0.02)),
-                8,
-                3,
-                FULL_TURN,
-                flat(0xc8c0b0),
+                at(-0.09, -0.035, 0.0),
+                at(0.09, 0.035, 0.035),
+                flat(face),
+            );
+            draw_box(
+                p,
+                at(-0.07, -0.02, 0.035),
+                at(0.07, 0.02, 0.042),
+                flat(light),
             );
         }
         ItemKind::Blade => {
@@ -6448,9 +7126,10 @@ fn sample(material: Material, x: f32, y: f32, z: f32) -> u32 {
         Material::Timber => timber(x, y, z),
         Material::Bark => bark(x, y, z),
         Material::Roof => roof(x, y, z),
-        Material::Foliage => foliage(x, y, z),
+        Material::Leaves(tier) => leaves(tier, x, y, z),
+        Material::Ore(ore) => ore_rock(ore, x, y, z),
         Material::Water(ms) => water(x, y, ms),
-        Material::Flat(color) => color,
+        Material::Flat(color) | Material::Glow(color) => color,
         Material::Cloth(color) => {
             let n = value_noise((x + y) * 14.0, z * 14.0);
             shift_color(color, ((n - 0.5) * 16.0) as i32)
@@ -6585,6 +7264,44 @@ fn timber(x: f32, y: f32, z: f32) -> u32 {
         z * 3.0,
         14.0,
     )
+}
+
+fn leaves(tier: u8, x: f32, y: f32, z: f32) -> u32 {
+    let (dark, light) = match tier {
+        0 => return foliage(x, y, z),
+        1 => (0x1e3a1a, 0x4f7a30),
+        _ => (0x12282a, 0x35605a),
+    };
+    let n = value_noise(x * 6.0 + z * 3.0, y * 6.0 - z * 2.0);
+    let clump = value_noise(x * 2.1 + z, y * 2.1);
+    let leaf = mix_color(dark, light, n * 0.55 + clump * 0.45);
+    if n > 0.78 {
+        shift_color(leaf, 16)
+    } else if n < 0.2 {
+        shift_color(leaf, -14)
+    } else {
+        leaf
+    }
+}
+
+fn ore_rock(ore: u8, x: f32, y: f32, z: f32) -> u32 {
+    let base = rock(x, y, z);
+    let vein_color = match ore {
+        0 => 0xe0883e,
+        1 => 0xdcdad2,
+        2 => 0x6e2418,
+        _ => 0x18171a,
+    };
+    let base = match ore {
+        2 => mix_color(base, 0x6a3a2e, 0.5),
+        3 => mix_color(base, 0x2a2826, 0.55),
+        _ => base,
+    };
+    let seam = value_noise((x + z) * 4.2 + ore as f32 * 7.0, (y - z) * 4.2);
+    let fleck = value_noise(x * 17.0 + z * 9.0, y * 17.0 - z * 5.0);
+    let band = 1.0 - ((seam - 0.5).abs() / 0.07).min(1.0);
+    let spot = if fleck > 0.82 { 0.8 } else { 0.0 };
+    mix_color(base, vein_color, (band * 0.85).max(spot))
 }
 
 fn bark(x: f32, y: f32, z: f32) -> u32 {
@@ -7655,12 +8372,12 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 12] = [
         "stand on the waystone east of the barrow",
     ),
     (QuestId::Timber, "timber", "six logs for Holt"),
-    (QuestId::Quarry, "quarry", "four ore for Sela"),
+    (QuestId::Quarry, "quarry", "four copper ore for Sela"),
     (QuestId::Catch, "catch", "three fish for Nim"),
     (QuestId::Watch, "watch", "a bow for Holt's watch"),
     (QuestId::Edge, "edge", "a blade for Sela's gate"),
     (QuestId::Supper, "supper", "three cooked fish for Nim"),
-    (QuestId::Redblade, "redblade", "a redmetal blade for Sela"),
+    (QuestId::Redblade, "redblade", "an iron blade for Sela"),
 ];
 
 fn side_stage(journal: &[QuestProgress], id: QuestId) -> SideStage {
@@ -7858,10 +8575,15 @@ fn item_title(kind: ItemKind) -> &'static str {
         ItemKind::Pickaxe => "Pickaxe",
         ItemKind::Rod => "Rod",
         ItemKind::Log => "Log",
-        ItemKind::Ore => "Ore",
+        ItemKind::Ore => "Copper ore",
+        ItemKind::TinOre => "Tin ore",
+        ItemKind::IronOre => "Iron ore",
+        ItemKind::Coal => "Coal",
         ItemKind::Fish => "Fish",
         ItemKind::CookedFish => "Cooked fish",
-        ItemKind::Bar => "Bar",
+        ItemKind::Bar => "Bronze bar",
+        ItemKind::IronBar => "Iron bar",
+        ItemKind::SteelBar => "Steel bar",
         ItemKind::Blade => "Blade",
         ItemKind::Mail => "Mail",
         ItemKind::Bow => "Bow",
@@ -8086,9 +8808,9 @@ fn gear_color(gear: &Gear) -> u32 {
             _ => 0x3a3028,
         },
         _ => match gear.tier {
-            0 => 0xb7c0c8,
-            1 => 0xc45a32,
-            _ => 0x6a7a9a,
+            0 => 0xc08a4a,
+            1 => 0x8e9298,
+            _ => 0xc4ced8,
         },
     };
     mix_color(base, 0xffffff, gear.grade.min(4) as f32 * 0.08)
@@ -8116,7 +8838,9 @@ fn piece_label(item: &SlotState) -> String {
         ItemKind::Bow => format!("{} {} bow", grade_word(item.grade), wood_word(item.tier)),
         ItemKind::Arrow => format!("{} arrows", wood_word(item.tier)),
         ItemKind::CookedFish => "cooked fish".into(),
-        ItemKind::Bar => "bar".into(),
+        ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => {
+            item_title(item.kind).to_lowercase()
+        }
         _ => item_title(item.kind).into(),
     }
 }
@@ -8133,10 +8857,77 @@ fn grade_word(grade: u8) -> &'static str {
 
 fn metal_word(tier: u8) -> &'static str {
     match tier {
-        0 => "culm",
-        1 => "redmetal",
-        _ => "nightmetal",
+        0 => "bronze",
+        1 => "iron",
+        _ => "steel",
     }
+}
+
+fn bar_of(tier: u8) -> ItemKind {
+    match tier {
+        0 => ItemKind::Bar,
+        1 => ItemKind::IronBar,
+        _ => ItemKind::SteelBar,
+    }
+}
+
+fn smelt_inputs(tier: u8) -> &'static [ItemKind] {
+    match tier {
+        0 => &[ItemKind::Ore, ItemKind::TinOre],
+        1 => &[ItemKind::IronOre],
+        _ => &[ItemKind::IronOre, ItemKind::Coal],
+    }
+}
+
+fn ore_tones(kind: ItemKind) -> Option<(u32, u32)> {
+    match kind {
+        ItemKind::Ore => Some((0x5a4e46, 0xd4783a)),
+        ItemKind::TinOre => Some((0x67645f, 0xdcdad2)),
+        ItemKind::IronOre => Some((0x553a34, 0x8a2e22)),
+        ItemKind::Coal => Some((0x2c2a28, 0x646870)),
+        _ => None,
+    }
+}
+
+fn bar_tones(kind: ItemKind) -> Option<(u32, u32, u32)> {
+    match kind {
+        ItemKind::Bar => Some((0xc28a46, 0xecc07c, 0x7a5226)),
+        ItemKind::IronBar => Some((0x8c9095, 0xc8ccd0, 0x4e5258)),
+        ItemKind::SteelBar => Some((0xaab6c2, 0xeef4fa, 0x5a6676)),
+        _ => None,
+    }
+}
+
+fn ore_icon(kind: ItemKind) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    let (rock, vein) = ore_tones(kind).unwrap_or((0x5c564e, 0xc47a3a));
+    vec![
+        (Circle((0.4, 0.62), 0.27), mix_color(rock, 0x000000, 0.18)),
+        (Circle((0.66, 0.5), 0.22), rock),
+        (Circle((0.38, 0.4), 0.18), mix_color(rock, 0xffffff, 0.14)),
+        (Circle((0.6, 0.74), 0.15), mix_color(rock, 0x000000, 0.32)),
+        (Ellipse((0.34, 0.52), (0.11, 0.045), -0.5), vein),
+        (Ellipse((0.66, 0.44), (0.08, 0.04), 0.6), vein),
+        (Circle((0.5, 0.66), 0.05), vein),
+        (Circle((0.72, 0.62), 0.035), vein),
+        (Circle((0.36, 0.36), 0.03), mix_color(vein, 0xffffff, 0.45)),
+        (Circle((0.68, 0.4), 0.025), mix_color(vein, 0xffffff, 0.5)),
+    ]
+}
+
+fn bar_icon(kind: ItemKind) -> Vec<(Shape, u32)> {
+    use Shape::*;
+    let (face, light, shade) = bar_tones(kind).unwrap_or((0xd8d0c4, 0xf4f0e6, 0x6a645c));
+    vec![
+        (Rect((0.5, 0.64), (0.4, 0.15), 0.04), shade),
+        (Rect((0.5, 0.53), (0.4, 0.15), 0.03), face),
+        (Rect((0.5, 0.45), (0.33, 0.05), 0.02), light),
+        (Rect((0.16, 0.57), (0.04, 0.11), 0.01), shade),
+        (
+            Rect((0.6, 0.6), (0.14, 0.022), 0.01),
+            mix_color(face, 0x000000, 0.2),
+        ),
+    ]
 }
 
 fn wood_word(tier: u8) -> &'static str {
@@ -8193,25 +8984,36 @@ fn craft_rows(you: &SelfView, item: &SlotState) -> Vec<MenuRow> {
                 ));
             }
         }
-        ItemKind::Ore => rows.push(craft_row("Smelt a bar", Recipe::Smelt, 0)),
-        ItemKind::Fish => rows.push(craft_row("Cook the fish", Recipe::Cook, 0)),
-        ItemKind::Bar => {
+        ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre | ItemKind::Coal => {
             let level = skill_level_of(you, Skill::Blacksmithing);
             for tier in 0..3u8 {
-                if level < tier_need(tier) {
-                    break;
+                if level >= tier_need(tier) && smelt_inputs(tier).contains(&item.kind) {
+                    let bar = item_title(bar_of(tier)).to_lowercase();
+                    rows.push(craft_row(
+                        &format!("Smelt {} {bar}", article(&bar)),
+                        Recipe::Smelt,
+                        tier,
+                    ));
                 }
-                let metal = metal_word(tier);
-                rows.push(craft_row(
-                    &format!("Smith a {metal} blade"),
-                    Recipe::Blade,
-                    tier,
-                ));
-                rows.push(craft_row(
-                    &format!("Smith {metal} mail"),
-                    Recipe::Mail,
-                    tier,
-                ));
+            }
+        }
+        ItemKind::Fish => rows.push(craft_row("Cook the fish", Recipe::Cook, 0)),
+        ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => {
+            let level = skill_level_of(you, Skill::Blacksmithing);
+            if let Some(tier) = (0..3u8).find(|&tier| bar_of(tier) == item.kind) {
+                if level >= tier_need(tier) {
+                    let metal = metal_word(tier);
+                    rows.push(craft_row(
+                        &format!("Smith {} {metal} blade", article(metal)),
+                        Recipe::Blade,
+                        tier,
+                    ));
+                    rows.push(craft_row(
+                        &format!("Smith {metal} mail"),
+                        Recipe::Mail,
+                        tier,
+                    ));
+                }
             }
         }
         _ => {}
@@ -8665,12 +9467,19 @@ fn paint_hover(
     }
     let label = match hovered_actor(view, camera, focus, viewport, layout, position, now) {
         Some(sprite) => hover_label(&sprite.kind, &sprite.name, sprite.level, you.level),
-        None => {
-            let Some(spot) = hovered_loot(view, camera, focus, viewport, layout, position) else {
-                return;
-            };
-            loot_label(spot.kind, spot.count)
-        }
+        None => match hovered_loot(view, camera, focus, viewport, layout, position) {
+            Some(spot) => loot_label(spot.kind, spot.count),
+            None => {
+                let mouse = scene_mouse(layout, position);
+                if let Some(node) = resource_at(&view.resources, camera, focus, viewport, mouse) {
+                    resource_label(node)
+                } else if let Some((x, y)) = station_at(view, camera, focus, viewport, mouse) {
+                    station_label(Some(you), view.tile_at(x, y))
+                } else {
+                    return;
+                }
+            }
+        },
     };
     let frame = hover_box(
         (position.x as i32, position.y as i32),
@@ -8839,7 +9648,7 @@ impl Shape {
 }
 
 const ICON_OUTLINE: u32 = 0x15110d;
-const ALL_ITEMS: [ItemKind; 20] = [
+const ALL_ITEMS: [ItemKind; 25] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -8860,6 +9669,11 @@ const ALL_ITEMS: [ItemKind; 20] = [
     ItemKind::Mail,
     ItemKind::Bow,
     ItemKind::Arrow,
+    ItemKind::TinOre,
+    ItemKind::IronOre,
+    ItemKind::Coal,
+    ItemKind::IronBar,
+    ItemKind::SteelBar,
 ];
 
 fn item_index(kind: ItemKind) -> u8 {
@@ -8965,13 +9779,7 @@ fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (Ring((0.18, 0.5), 0.08, 0.02), 0x6b4428),
             (Ring((0.82, 0.5), 0.08, 0.02), 0x6b4428),
         ],
-        ItemKind::Ore => vec![
-            (Circle((0.42, 0.58), 0.22), 0x5c564e),
-            (Circle((0.64, 0.46), 0.16), 0x6e675e),
-            (Circle((0.55, 0.7), 0.12), 0x3e3a36),
-            (Ellipse((0.36, 0.48), (0.06, 0.03), -0.4), 0xc47a3a),
-            (Circle((0.62, 0.4), 0.03), 0xe0a060),
-        ],
+        ItemKind::Ore | ItemKind::TinOre | ItemKind::IronOre | ItemKind::Coal => ore_icon(kind),
         ItemKind::Fish => vec![
             (Ellipse((0.48, 0.52), (0.28, 0.14), -0.3), 0x6a8e9a),
             (Ellipse((0.78, 0.62), (0.1, 0.08), 0.8), 0x4e7480),
@@ -8985,12 +9793,7 @@ fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (Ellipse((0.5, 0.5), (0.12, 0.05), 0.4), 0xe8a060),
             (Circle((0.62, 0.58), 0.03), 0x4a2418),
         ],
-        ItemKind::Bar => vec![
-            (Rect((0.5, 0.58), (0.34, 0.12), 0.04), 0x6a645c),
-            (Rect((0.5, 0.5), (0.34, 0.12), 0.03), 0xd8d0c4),
-            (Rect((0.5, 0.44), (0.28, 0.04), 0.02), 0xf4f0e6),
-            (Rect((0.28, 0.5), (0.04, 0.1), 0.01), 0xa0988c),
-        ],
+        ItemKind::Bar | ItemKind::IronBar | ItemKind::SteelBar => bar_icon(kind),
         ItemKind::Blade => vec![
             (Capsule((0.5, 0.86), (0.5, 0.18), 0.045), 0xd5dde4),
             (Capsule((0.32, 0.72), (0.68, 0.72), 0.04), 0x6b4428),
@@ -12074,7 +12877,7 @@ mod tests {
             ui_action(&layout, &you, open, line),
             Some(UiAction::Unequip(true))
         );
-        assert_eq!(worn_text(&you), "crude culm blade, plain culm mail");
+        assert_eq!(worn_text(&you), "crude bronze blade, plain bronze mail");
     }
 
     #[test]
@@ -12159,15 +12962,15 @@ mod tests {
             tier: 0,
             grade: 0,
         };
-        assert_eq!(gear_color(&culm), 0xb7c0c8);
-        assert_eq!(gear_color(&red), 0xc45a32);
-        assert_eq!(gear_color(&night), 0x6a7a9a);
+        assert_eq!(gear_color(&culm), 0xc08a4a);
+        assert_eq!(gear_color(&red), 0x8e9298);
+        assert_eq!(gear_color(&night), 0xc4ced8);
         assert_eq!(gear_color(&pale), 0xc4a574);
         assert_ne!(gear_color(&fine), gear_color(&culm));
         assert_eq!(held(Some(culm)), Held::Blade);
         assert_eq!(held(Some(pale)), Held::Bow);
         assert_eq!(held(None), Held::Bare);
-        assert_eq!(mail_color(Some(night)), Some(0x6a7a9a));
+        assert_eq!(mail_color(Some(night)), Some(0xc4ced8));
         assert_eq!(mail_color(Some(culm)), None);
         assert_eq!(mail_color(None), None);
     }
