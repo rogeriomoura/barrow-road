@@ -1,17 +1,42 @@
+pub(crate) mod barrow;
 pub(crate) mod forge;
 pub(crate) mod marshal;
+pub(crate) mod square;
 pub(crate) mod stones;
 pub(crate) mod town;
 pub(crate) mod trades;
 
 use crate::proto::level_for_xp;
 use crate::proto::{Channel, ItemKind, QuestId, QuestProgress, QuestStage, SideStage, SKILL_NAMES};
-use crate::quests::{can_start, main_reward_xp, missing_skill, reward_xp, title};
+use crate::quests::{can_start, main_reward_xp, missing_skill, reward_xp, title, WOKEN};
 
 use crate::world::saves::SaveFile;
 use crate::world::World;
 
 pub(crate) const WAYSTONE: (i32, i32) = (58, 24);
+
+/// A quest that asks the player to stand on a tile, and what that uses up.
+struct Visit {
+    quest: QuestId,
+    tile: (i32, i32),
+    uses: Option<ItemKind>,
+    word: &'static str,
+}
+
+const VISITS: [Visit; 2] = [
+    Visit {
+        quest: QuestId::Waystone,
+        tile: WAYSTONE,
+        uses: None,
+        word: "You stand on the waystone. Tell Pellin.",
+    },
+    Visit {
+        quest: QuestId::Wake,
+        tile: WAYSTONE,
+        uses: Some(ItemKind::WardPaste),
+        word: "The paste sinks in. The stone warms under your feet. Tell Pellin.",
+    },
+];
 
 /// Something an NPC says: who says it, under what name, and the words.
 #[derive(Clone, Copy)]
@@ -22,11 +47,15 @@ pub(crate) struct Line<'a> {
 }
 
 impl World {
-    pub(crate) fn locket_out(&self, id: u64) -> bool {
-        self.items(id, ItemKind::Locket) > 0
-            || self.ground.iter().any(|item| {
-                item.kind == ItemKind::Locket && item.owner.is_none_or(|owner| owner == id)
-            })
+    /// Whether a quest item already dropped for this player is still about:
+    /// in the pack, in the bank, or on the ground.
+    pub(crate) fn item_out(&self, id: u64, kind: ItemKind) -> bool {
+        self.items(id, kind) > 0
+            || self.banked(id, kind) > 0
+            || self
+                .ground
+                .iter()
+                .any(|item| item.kind == kind && item.owner.is_none_or(|owner| owner == id))
     }
 
     pub(crate) fn finish_side(
@@ -41,9 +70,24 @@ impl World {
         self.take_kind(id, item, count);
         self.complete_quest(id, quest);
         if coins > 0 {
-            self.give(id, ItemKind::Coin, coins);
+            self.pay(id, coins);
         }
         self.say_menu(id, thanks.npc, thanks.name, thanks.text, &["Goodbye."]);
+    }
+
+    /// Quest coins go into the pack, or to the ground at the player's feet
+    /// when it is full, so a reward is never lost.
+    pub(crate) fn pay(&mut self, id: u64, coins: u32) {
+        if self.can_fit(id, ItemKind::Coin, coins, 0, 0) {
+            self.give(id, ItemKind::Coin, coins);
+        } else if let Some(at) = self.players.get(&id).map(|player| (player.x, player.y)) {
+            self.lay_loot(id, at, ItemKind::Coin, coins);
+            self.log(
+                id,
+                Channel::System,
+                "Your pack is full. The coins are at your feet.",
+            );
+        }
     }
 
     pub(crate) fn lend(&mut self, id: u64, quest: QuestId, tool: ItemKind) -> Lend {
@@ -124,13 +168,30 @@ impl World {
         );
     }
 
-    pub(crate) fn note_waystones(&mut self) {
-        for player in self.players.values_mut() {
-            if player.x == WAYSTONE.0
-                && player.y == WAYSTONE.1
-                && player.journal[QuestId::Waystone.index()].stage == SideStage::Accepted
-            {
-                player.waystone_seen = true;
+    pub(crate) fn note_visits(&mut self) {
+        for visit in &VISITS {
+            let arrived: Vec<u64> = self
+                .players
+                .values()
+                .filter(|player| {
+                    let entry = &player.journal[visit.quest.index()];
+                    (player.x, player.y) == visit.tile
+                        && entry.stage == SideStage::Accepted
+                        && entry.step < WOKEN
+                })
+                .map(|player| player.id)
+                .collect();
+            for id in arrived {
+                if let Some(kind) = visit.uses {
+                    if self.items(id, kind) == 0 {
+                        continue;
+                    }
+                    self.take_kind(id, kind, 1);
+                }
+                if let Some(entry) = self.progress_mut(id, visit.quest) {
+                    entry.step = WOKEN;
+                }
+                self.log(id, Channel::System, visit.word);
             }
         }
     }
@@ -161,6 +222,10 @@ pub(crate) fn journal_from_save(save: &SaveFile) -> Vec<QuestProgress> {
     let mut journal = fresh_journal();
     for entry in &save.journal {
         journal[entry.id.index()] = entry.clone();
+    }
+    let waystone = &mut journal[QuestId::Waystone.index()];
+    if save.waystone_seen && waystone.stage == SideStage::Accepted {
+        waystone.step = WOKEN;
     }
     journal
 }

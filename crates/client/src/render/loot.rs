@@ -238,6 +238,47 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
                 }
             }
         }
+        ItemKind::WardPaste => {
+            draw_prism(
+                p,
+                (at(0.0, 0.0, 0.0), at(0.0, 0.0, 0.075)),
+                (round(k(0.045)), round(k(0.06))),
+                f,
+                8,
+                cloth(0x8a5a3a),
+                true,
+            );
+            draw_ellipsoid(
+                p,
+                at(0.0, 0.0, 0.076),
+                axes,
+                k3((0.05, 0.05, 0.016)),
+                (8, 3),
+                FULL_TURN,
+                flat(0xb8d8a8),
+            );
+        }
+        ItemKind::ThaneRing => {
+            for i in 0..10 {
+                let (s, c) = (i as f32 / 10.0 * std::f32::consts::TAU).sin_cos();
+                draw_block(
+                    p,
+                    at(c * 0.05, s * 0.05, 0.014),
+                    axes,
+                    k3((0.016, 0.016, 0.012)),
+                    flat(0xd8a93a),
+                );
+            }
+            draw_ellipsoid(
+                p,
+                at(0.0, -0.055, 0.032),
+                axes,
+                k3((0.026, 0.022, 0.018)),
+                (6, 3),
+                FULL_TURN,
+                flat(0x3fb8a4),
+            );
+        }
         ItemKind::Locket => {
             draw_ellipsoid(
                 p,

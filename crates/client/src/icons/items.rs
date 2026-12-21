@@ -75,7 +75,7 @@ const STEEL: u32 = 0xc3ccd4;
 const BRASS_FITTING: u32 = 0xc9a24a;
 
 #[cfg(test)]
-pub(crate) const ALL_ITEMS: [ItemKind; 31] = [
+pub(crate) const ALL_ITEMS: [ItemKind; 33] = [
     ItemKind::Coin,
     ItemKind::Meat,
     ItemKind::Hide,
@@ -107,6 +107,8 @@ pub(crate) const ALL_ITEMS: [ItemKind; 31] = [
     ItemKind::HideCap,
     ItemKind::HideBody,
     ItemKind::HideChaps,
+    ItemKind::WardPaste,
+    ItemKind::ThaneRing,
 ];
 
 fn metal_tint(tier: u8) -> [u32; 3] {
@@ -203,6 +205,30 @@ pub(crate) fn icon_layers(kind: ItemKind) -> Vec<(Shape, u32)> {
             (Ellipse((0.5, 0.63), (0.15, 0.19), 0.0), 0xb3842a),
             (Circle((0.5, 0.63), 0.085), 0xc0283e),
             (Circle((0.47, 0.6), 0.03), 0xffd6dc),
+        ],
+        ItemKind::WardPaste => vec![
+            (Ellipse((0.5, 0.64), (0.31, 0.25), 0.0), 0x8a5a3a),
+            (Rect((0.5, 0.45), (0.27, 0.07), 0.03), 0x6e452b),
+            (Ellipse((0.5, 0.39), (0.25, 0.085), 0.0), 0xa9c9a0),
+            (Ellipse((0.46, 0.35), (0.12, 0.06), 0.0), 0xd8ecc8),
+            (Capsule((0.62, 0.36), (0.8, 0.12), 0.032), 0xece4cc),
+            (Capsule((0.32, 0.62), (0.4, 0.78), 0.025), 0xb07a52),
+        ],
+        ItemKind::ThaneRing => vec![
+            (Ring((0.5, 0.6), 0.25, 0.075), 0xc99a2e),
+            (
+                Arc(
+                    (0.5, 0.6),
+                    0.25,
+                    0.03,
+                    200f32.to_radians(),
+                    80f32.to_radians(),
+                ),
+                0xf6dc8a,
+            ),
+            (Rect((0.5, 0.31), (0.15, 0.085), 0.03), 0x8a6a22),
+            (Ellipse((0.5, 0.26), (0.115, 0.1), 0.0), 0x2f8f80),
+            (Ellipse((0.46, 0.23), (0.04, 0.03), 0.0), 0xb8f4e4),
         ],
         ItemKind::Lantern => vec![
             (Ring((0.5, 0.17), 0.1, 0.04), 0x3a3530),

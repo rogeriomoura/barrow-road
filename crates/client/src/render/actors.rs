@@ -2830,6 +2830,21 @@ pub(crate) fn npc_look(kind: &str) -> Look {
             size: 1.2,
             breed: Breed::Spider,
         },
+        "hollow thane" => Look::Human {
+            tunic: 0x3a3230,
+            trim: 0x8a6a2a,
+            skin: 0xb8ae94,
+            dress: Dress {
+                hat: Hat::Helm(0x6a5a34, Some(0xc99a2e)),
+                beard: Beard::Long(0x8e8a80),
+                cloak: Some(0x9a3024),
+                mail: Some((0x4a4640, 0xc99a2e)),
+                prop: Prop::Blade(0xa8a08a, 0.66),
+                bones: true,
+                eyes: Some(0xffa040),
+                ..plain(0x8e8a80)
+            },
+        },
         "barrow wight" => Look::Human {
             tunic: 0x6a6a5e,
             trim: 0x5a5a50,
@@ -2927,6 +2942,17 @@ pub(crate) fn npc_look(kind: &str) -> Look {
                 beard: Beard::Short(0x3a2416),
                 garb: Garb::Apron(0xd8c8a8),
                 ..plain(0x3a2416)
+            },
+        ),
+        "banker" => human(
+            0x2f4668,
+            0x26262e,
+            Dress {
+                hat: Hat::Bun,
+                garb: Garb::Robe,
+                trinket: Trinket::Stole(0xc9a24a),
+                prop: Prop::Book,
+                ..plain(0x5a2e1c)
             },
         ),
         "apothecary" => human(

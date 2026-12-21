@@ -5,7 +5,6 @@ use crate::casting::{
 use crate::map;
 use crate::proto::{CastView, Channel, ItemKind};
 
-use crate::world::npcs::captain_shown;
 use crate::world::skills::CASTING;
 use crate::world::World;
 
@@ -94,11 +93,7 @@ impl World {
     }
 
     fn spray(&mut self, id: u64, stones: Vec<Element>) {
-        let Some((at, quest)) = self
-            .players
-            .get(&id)
-            .map(|player| ((player.x, player.y), player.quest))
-        else {
+        let Some(at) = self.players.get(&id).map(|player| (player.x, player.y)) else {
             return;
         };
         let name = mix_name(&stones);
@@ -125,7 +120,7 @@ impl World {
             .filter(|npc| {
                 npc.alive
                     && npc.kind.hostile()
-                    && captain_shown(quest, npc.kind)
+                    && self.may_meet(id, npc.kind)
                     && map::chebyshev(at, (npc.x, npc.y)) <= SPRAY_REACH
             })
             .map(|npc| (npc.id, npc.kind))

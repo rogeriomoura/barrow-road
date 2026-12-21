@@ -59,7 +59,7 @@ pub(crate) fn dialogue_chrome(layout: &Layout, dialogue: &Dialogue) -> DialogueC
         (true, false) => vec!["Click here to close the shop".into()],
         (false, _) => dialogue.options.clone(),
     };
-    let shop = !dialogue.shop.is_empty();
+    let shop = dialogue.bank || !dialogue.shop.is_empty();
     let hint = match labels.len() {
         _ if shop => "Esc to leave".to_string(),
         1 => "Space to continue".to_string(),
@@ -124,7 +124,7 @@ pub(crate) enum DialogueKey {
 
 pub(crate) fn dialogue_key(dialogue: &Dialogue, key: &Key, say_empty: bool) -> Option<DialogueKey> {
     let advance = || {
-        if !dialogue.shop.is_empty() {
+        if dialogue.bank || !dialogue.shop.is_empty() {
             return DialogueKey::Swallow;
         }
         match dialogue.options.len() {

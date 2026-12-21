@@ -43,7 +43,8 @@ pub(crate) struct SaveFile {
     pub(crate) quest: QuestStage,
     #[serde(default)]
     pub(crate) journal: Vec<QuestProgress>,
-    #[serde(default)]
+    /// Only in older saves; the visit is now the journal entry's step.
+    #[serde(default, skip_serializing)]
     pub(crate) waystone_seen: bool,
     #[serde(default)]
     pub(crate) inventory: Vec<ItemKind>,
@@ -67,6 +68,8 @@ pub(crate) struct SaveFile {
     pub(crate) shaped: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) mixes: Vec<Vec<Element>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) bank: Vec<SlotSave>,
 }
 
 impl World {
@@ -103,19 +106,12 @@ impl World {
             hp: player.hp,
             quest: player.quest,
             journal: player.journal.clone(),
-            waystone_seen: player.waystone_seen,
+            waystone_seen: false,
             inventory: Vec::new(),
             slots: player
                 .slots
                 .iter()
-                .map(|slot| {
-                    slot.as_ref().map(|stack| SlotSave {
-                        kind: stack.kind,
-                        count: stack.count,
-                        tier: stack.tier,
-                        grade: stack.grade,
-                    })
-                })
+                .map(|slot| slot.as_ref().map(slot_save))
                 .collect(),
             skills: player.xp.to_vec(),
             weapon: player.weapon,
@@ -126,6 +122,7 @@ impl World {
             appearance: player.appearance,
             shaped: player.shaped,
             mixes: player.mixes.clone(),
+            bank: player.bank.iter().map(slot_save).collect(),
         };
         let body = match serde_json::to_string_pretty(&save) {
             Ok(body) => body,
@@ -144,6 +141,28 @@ impl World {
             Err(err) => eprintln!("save {} failed: {err}", player.name),
         }
     }
+}
+
+fn slot_save(stack: &Stack) -> SlotSave {
+    SlotSave {
+        kind: stack.kind,
+        count: stack.count,
+        tier: stack.tier,
+        grade: stack.grade,
+    }
+}
+
+pub(crate) fn bank_from_save(save: &SaveFile) -> Vec<Stack> {
+    save.bank
+        .iter()
+        .filter(|saved| saved.count > 0)
+        .map(|saved| Stack {
+            kind: saved.kind,
+            count: saved.count,
+            tier: saved.tier,
+            grade: saved.grade,
+        })
+        .collect()
 }
 
 pub(crate) fn slots_from_save(save: &SaveFile) -> [Option<Stack>; SLOTS] {

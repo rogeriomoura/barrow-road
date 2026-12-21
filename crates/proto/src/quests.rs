@@ -1,7 +1,7 @@
-use crate::proto::{QuestId, QuestProgress, QuestStage, SideStage, Skill};
+use crate::proto::{combat_level, QuestId, QuestProgress, QuestStage, SideStage, Skill};
 
 impl QuestId {
-    pub const ALL: [QuestId; 17] = [
+    pub const ALL: [QuestId; 23] = [
         QuestId::Hides,
         QuestId::Lantern,
         QuestId::Herbs,
@@ -19,6 +19,12 @@ impl QuestId {
         QuestId::WatchMail,
         QuestId::WardenBlade,
         QuestId::Stones,
+        QuestId::Rope,
+        QuestId::Wolves,
+        QuestId::Bones,
+        QuestId::Ward,
+        QuestId::Wake,
+        QuestId::Thane,
     ];
 
     pub fn index(self) -> usize {
@@ -33,6 +39,19 @@ pub const WATCH_MAIL_TIER: u8 = 1;
 pub const WARDEN_TIER: u8 = 2;
 pub const WARDEN_GRADE: u8 = 2;
 pub const WARDEN_MARKED: u8 = 1;
+pub const ROPE_HIDES: u32 = 2;
+pub const ROPE_LOGS: u32 = 1;
+pub const WOLVES_TO_CULL: u32 = 5;
+pub const BONES_TO_REST: u32 = 5;
+pub const WARD_HERBS: u32 = 3;
+pub const WARD_BONES: u32 = 2;
+/// The step a visit quest reaches once its tile has been stood on.
+pub const WOKEN: u8 = 1;
+pub const THANE_COMBAT: u32 = 15;
+pub const THANE_DOWN: u8 = 1;
+/// How `Thane` ended, kept as its step once it is done.
+pub const RING_RETURNED: u8 = 1;
+pub const RING_KEPT: u8 = 2;
 
 pub fn title(quest: QuestId) -> &'static str {
     match quest {
@@ -53,6 +72,12 @@ pub fn title(quest: QuestId) -> &'static str {
         QuestId::WatchMail => "Mail for the Watch",
         QuestId::WardenBlade => "The Warden's Blade",
         QuestId::Stones => "Weather in the Hand",
+        QuestId::Rope => "A Rope for the Well",
+        QuestId::Wolves => "Five Fewer Wolves",
+        QuestId::Bones => "Bones to Rest",
+        QuestId::Ward => "Bone and Herb",
+        QuestId::Wake => "The Stone Wakes",
+        QuestId::Thane => "The Hollow Thane",
     }
 }
 
@@ -60,6 +85,7 @@ pub struct Needs {
     pub quests: &'static [QuestId],
     pub skills: &'static [(Skill, u32)],
     pub barrow_road: bool,
+    pub combat: u32,
 }
 
 pub fn needs(id: QuestId) -> Needs {
@@ -73,6 +99,14 @@ pub fn needs(id: QuestId) -> Needs {
             QuestId::DeepCut => (&[QuestId::Bellows], &[(Skill::Mining, 30)], false),
             QuestId::WatchMail => (&[QuestId::DeepCut], &[], true),
             QuestId::WardenBlade => (&[QuestId::WatchMail], &[(Skill::Blacksmithing, 36)], false),
+            QuestId::Bones => (&[QuestId::Locket], &[], false),
+            QuestId::Ward => (&[QuestId::Bones, QuestId::Herbs], &[], false),
+            QuestId::Wake => (
+                &[QuestId::Ward, QuestId::Waystone, QuestId::Quarry],
+                &[],
+                false,
+            ),
+            QuestId::Thane => (&[QuestId::Wake], &[], false),
             QuestId::Hides
             | QuestId::Lantern
             | QuestId::Herbs
@@ -81,12 +115,19 @@ pub fn needs(id: QuestId) -> Needs {
             | QuestId::Timber
             | QuestId::Quarry
             | QuestId::Catch
-            | QuestId::Stones => (&[], &[], false),
+            | QuestId::Stones
+            | QuestId::Rope
+            | QuestId::Wolves => (&[], &[], false),
         };
     Needs {
         quests,
         skills,
         barrow_road,
+        combat: if id == QuestId::Thane {
+            THANE_COMBAT
+        } else {
+            0
+        },
     }
 }
 
@@ -113,6 +154,16 @@ pub fn reward_xp(id: QuestId) -> &'static [(Skill, u32)] {
         QuestId::WatchMail => &[(Skill::Defence, 200)],
         QuestId::WardenBlade => &[(Skill::Attack, 300), (Skill::Blacksmithing, 300)],
         QuestId::Stones => &[(Skill::Casting, 250), (Skill::Hitpoints, 60)],
+        QuestId::Rope => &[(Skill::Woodworking, 50)],
+        QuestId::Wolves => &[(Skill::Attack, 100)],
+        QuestId::Bones => &[(Skill::Hitpoints, 100)],
+        QuestId::Ward => &[(Skill::Crafting, 100)],
+        QuestId::Wake => &[(Skill::Defence, 150), (Skill::Hitpoints, 100)],
+        QuestId::Thane => &[
+            (Skill::Attack, 250),
+            (Skill::Strength, 250),
+            (Skill::Defence, 250),
+        ],
     }
 }
 
@@ -156,6 +207,16 @@ pub fn missing_skill(id: QuestId, level: impl Fn(Skill) -> u32) -> Option<(Skill
         .find(|(skill, need)| level(*skill) < *need)
 }
 
+pub fn combat_ready(id: QuestId, level: impl Fn(Skill) -> u32) -> bool {
+    combat_level(
+        level(Skill::Attack),
+        level(Skill::Strength),
+        level(Skill::Defence),
+        level(Skill::Hitpoints),
+        level(Skill::Ranged),
+    ) >= needs(id).combat
+}
+
 pub fn can_start(
     journal: &[QuestProgress],
     main: QuestStage,
@@ -164,7 +225,8 @@ pub fn can_start(
 ) -> bool {
     stage_in(journal, id) == SideStage::NotStarted
         && prereqs_done(journal, main, id)
-        && missing_skill(id, level).is_none()
+        && missing_skill(id, &level).is_none()
+        && combat_ready(id, &level)
 }
 
 #[cfg(test)]

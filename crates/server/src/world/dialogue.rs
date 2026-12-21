@@ -4,7 +4,7 @@ use crate::proto::{Channel, Dialogue, Offer};
 use crate::world::npcs::NpcKind;
 use crate::world::{Intent, World};
 
-const TALK_RANGE: i32 = 2;
+pub(crate) const TALK_RANGE: i32 = 2;
 
 impl World {
     pub fn talk(&mut self, id: u64, npc_id: u64) {
@@ -55,7 +55,8 @@ impl World {
             NpcKind::Fisher => self.choose_nim(id, npc_id, &choice),
             NpcKind::Quarryhand => self.choose_tam(id, npc_id, &choice),
             NpcKind::Grovehand | NpcKind::Pondhand => self.choose_neighbor(id, npc_id, &choice),
-            NpcKind::Wolf
+            NpcKind::Banker
+            | NpcKind::Wolf
             | NpcKind::Bandit
             | NpcKind::Captain
             | NpcKind::Boar
@@ -66,7 +67,8 @@ impl World {
             | NpcKind::Brute
             | NpcKind::Bear
             | NpcKind::Spider
-            | NpcKind::Wight => {}
+            | NpcKind::Wight
+            | NpcKind::Thane => {}
         }
     }
 
@@ -138,6 +140,7 @@ impl World {
             NpcKind::Townsfolk => self.talk_townsfolk(id, npc_id),
             NpcKind::Miller => self.talk_hob(id, npc_id),
             NpcKind::Shop => self.talk_ned(id, npc_id),
+            NpcKind::Banker => self.talk_maren(id, npc_id),
             NpcKind::Apothecary => self.talk_willa(id, npc_id),
             NpcKind::Hermit => self.talk_oss(id, npc_id),
             NpcKind::Scout => self.talk_bram(id, npc_id),
@@ -158,7 +161,8 @@ impl World {
             | NpcKind::Brute
             | NpcKind::Bear
             | NpcKind::Spider
-            | NpcKind::Wight => {}
+            | NpcKind::Wight
+            | NpcKind::Thane => {}
         }
     }
 
@@ -172,18 +176,17 @@ impl World {
             self.clear_intent(id);
             return;
         };
-        let (text, options): (&str, &[&str]) = match title.as_str() {
-            "Rowan" => (
-                "Wolves den east of the square.",
-                &["Which way?", "Not now."],
+        match title.as_str() {
+            "Rowan" => self.talk_rowan(id, npc_id),
+            "Nell" => self.talk_nell(id, npc_id),
+            _ => self.say_menu(
+                id,
+                npc_id,
+                &title,
+                "The square is quiet today.",
+                &["Not now."],
             ),
-            "Nell" => (
-                "The well water is cold and clean.",
-                &["Is the square safe?", "Not now."],
-            ),
-            _ => ("The square is quiet today.", &["Not now."]),
-        };
-        self.say_menu(id, npc_id, &title, text, options);
+        }
     }
 
     fn choose_townsfolk(&mut self, id: u64, npc_id: u64, choice: &str) {
@@ -193,21 +196,9 @@ impl World {
             .find(|npc| npc.id == npc_id)
             .map(|npc| npc.title.clone())
             .unwrap_or_default();
-        match (title.as_str(), choice) {
-            ("Rowan", "Which way?") => self.say_menu(
-                id,
-                npc_id,
-                "Rowan",
-                "East, past the gate. Don't take the south road alone.",
-                &["Goodbye."],
-            ),
-            ("Nell", "Is the square safe?") => self.say_menu(
-                id,
-                npc_id,
-                "Nell",
-                "Come back to the square if you hear howling.",
-                &["Goodbye."],
-            ),
+        match title.as_str() {
+            "Rowan" => self.choose_rowan(id, npc_id, choice),
+            "Nell" => self.choose_nell(id, npc_id, choice),
             _ => self.clear_dialogue(id),
         }
     }
@@ -251,6 +242,7 @@ impl World {
                 shop,
                 buys: Vec::new(),
                 options,
+                bank: false,
             });
             player.intent = Intent::None;
             player.path.clear();

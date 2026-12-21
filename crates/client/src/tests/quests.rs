@@ -7,7 +7,7 @@ use barrow_proto::proto::{
 };
 
 use crate::camera::Camera;
-use crate::hud::quest_marks::{paint_quest_marks, quest_mark, quest_mark_box, QuestMark};
+use crate::hud::quest_marks::{giver, paint_quest_marks, quest_mark, quest_mark_box, QuestMark};
 use crate::hud::sheets::quests_popup;
 use crate::hud::tracker::{quest_tracker, tracker_lines_that_fit};
 use crate::layout::{layout, scene_to_window, scene_viewport, INV_ROWS, SLOT_PX};
@@ -44,6 +44,7 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
         "grovehand",
         "quarryhand",
         "pondhand",
+        "banker",
     ] {
         assert!(!offers_quest(&fresh, kind), "{kind}");
     }
@@ -151,6 +152,11 @@ fn an_exclamation_shows_only_while_that_npc_offers_a_quest() {
     ));
     let mut settled = with(QuestId::Locket, SideStage::Done, ItemKind::Locket, 1);
     settled.journal.push(side(QuestId::Stones, SideStage::Done));
+    assert!(
+        offers_quest(&settled, "hermit"),
+        "the bones follow the locket"
+    );
+    settled.journal.push(side(QuestId::Bones, SideStage::Done));
     assert!(!offers_quest(&settled, "hermit"));
 
     assert!(!offers_quest(
@@ -440,4 +446,72 @@ fn forge_turn_ins_show_a_question_mark_and_the_tracker_follows_the_steps() {
     assert!(lines
         .iter()
         .any(|line| line.text.starts_with("done: ") && line.text.contains("deep cut")));
+}
+
+#[test]
+fn townsfolk_carry_marks_by_name_and_wolves_are_counted() {
+    let mut you = traveler(QuestStage::Done, vec![], vec![]);
+    let mark = |you: &SelfView, name: &str| quest_mark(you, &giver("townsfolk", name));
+    assert_eq!(mark(&you, "Nell"), Some(QuestMark::Available));
+    assert_eq!(mark(&you, "Rowan"), Some(QuestMark::Available));
+    assert_eq!(giver("miller", "Hob"), "miller");
+
+    let mut wolves = side(QuestId::Wolves, SideStage::Accepted);
+    wolves.count = 4;
+    you.journal = vec![side(QuestId::Rope, SideStage::Accepted), wolves];
+    assert_eq!(mark(&you, "Nell"), None);
+    assert_eq!(mark(&you, "Rowan"), None);
+    let has =
+        |you: &SelfView, text: &str| quest_tracker(you, 400).iter().any(|line| line.text == text);
+    assert!(has(&you, "kill wolves east of the square (4/5)"));
+
+    you.journal[1].count = 5;
+    you.slots = vec![stack(ItemKind::Hide, 2), stack(ItemKind::Log, 1)];
+    assert_eq!(mark(&you, "Nell"), Some(QuestMark::TurnIn));
+    assert_eq!(mark(&you, "Rowan"), Some(QuestMark::TurnIn));
+    assert!(has(&you, "tell Rowan it is quiet"));
+}
+
+#[test]
+fn the_barrow_givers_mark_each_step_in_turn() {
+    let done =
+        |ids: &[QuestId]| -> Vec<_> { ids.iter().map(|id| side(*id, SideStage::Done)).collect() };
+    let mut you = traveler(
+        QuestStage::Done,
+        done(&[QuestId::Locket, QuestId::Stones]),
+        vec![],
+    );
+    assert_eq!(quest_mark(&you, "hermit"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Bones, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "hermit"), None);
+    you.slots = vec![stack(ItemKind::Bone, 5)];
+    assert_eq!(quest_mark(&you, "hermit"), Some(QuestMark::TurnIn));
+    you.journal.retain(|entry| entry.id != QuestId::Stones);
+    assert_eq!(quest_mark(&you, "hermit"), Some(QuestMark::TurnIn));
+
+    you.journal = done(&[QuestId::Bones, QuestId::Herbs]);
+    assert_eq!(quest_mark(&you, "apothecary"), Some(QuestMark::Available));
+    you.journal.push(side(QuestId::Ward, SideStage::Accepted));
+    assert_eq!(quest_mark(&you, "apothecary"), None);
+    you.slots = vec![stack(ItemKind::Bone, 2), stack(ItemKind::Herb, 3)];
+    assert_eq!(quest_mark(&you, "apothecary"), Some(QuestMark::TurnIn));
+
+    you.journal = done(&[QuestId::Ward, QuestId::Waystone]);
+    assert_eq!(quest_mark(&you, "priest"), None);
+    you.journal.push(side(QuestId::Quarry, SideStage::Done));
+    assert_eq!(quest_mark(&you, "priest"), Some(QuestMark::Available));
+    let mut wake = side(QuestId::Wake, SideStage::Accepted);
+    wake.step = 1;
+    you.journal.push(wake);
+    assert_eq!(quest_mark(&you, "priest"), Some(QuestMark::TurnIn));
+    assert!(quest_tracker(&you, 400)
+        .iter()
+        .any(|line| line.text == "tell Pellin at the chapel"));
+
+    let mut thane = side(QuestId::Thane, SideStage::Accepted);
+    thane.step = 1;
+    you.journal = vec![thane];
+    assert!(quest_tracker(&you, 400)
+        .iter()
+        .any(|line| line.text == "bring the Thane's ring to Oss"));
 }

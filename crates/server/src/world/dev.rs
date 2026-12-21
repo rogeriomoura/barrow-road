@@ -2,11 +2,13 @@ use serde::de::DeserializeOwned;
 
 use crate::casting::{Element, Shape};
 use crate::proto::{
-    xp_for_level, Channel, ItemKind, QuestId, QuestStage, ResourceKind, SideStage, SKILL_NAMES,
+    xp_for_level, Channel, Gear, ItemKind, QuestId, QuestStage, ResourceKind, SideStage,
+    SKILL_NAMES,
 };
 
+use crate::world::bank::stow;
 use crate::world::gathering::NODE_DOWN;
-use crate::world::{Intent, World};
+use crate::world::World;
 
 impl World {
     pub(crate) fn dev_command(&mut self, id: u64, line: &str) {
@@ -20,12 +22,7 @@ impl World {
                     self.log(id, Channel::System, "That tile is blocked.");
                     return;
                 }
-                if let Some(player) = self.players.get_mut(&id) {
-                    player.x = x;
-                    player.y = y;
-                    player.path.clear();
-                    player.intent = Intent::None;
-                }
+                self.set_down(id, (x, y));
             }
             ["give", kind, rest @ ..] => {
                 let number = |at: usize, default: u32| {
@@ -41,6 +38,20 @@ impl World {
                         }
                     }
                     Err(_) => self.log(id, Channel::System, "No such item."),
+                }
+            }
+            ["bank", kind, rest @ ..] => {
+                let number = |at: usize, default: u32| {
+                    rest.get(at).and_then(|n| n.parse().ok()).unwrap_or(default)
+                };
+                let (count, tier, grade) = (number(0, 1), number(1, 0) as u8, number(2, 0) as u8);
+                match parse::<ItemKind>(kind) {
+                    Some(kind) => {
+                        if let Some(player) = self.players.get_mut(&id) {
+                            stow(&mut player.bank, Gear { kind, tier, grade }, count);
+                        }
+                    }
+                    None => self.log(id, Channel::System, "No such item."),
                 }
             }
             ["fell", x, y] => {
@@ -122,7 +133,7 @@ impl World {
             _ => self.log(
                 id,
                 Channel::System,
-                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::stones mix, ::cast mix npc, ::loose shape",
+                "Dev: ::tp x y, ::give kind [count] [tier] [grade], ::bank kind [count] [tier] [grade], ::level skill n, ::fell x y, ::quest id stage [step] [count], ::stones mix, ::cast mix npc, ::loose shape",
             ),
         }
     }

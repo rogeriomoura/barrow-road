@@ -3,6 +3,7 @@ use std::time::Instant;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::{focus_point, Camera, Sight};
+use crate::hud::bank::paint_bank;
 use crate::hud::bars::paint_bars;
 use crate::hud::buttons::paint_buttons;
 use crate::hud::chat::{paint_log, paint_say_bar};
@@ -109,6 +110,7 @@ pub(crate) fn paint(
     if let Some(you) = view.you.as_ref() {
         let book_open = sheet == Some(Sheet::Mixes);
         paint_stones(canvas, &layout, you, cursor, book_open);
+        paint_bank(canvas, &layout, you, view.bank_desk);
         paint_sheet(canvas, &layout, you, sheet);
     }
     paint_buttons(canvas, &layout, sheet);

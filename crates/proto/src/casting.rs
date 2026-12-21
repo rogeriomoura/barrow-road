@@ -135,7 +135,7 @@ pub fn affinity(kind: &str) -> Affinity {
         "bear" => (Some(Spark), Some(Frost)),
         "boar" => (Some(Frost), None),
         "rat" => (Some(Flame), None),
-        "skeleton" | "barrow wight" => (Some(Flame), Some(Frost)),
+        "skeleton" | "barrow wight" | "hollow thane" => (Some(Flame), Some(Frost)),
         "barrow spider" => (Some(Flame), Some(Tide)),
         _ => (None, None),
     };

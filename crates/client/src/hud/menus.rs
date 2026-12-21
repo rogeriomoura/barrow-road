@@ -3,7 +3,7 @@ use std::time::Instant;
 use barrow_proto::casting::{affinity, mix_name, Element};
 use barrow_proto::ground;
 use barrow_proto::proto::{
-    GroundItemView, ItemKind, Recipe, ResourceKind, ResourceView, SelfView, Skill,
+    Gear, GroundItemView, ItemKind, Recipe, ResourceKind, ResourceView, SelfView, Skill,
 };
 use winit::dpi::PhysicalPosition;
 
@@ -38,6 +38,8 @@ pub(crate) enum MenuAct {
     Make { recipe: Recipe, tier: u8 },
     Sell(ItemKind),
     Refuse(ItemKind),
+    Deposit { slot: u8, count: u32 },
+    Withdraw { piece: Gear, count: u32 },
     Cancel,
 }
 
@@ -159,10 +161,12 @@ fn examine_actor(kind: &str, name: &str) -> String {
         "bear" => "A brown bear at the forest edge. It wants to be left alone.".into(),
         "barrow spider" => "It nests in the black seam beside the barrow.".into(),
         "barrow wight" => "Old bones in rusted mail. It will not let the barrow's coal go.".into(),
+        "hollow thane" => "Lord of the mound, dug up and angry about it.".into(),
         "marshal" => "The marshal of the town.".into(),
         "townsfolk" => format!("{name} lives in town."),
         "miller" => "Hob keeps the mill.".into(),
         "shop" => "Ned sells from his stall.".into(),
+        "banker" => "Maren keeps the town's strongboxes, and the keys.".into(),
         "apothecary" => "Willa mixes draughts.".into(),
         "hermit" => "Oss keeps apart from the town.".into(),
         "scout" => "Bram watches the north road.".into(),
@@ -190,6 +194,7 @@ fn examine_change(change: WorldChange) -> (&'static str, &'static str) {
         WorldChange::Draught => ("Draught", "Willa's draught sits finished."),
         WorldChange::Locket => ("Locket", "Oss's locket hangs where he can see it."),
         WorldChange::Waymark => ("Waystone", "The waystone bears a fresh mark."),
+        WorldChange::Ward => ("Waystone", "The waystone is awake. It hums."),
         WorldChange::Banner => ("Banner", "A banner for a quiet valley."),
     }
 }
@@ -227,6 +232,8 @@ pub(crate) fn examine_item(kind: ItemKind) -> &'static str {
         ItemKind::HideCap => "A close cap of stitched hide.",
         ItemKind::HideBody => "A jerkin of stitched hide, light enough to draw a bow in.",
         ItemKind::HideChaps => "Hide chaps, laced at the hip.",
+        ItemKind::WardPaste => "Ground bone and herb. It smells of wet stone. Not food.",
+        ItemKind::ThaneRing => "Grave gold, cold however long you hold it.",
     }
 }
 

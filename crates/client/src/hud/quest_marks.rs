@@ -3,8 +3,9 @@ use std::time::Instant;
 use barrow_proto::ground;
 use barrow_proto::proto::{ItemKind, QuestId, QuestStage, SelfView, SideStage, Skill};
 use barrow_proto::quests::{
-    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER,
-    WATCH_MAIL_TIER,
+    can_start, progress_in, BELLOWS_HIDES, BELLOWS_LOGS, BONES_TO_REST, ROPE_HIDES, ROPE_LOGS,
+    WARDEN_GRADE, WARDEN_MARKED, WARDEN_TIER, WARD_BONES, WARD_HERBS, WATCH_MAIL_TIER,
+    WOLVES_TO_CULL,
 };
 
 use crate::camera::Camera;
@@ -29,7 +30,7 @@ pub(crate) fn paint_quest_marks(
         .npcs
         .values()
         .filter_map(|sprite| {
-            let mark = quest_mark(you, &sprite.kind)?;
+            let mark = quest_mark(you, &giver(&sprite.kind, &sprite.name))?;
             let (x, y) = sprite.motion.at(now, tick);
             let phase = sprite.id as f32 * 1.7;
             quest_mark_box(
@@ -105,6 +106,14 @@ pub(crate) enum QuestMark {
     TurnIn,
 }
 
+/// Who a mark belongs to: the kind, or the name for townsfolk, who share one.
+pub(crate) fn giver(kind: &str, name: &str) -> String {
+    match kind {
+        "townsfolk" => name.to_lowercase(),
+        _ => kind.to_string(),
+    }
+}
+
 pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
     let after = |id: QuestId| journal_stage(you, id) == SideStage::Done;
     match kind {
@@ -119,18 +128,37 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
             SideStage::Accepted => (carried(you, ItemKind::Coal) > 0).then_some(QuestMark::TurnIn),
             SideStage::Done => None,
         },
+        "nell" => goods_offer(
+            you,
+            QuestId::Rope,
+            &[(ItemKind::Hide, ROPE_HIDES), (ItemKind::Log, ROPE_LOGS)],
+        ),
+        "rowan" => match progress_in(&you.journal, QuestId::Wolves).map(|p| (p.stage, p.count)) {
+            None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::Wolves),
+            Some((SideStage::Accepted, felled)) => {
+                (felled >= WOLVES_TO_CULL).then_some(QuestMark::TurnIn)
+            }
+            Some((SideStage::Done, _)) => None,
+        },
         "miller" => count_offer(you, QuestId::Hides, ItemKind::Hide, 3),
         "scout" => count_offer(you, QuestId::Lantern, ItemKind::Lantern, 1),
-        "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2),
-        "hermit" => count_offer(you, QuestId::Locket, ItemKind::Locket, 1).or_else(|| {
-            match progress_in(&you.journal, QuestId::Stones).map(|p| (p.stage, p.step)) {
-                None | Some((SideStage::NotStarted, _)) => offered(you, QuestId::Stones),
-                Some((SideStage::Accepted, step)) if step >= 1 => Some(QuestMark::TurnIn),
-                _ => None,
-            }
+        "apothecary" => count_offer(you, QuestId::Herbs, ItemKind::Herb, 2).or_else(|| {
+            goods_offer(
+                you,
+                QuestId::Ward,
+                &[(ItemKind::Herb, WARD_HERBS), (ItemKind::Bone, WARD_BONES)],
+            )
         }),
-        "priest" => (journal_stage(you, QuestId::Waystone) == SideStage::NotStarted)
-            .then_some(QuestMark::Available),
+        "hermit" => foremost([
+            count_offer(you, QuestId::Locket, ItemKind::Locket, 1),
+            step_offer(you, QuestId::Stones),
+            goods_offer(you, QuestId::Bones, &[(ItemKind::Bone, BONES_TO_REST)]),
+            goods_offer(you, QuestId::Thane, &[(ItemKind::ThaneRing, 1)]),
+        ]),
+        "priest" => foremost([
+            step_offer(you, QuestId::Waystone),
+            step_offer(you, QuestId::Wake),
+        ]),
         "woodcutter" => count_offer(you, QuestId::Timber, ItemKind::Log, 6).or_else(|| {
             after(QuestId::Timber)
                 .then(|| gear_offer(you, QuestId::Watch, ItemKind::Bow, 0))
@@ -154,6 +182,37 @@ pub(crate) fn quest_mark(you: &SelfView, kind: &str) -> Option<QuestMark> {
                 .flatten()
         }),
         _ => None,
+    }
+}
+
+/// The mark to show when a giver has several quests: one to hand in first.
+fn foremost<const N: usize>(marks: [Option<QuestMark>; N]) -> Option<QuestMark> {
+    let mut marks = marks.into_iter().flatten();
+    let first = marks.next()?;
+    Some(marks.fold(first, |best, mark| match mark {
+        QuestMark::TurnIn => mark,
+        QuestMark::Available => best,
+    }))
+}
+
+/// A quest handed in with everything on a list.
+fn goods_offer(you: &SelfView, id: QuestId, goods: &[(ItemKind, u32)]) -> Option<QuestMark> {
+    match journal_stage(you, id) {
+        SideStage::NotStarted => offered(you, id),
+        SideStage::Accepted => goods
+            .iter()
+            .all(|&(kind, need)| carried(you, kind) >= need)
+            .then_some(QuestMark::TurnIn),
+        SideStage::Done => None,
+    }
+}
+
+/// A quest handed in once its deed is done, which the server marks as a step.
+fn step_offer(you: &SelfView, id: QuestId) -> Option<QuestMark> {
+    match progress_in(&you.journal, id).map(|progress| (progress.stage, progress.step)) {
+        None | Some((SideStage::NotStarted, _)) => offered(you, id),
+        Some((SideStage::Accepted, step)) => (step > 0).then_some(QuestMark::TurnIn),
+        Some((SideStage::Done, _)) => None,
     }
 }
 

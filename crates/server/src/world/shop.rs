@@ -1,8 +1,11 @@
 use crate::proto::{Channel, Dialogue, ItemKind, Offer, QuestId, SideStage};
+use crate::quests::RING_KEPT;
 
 use crate::world::items::{add_stack, can_hold, count_items, item_name, take_items};
 use crate::world::npcs::ID_NED;
 use crate::world::World;
+
+const THANE_RING_PRICE: u32 = 150;
 
 impl World {
     pub(crate) fn talk_ned(&mut self, id: u64, npc_id: u64) {
@@ -34,6 +37,8 @@ impl World {
         } else {
             "Have a look."
         };
+        let ring = self.progress(id, QuestId::Thane);
+        let takes_ring = ring.stage == SideStage::Done && ring.step == RING_KEPT;
         self.say_menu(id, npc_id, "Ned", text, &["Goodbye."]);
         if let Some(dialogue) = self
             .players
@@ -41,7 +46,7 @@ impl World {
             .and_then(|player| player.dialogue.as_mut())
         {
             dialogue.shop = ned_offers();
-            dialogue.buys = ned_buys();
+            dialogue.buys = ned_buys(takes_ring);
         }
     }
 
@@ -120,7 +125,8 @@ fn ned_offers() -> Vec<Offer> {
     ]
 }
 
-fn ned_buys() -> Vec<Offer> {
+fn ned_buys(takes_ring: bool) -> Vec<Offer> {
+    let ring = takes_ring.then_some((ItemKind::ThaneRing, THANE_RING_PRICE));
     [
         (ItemKind::Hide, 3),
         (ItemKind::Bone, 1),
@@ -128,6 +134,7 @@ fn ned_buys() -> Vec<Offer> {
         (ItemKind::Meat, 2),
     ]
     .into_iter()
+    .chain(ring)
     .map(|(kind, price)| Offer { kind, price })
     .collect()
 }
