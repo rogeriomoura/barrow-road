@@ -21,6 +21,20 @@ pub(crate) struct Facet {
     pub(crate) paint: Paint,
 }
 
+pub(crate) fn bounds(facets: &[Facet]) -> (P3, P3) {
+    let mut low = (f32::MAX, f32::MAX, f32::MAX);
+    let mut high = (f32::MIN, f32::MIN, f32::MIN);
+    for point in facets.iter().flat_map(|facet| facet.points) {
+        low = (low.0.min(point.0), low.1.min(point.1), low.2.min(point.2));
+        high = (
+            high.0.max(point.0),
+            high.1.max(point.1),
+            high.2.max(point.2),
+        );
+    }
+    (low, high)
+}
+
 impl Painter {
     pub(crate) fn tri(&mut self, points: [P3; 3], light: [P3; 3], paint: Paint) {
         if !self.live {

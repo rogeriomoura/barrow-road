@@ -11,6 +11,7 @@ use crate::view::View;
 
 const SUN_DIR: P3 = (0.4212, 0.1605, 0.8926);
 pub(crate) const UP: P3 = (0.0, 0.0, 1.0);
+pub(crate) const MESH_CHUNK: usize = 32;
 const SKY_HORIZON: u32 = 0xdde3da;
 const HAZE: P3 = (206.0, 214.0, 210.0);
 const SCENE_STRIP: usize = 16;
@@ -101,6 +102,7 @@ pub(crate) struct SceneBuffer {
     pub(crate) base_key: Option<StaticKey>,
     pub(crate) pending_key: Option<StaticKey>,
     pub(crate) mesh: Vec<Facet>,
+    pub(crate) mesh_bounds: Vec<(P3, P3)>,
     pub(crate) mesh_key: Option<ShapeKey>,
 }
 
@@ -182,6 +184,7 @@ impl SceneBuffer {
             base_key: None,
             pending_key: None,
             mesh: Vec::new(),
+            mesh_bounds: Vec::new(),
             mesh_key: None,
         }
     }
@@ -311,6 +314,36 @@ pub(crate) struct Lens {
 }
 
 impl Lens {
+    /// True when no triangle inside the box can reach a `width` x `height`
+    /// screen: the box is wholly behind the near plane, or wholly in front
+    /// of it and past one screen edge. Points that project past an edge form
+    /// a half-space, so checking the eight corners covers the box; the
+    /// margins absorb rounding.
+    pub(crate) fn misses(&self, (low, high): (P3, P3), width: f32, height: f32) -> bool {
+        let mut behind = true;
+        let mut ahead = true;
+        let mut sides = [true; 4];
+        for i in 0..8 {
+            let corner = (
+                if i & 1 == 0 { low.0 } else { high.0 },
+                if i & 2 == 0 { low.1 } else { high.1 },
+                if i & 4 == 0 { low.2 } else { high.2 },
+            );
+            let rel = sub(corner, self.eye);
+            let z = dot(rel, self.forward);
+            behind &= z < 0.49;
+            ahead &= z > 0.51;
+            let scale = self.focal / z.max(0.51);
+            let x = self.cx + dot(rel, self.right) * scale;
+            let y = self.cy - dot(rel, self.up) * scale;
+            sides[0] &= x < -2.0;
+            sides[1] &= x > width + 2.0;
+            sides[2] &= y < -2.0;
+            sides[3] &= y > height + 2.0;
+        }
+        behind || (ahead && sides.iter().any(|&side| side))
+    }
+
     pub(crate) fn project(&self, point: P3) -> Option<(f32, f32, f32)> {
         let rel = sub(point, self.eye);
         let z = dot(rel, self.forward);

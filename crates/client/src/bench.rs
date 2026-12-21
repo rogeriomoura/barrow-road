@@ -127,7 +127,7 @@ pub(crate) fn run_bench(frames: usize, scene: BenchScene) {
             ]);
         }
         println!(
-            "{} {}x{} scale {} scene {}x{}: {} frames, static tris {}, dynamic tris {}",
+            "{} {}x{} scale {} scene {}x{}: {} frames, static tris {} (mesh {}), dynamic tris {}",
             mode,
             size.screen_w,
             size.screen_h,
@@ -136,6 +136,7 @@ pub(crate) fn run_bench(frames: usize, scene: BenchScene) {
             buffer.height,
             frames,
             tris[0],
+            buffer.mesh.len(),
             tris[1],
         );
         println!(

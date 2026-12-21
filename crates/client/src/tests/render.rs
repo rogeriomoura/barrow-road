@@ -5,6 +5,7 @@ use barrow_proto::proto::{QuestId, QuestStage, SideStage};
 use crate::camera::Camera;
 use crate::hud::menus::{tile_menu, MenuAct, MenuRow};
 use crate::layout::{FrameSize, Layout, Viewport};
+use crate::math::{add, scale, P3};
 use crate::render::composite::{blit_scene, composite, upscale};
 use crate::render::horizon::Backdrop;
 use crate::render::materials::{sample, tile_of, GroundCache, GROUND_TEXELS};
@@ -115,6 +116,44 @@ fn a_moving_camera_redraws_the_kept_static_mesh_exactly() {
         render_tiny(&mut fresh, &mut view, &moved, now);
         assert_eq!(kept.color[..160 * 120], fresh.color[..160 * 120]);
     }
+}
+
+#[test]
+fn only_boxes_wholly_off_screen_or_behind_the_eye_are_missed() {
+    let viewport = Viewport {
+        x: 0.0,
+        y: 0.0,
+        w: 160.0,
+        h: 120.0,
+    };
+    let focus = (10.0, 10.0, 0.0);
+    let lens = Camera::new().lens(focus, viewport);
+    let around = |at: P3, r: f32| {
+        (
+            (at.0 - r, at.1 - r, at.2 - r),
+            (at.0 + r, at.1 + r, at.2 + r),
+        )
+    };
+    assert!(!lens.misses(around(focus, 0.5), 160.0, 120.0));
+    assert!(!lens.misses(around(focus, 500.0), 160.0, 120.0));
+    let behind = add(lens.eye, scale(lens.forward, -5.0));
+    assert!(lens.misses(around(behind, 1.0), 160.0, 120.0));
+    let aside = add(focus, scale(lens.right, 60.0));
+    assert!(lens.misses(around(aside, 1.0), 160.0, 120.0));
+    let past = (1..200)
+        .map(|step| step as f32 * 0.25)
+        .find(|&t| lens.project(add(focus, scale(lens.right, t))).unwrap().0 > 165.0)
+        .unwrap();
+    assert!(lens.misses(
+        around(add(focus, scale(lens.right, past + 0.5)), 0.2),
+        160.0,
+        120.0
+    ));
+    assert!(!lens.misses(
+        around(add(focus, scale(lens.right, past)), 2.0),
+        160.0,
+        120.0
+    ));
 }
 
 #[test]

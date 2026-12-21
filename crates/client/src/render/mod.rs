@@ -27,11 +27,11 @@ use crate::render::effects::{
 };
 use crate::render::horizon::{draw_beyond, Backdrop};
 use crate::render::loot::{draw_loot, loot_spots};
-use crate::render::painter::Painter;
+use crate::render::painter::{bounds, Painter};
 use crate::render::props::{
     draw_mill_wheel, draw_quest_changes, draw_waystone, within_reach, WAYSTONE_AT,
 };
-use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey};
+use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey, MESH_CHUNK};
 use crate::render::scenery::{draw_furnace_fire, draw_resource};
 use crate::render::terrain::{draw_tile, draw_water, wet};
 use crate::theme::{OTHER, SKIN, YOU};
@@ -86,11 +86,18 @@ pub(crate) fn render_world(
             }
             draw_beyond(&mut p, view, (px, py), reach);
             scene.mesh = p.record.take().unwrap_or_default();
+            scene.mesh_bounds = scene.mesh.chunks(MESH_CHUNK).map(bounds).collect();
             scene.mesh_key = Some(key.shape);
         } else {
             p.tris.reserve(scene.mesh.len());
-            for facet in &scene.mesh {
-                p.tri(facet.points, facet.light, facet.paint);
+            let (w, h) = (scene.width as f32, scene.height as f32);
+            for (facets, &bounds) in scene.mesh.chunks(MESH_CHUNK).zip(&scene.mesh_bounds) {
+                if lens.misses(bounds, w, h) {
+                    continue;
+                }
+                for facet in facets {
+                    p.tri(facet.points, facet.light, facet.paint);
+                }
             }
         }
         note(Phase::Statics, start);
