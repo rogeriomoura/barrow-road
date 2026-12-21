@@ -101,6 +101,7 @@ pub(crate) struct SceneBuffer {
     pub(crate) base_depth: Vec<f32>,
     pub(crate) base_key: Option<StaticKey>,
     pub(crate) pending_key: Option<StaticKey>,
+    pub(crate) dirty: Vec<bool>,
     pub(crate) mesh: Vec<Facet>,
     pub(crate) mesh_bounds: Vec<(P3, P3)>,
     pub(crate) mesh_key: Option<ShapeKey>,
@@ -183,6 +184,7 @@ impl SceneBuffer {
             base_depth: Vec::new(),
             base_key: None,
             pending_key: None,
+            dirty: Vec::new(),
             mesh: Vec::new(),
             mesh_bounds: Vec::new(),
             mesh_key: None,
@@ -267,8 +269,15 @@ pub(crate) fn run_parallel<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
         items.into_iter().for_each(work);
         return;
     }
-    let queue = std::sync::Mutex::new(items.into_iter());
-    let next = || queue.lock().ok().and_then(|mut items| items.next());
+    let slots: Vec<std::sync::Mutex<Option<T>>> = items
+        .into_iter()
+        .map(|item| std::sync::Mutex::new(Some(item)))
+        .collect();
+    let cursor = std::sync::atomic::AtomicUsize::new(0);
+    let next = || {
+        let index = cursor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        slots.get(index)?.lock().ok()?.take()
+    };
     let drain = || {
         while let Some(item) = next() {
             work(item);
@@ -639,18 +648,54 @@ pub(crate) fn rasterize(
     ground: &GroundCache,
     layers: &[(&[Tri], &[Tri])],
 ) {
+    rasterize_strips(target, width, height, prefill, ground, layers, None);
+}
+
+/// With `dirty` (one flag per strip, true where the target may differ from
+/// the copied base), a Copy prefill skips strips that are clean and get no
+/// triangles, and the flags are updated for the next frame.
+fn rasterize_strips(
+    target: (&mut [u32], &mut [f32]),
+    width: usize,
+    height: usize,
+    prefill: Prefill,
+    ground: &GroundCache,
+    layers: &[(&[Tri], &[Tri])],
+    dirty: Option<&mut Vec<bool>>,
+) {
     let pixels = width * height;
     let strip = SCENE_STRIP * width;
     let ridges = match &prefill {
         Prefill::Sky(sky) => sky.backdrop.ridges(width),
         Prefill::Copy(..) => Vec::new(),
     };
-    let bins = bin_strips(height.div_ceil(SCENE_STRIP), layers);
+    let count = height.div_ceil(SCENE_STRIP);
+    let bins = bin_strips(count, layers);
+    let skip: Vec<bool> = match (&prefill, dirty) {
+        (Prefill::Copy(..), Some(dirty)) => {
+            dirty.resize(count, true);
+            let skip = (0..count)
+                .map(|i| !dirty[i] && bins[i].is_empty())
+                .collect();
+            for (flag, bin) in dirty.iter_mut().zip(&bins) {
+                *flag = !bin.is_empty();
+            }
+            skip
+        }
+        (_, dirty) => {
+            if let Some(dirty) = dirty {
+                dirty.clear();
+                dirty.resize(count, true);
+            }
+            vec![false; count]
+        }
+    };
     let strips: Vec<(usize, &mut [u32], &mut [f32], &[&Tri])> = target.0[..pixels]
         .chunks_mut(strip)
         .zip(target.1[..pixels].chunks_mut(strip))
         .zip(bins.iter())
         .enumerate()
+        .filter(|(index, _)| !skip[*index])
         .map(|(index, ((color, depth), bin))| (index * SCENE_STRIP, color, depth, &bin[..]))
         .collect();
     run_parallel(strips, |(row0, color, depth, bin)| {
@@ -716,16 +761,18 @@ pub(crate) fn present_scene(
         base_depth,
         base_key,
         pending_key,
+        dirty,
         ..
     } = scene;
     let Some(statics) = statics else {
-        rasterize(
+        rasterize_strips(
             (color, depth),
             width,
             height,
             Prefill::Copy(base_color, base_depth),
             ground,
             &[(&dynamic.0, &dynamic.1)],
+            Some(dirty),
         );
         return;
     };
@@ -733,13 +780,14 @@ pub(crate) fn present_scene(
     if *pending_key != Some(key) {
         *pending_key = Some(key);
         *base_key = None;
-        rasterize(
+        rasterize_strips(
             (color, depth),
             width,
             height,
             Prefill::Sky(sky),
             ground,
             &[(&statics.0, &statics.1), (&dynamic.0, &dynamic.1)],
+            Some(dirty),
         );
         return;
     }
@@ -756,12 +804,14 @@ pub(crate) fn present_scene(
         &[(&statics.0, &statics.1)],
     );
     *base_key = Some(key);
-    rasterize(
+    dirty.clear();
+    rasterize_strips(
         (color, depth),
         width,
         height,
         Prefill::Copy(base_color, base_depth),
         ground,
         &[(&dynamic.0, &dynamic.1)],
+        Some(dirty),
     );
 }

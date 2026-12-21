@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use barrow_proto::proto::{QuestId, QuestStage, SideStage};
 
-use crate::camera::Camera;
+use crate::camera::{focus_point, Camera};
 use crate::hud::menus::{tile_menu, MenuAct, MenuRow};
 use crate::layout::{FrameSize, Layout, Viewport};
 use crate::math::{add, scale, P3};
@@ -18,9 +18,11 @@ use crate::render::raster::{
     raster_rows, rasterize, setup_tri, split_layer, Corner, Material, Paint, Prefill, SceneBuffer,
     Sky,
 };
+use crate::render::render_world;
 use crate::render::terrain::surface_at;
 use crate::tests::{field_with_a_wall, render_tiny, shopper, side, tiny_world};
 use crate::theme::BG;
+use crate::view::View;
 
 #[test]
 fn upscale_repeats_pixels_and_clears_the_leftover_edge() {
@@ -154,6 +156,35 @@ fn only_boxes_wholly_off_screen_or_behind_the_eye_are_missed() {
         160.0,
         120.0
     ));
+}
+
+#[test]
+fn a_still_frame_restores_strips_a_marker_has_left() {
+    let mut view = tiny_world();
+    let camera = Camera::new();
+    let now = Instant::now();
+    let draw = |scene: &mut SceneBuffer, view: &mut View, hover: Option<(i32, i32)>| {
+        scene.fit(160, 120);
+        let focus = focus_point(view, now);
+        render_world(scene, view, &camera, focus, hover, now, 0.0);
+    };
+    let mut kept = SceneBuffer::new();
+    for hover in [
+        Some((4, 1)),
+        Some((4, 1)),
+        Some((4, 1)),
+        Some((9, 6)),
+        None,
+        None,
+    ] {
+        draw(&mut kept, &mut view, hover);
+        let mut fresh = SceneBuffer::new();
+        draw(&mut fresh, &mut view, hover);
+        draw(&mut fresh, &mut view, hover);
+        draw(&mut fresh, &mut view, hover);
+        assert_eq!(kept.color[..160 * 120], fresh.color[..160 * 120]);
+        assert_eq!(kept.depth[..160 * 120], fresh.depth[..160 * 120]);
+    }
 }
 
 #[test]
