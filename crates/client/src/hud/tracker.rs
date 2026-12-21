@@ -1,5 +1,7 @@
 use barrow_proto::proto::{QuestId, QuestProgress, QuestStage, SelfView, SideStage};
 
+use barrow_proto::quests::{progress_in, DEEP_CUT_COAL, WARDEN_MARKED};
+
 use crate::hud::quest_marks::quest_objective;
 use crate::layout::{INV_ROWS, SLOT_PX};
 use crate::text::{wrap, LINE};
@@ -11,7 +13,7 @@ pub(crate) struct TrackerLine {
     pub(crate) bold: bool,
 }
 
-const SIDE_QUESTS: [(QuestId, &str, &str); 12] = [
+const SIDE_QUESTS: [(QuestId, &str, &str); 16] = [
     (QuestId::Hides, "hides", "three boar hides for the miller"),
     (
         QuestId::Lantern,
@@ -36,7 +38,33 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 12] = [
     (QuestId::Edge, "edge", "a blade for Sela's gate"),
     (QuestId::Supper, "supper", "three cooked fish for Nim"),
     (QuestId::Redblade, "redblade", "an iron blade for Sela"),
+    (
+        QuestId::Bellows,
+        "bellows",
+        "three hides and four logs for Sela's bellows",
+    ),
+    (QuestId::DeepCut, "deep cut", "six coal for Tam"),
+    (
+        QuestId::WatchMail,
+        "watch mail",
+        "a coat of iron mail for the Marshal",
+    ),
+    (
+        QuestId::WardenBlade,
+        "warden blade",
+        "a sound steel blade for Sela's mark",
+    ),
 ];
+
+fn objective(progress: &QuestProgress, base: &str) -> String {
+    match progress.id {
+        QuestId::DeepCut => format!("{base} ({}/{DEEP_CUT_COAL})", progress.count),
+        QuestId::WardenBlade if progress.step >= WARDEN_MARKED => {
+            "collect your marked blade from the Marshal".into()
+        }
+        _ => base.into(),
+    }
+}
 
 pub(crate) fn side_stage(journal: &[QuestProgress], id: QuestId) -> SideStage {
     journal
@@ -72,19 +100,25 @@ pub(crate) fn quest_tracker(you: &SelfView, max_w: i32) -> Vec<TrackerLine> {
         });
         push_wrapped(&mut lines, quest_objective(you.quest), max_w, 0xe4d2a1);
     }
-    for (id, _, objective) in SIDE_QUESTS {
-        if side_stage(&you.journal, id) == SideStage::Accepted {
-            push_wrapped(&mut lines, objective, max_w, 0xe4d2a1);
+    for (id, _, base) in SIDE_QUESTS {
+        if let Some(progress) = progress_in(&you.journal, id) {
+            if progress.stage == SideStage::Accepted {
+                push_wrapped(&mut lines, &objective(progress, base), max_w, 0xe4d2a1);
+            }
         }
     }
-    for (id, name, _) in SIDE_QUESTS {
-        if side_stage(&you.journal, id) == SideStage::Done {
-            lines.push(TrackerLine {
-                text: format!("{name} done"),
-                color: DIM,
-                bold: false,
-            });
-        }
+    let done: Vec<&str> = SIDE_QUESTS
+        .iter()
+        .filter(|(id, _, _)| side_stage(&you.journal, *id) == SideStage::Done)
+        .map(|(_, name, _)| *name)
+        .collect();
+    if !done.is_empty() {
+        push_wrapped(
+            &mut lines,
+            &format!("done: {}", done.join(", ")),
+            max_w,
+            DIM,
+        );
     }
     lines
 }

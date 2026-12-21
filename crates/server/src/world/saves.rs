@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use crate::proto::{Gear, ItemKind, QuestProgress, QuestStage};
 
 use crate::world::items::{add_stack, empty_slots, Stack, SLOTS};
-use crate::world::quests::saved_journal;
 use crate::world::skills::starting_xp;
 use crate::world::World;
 
@@ -67,7 +66,7 @@ impl World {
             y: player.y,
             hp: player.hp,
             quest: player.quest,
-            journal: saved_journal(&player.journal),
+            journal: player.journal.clone(),
             waystone_seen: player.waystone_seen,
             inventory: Vec::new(),
             slots: player

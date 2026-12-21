@@ -1,10 +1,13 @@
 use std::time::Instant;
 
 use barrow_proto::ground;
-use barrow_proto::proto::{ItemKind, QuestId, QuestProgress, QuestStage, SideStage, SlotState};
+use barrow_proto::proto::{
+    Gear, ItemKind, QuestId, QuestProgress, QuestStage, SelfView, SideStage, Skill, SkillState,
+    SlotState,
+};
 
 use crate::camera::Camera;
-use crate::hud::quest_marks::{paint_quest_marks, quest_mark_box, QuestMark};
+use crate::hud::quest_marks::{paint_quest_marks, quest_mark, quest_mark_box, QuestMark};
 use crate::hud::sheets::quests_popup;
 use crate::hud::tracker::{quest_tracker, tracker_lines_that_fit};
 use crate::layout::{layout, scene_to_window, scene_viewport, INV_ROWS, SLOT_PX};
@@ -219,18 +222,9 @@ fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
     let mut you = shopper(None);
     you.quest = QuestStage::Accepted;
     you.journal = vec![
-        QuestProgress {
-            id: QuestId::Hides,
-            stage: SideStage::Accepted,
-        },
-        QuestProgress {
-            id: QuestId::Lantern,
-            stage: SideStage::Done,
-        },
-        QuestProgress {
-            id: QuestId::Herbs,
-            stage: SideStage::NotStarted,
-        },
+        QuestProgress::new(QuestId::Hides, SideStage::Accepted),
+        QuestProgress::new(QuestId::Lantern, SideStage::Done),
+        QuestProgress::new(QuestId::Herbs, SideStage::NotStarted),
     ];
     let layout = layout(1100, 760);
     let lines = quest_tracker(&you, (quests_popup(&layout).w - 16).max(40));
@@ -245,7 +239,7 @@ fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
         .any(|line| line.text.contains("boar hides") && line.color == 0xe4d2a1));
     assert!(lines
         .iter()
-        .any(|line| line.text == "lantern done" && line.color == DIM));
+        .any(|line| line.text == "done: lantern" && line.color == DIM));
     assert!(!joined.contains("from Ned"));
     assert!(!joined.contains("herb"));
     assert!(!joined.contains("locket"));
@@ -256,7 +250,7 @@ fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
         .unwrap();
     let done_at = lines
         .iter()
-        .position(|line| line.text == "lantern done")
+        .position(|line| line.text == "done: lantern")
         .unwrap();
     assert!(hides_at < done_at);
     assert_eq!(lines[0].text, "Barrow Road");
@@ -284,10 +278,7 @@ fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
     assert!(!done[0].bold);
     let mut unspoken = shopper(None);
     unspoken.quest = QuestStage::NotStarted;
-    unspoken.journal = vec![QuestProgress {
-        id: QuestId::Hides,
-        stage: SideStage::Accepted,
-    }];
+    unspoken.journal = vec![QuestProgress::new(QuestId::Hides, SideStage::Accepted)];
     let quiet = quest_tracker(&unspoken, 240);
     let quiet_text = quiet
         .iter()
@@ -299,4 +290,145 @@ fn the_quest_tracker_follows_open_work_and_skips_what_has_not_started() {
     assert!(quiet_text.contains("three boar hides for the miller"));
     unspoken.journal.clear();
     assert!(quest_tracker(&unspoken, 240).is_empty());
+}
+
+fn forge_traveler(done: &[QuestId], levels: &[(Skill, u32)]) -> SelfView {
+    let mut you = traveler(
+        QuestStage::Done,
+        done.iter().map(|id| side(*id, SideStage::Done)).collect(),
+        vec![],
+    );
+    you.skills = levels
+        .iter()
+        .map(|(skill, level)| SkillState {
+            skill: *skill,
+            level: *level,
+            xp: 0,
+        })
+        .collect();
+    you
+}
+
+#[test]
+fn forge_marks_wait_for_the_quest_before_and_the_skill_level() {
+    let mut working = forge_traveler(&[QuestId::Quarry, QuestId::Edge], &[]);
+    working
+        .journal
+        .push(side(QuestId::Redblade, SideStage::Accepted));
+    assert_eq!(quest_mark(&working, "mason"), None);
+    let red = [QuestId::Quarry, QuestId::Edge, QuestId::Redblade];
+    assert_eq!(
+        quest_mark(&forge_traveler(&red, &[]), "mason"),
+        Some(QuestMark::Available)
+    );
+    let bellows = [
+        QuestId::Quarry,
+        QuestId::Edge,
+        QuestId::Redblade,
+        QuestId::Bellows,
+    ];
+    assert_eq!(
+        quest_mark(&forge_traveler(&bellows, &[]), "quarryhand"),
+        None
+    );
+    assert_eq!(quest_mark(&forge_traveler(&bellows, &[]), "mason"), None);
+    assert_eq!(
+        quest_mark(
+            &forge_traveler(&bellows, &[(Skill::Mining, 30)]),
+            "quarryhand"
+        ),
+        Some(QuestMark::Available)
+    );
+    assert_eq!(quest_mark(&forge_traveler(&bellows, &[]), "marshal"), None);
+    let cut = [
+        QuestId::Quarry,
+        QuestId::Edge,
+        QuestId::Redblade,
+        QuestId::Bellows,
+        QuestId::DeepCut,
+    ];
+    let mut early = forge_traveler(&cut, &[]);
+    early.quest = QuestStage::CaptainDown;
+    assert_eq!(quest_mark(&early, "marshal"), Some(QuestMark::TurnIn));
+    early.quest = QuestStage::KeepAccepted;
+    assert_eq!(quest_mark(&early, "marshal"), None);
+    assert_eq!(
+        quest_mark(&forge_traveler(&cut, &[]), "marshal"),
+        Some(QuestMark::Available)
+    );
+    let mail = [
+        QuestId::Quarry,
+        QuestId::Edge,
+        QuestId::Redblade,
+        QuestId::Bellows,
+        QuestId::DeepCut,
+        QuestId::WatchMail,
+    ];
+    assert_eq!(
+        quest_mark(
+            &forge_traveler(&mail, &[(Skill::Blacksmithing, 35)]),
+            "mason"
+        ),
+        None
+    );
+    assert_eq!(
+        quest_mark(
+            &forge_traveler(&mail, &[(Skill::Blacksmithing, 36)]),
+            "mason"
+        ),
+        Some(QuestMark::Available)
+    );
+}
+
+#[test]
+fn forge_turn_ins_show_a_question_mark_and_the_tracker_follows_the_steps() {
+    let mut you = forge_traveler(
+        &[
+            QuestId::Quarry,
+            QuestId::Edge,
+            QuestId::Redblade,
+            QuestId::Bellows,
+        ],
+        &[(Skill::Mining, 30)],
+    );
+    let mut cut = side(QuestId::DeepCut, SideStage::Accepted);
+    cut.count = 4;
+    you.journal.push(cut);
+    assert_eq!(quest_mark(&you, "quarryhand"), None);
+    let lines = quest_tracker(&you, 400);
+    assert!(lines
+        .iter()
+        .any(|line| line.text == "six coal for Tam (4/6)"));
+    you.slots = vec![stack(ItemKind::Coal, 1)];
+    assert_eq!(quest_mark(&you, "quarryhand"), Some(QuestMark::TurnIn));
+
+    you.journal.retain(|entry| entry.id != QuestId::DeepCut);
+    for id in [QuestId::DeepCut, QuestId::WatchMail] {
+        you.journal.push(side(id, SideStage::Done));
+    }
+    you.journal
+        .push(side(QuestId::WardenBlade, SideStage::Accepted));
+    you.weapon = Some(Gear {
+        kind: ItemKind::Blade,
+        tier: 2,
+        grade: 1,
+    });
+    assert_eq!(quest_mark(&you, "mason"), None);
+    you.weapon = Some(Gear {
+        kind: ItemKind::Blade,
+        tier: 2,
+        grade: 2,
+    });
+    assert_eq!(quest_mark(&you, "mason"), Some(QuestMark::TurnIn));
+    assert_eq!(quest_mark(&you, "marshal"), None);
+    you.journal.last_mut().unwrap().step = 1;
+    assert_eq!(quest_mark(&you, "mason"), None);
+    assert_eq!(quest_mark(&you, "marshal"), Some(QuestMark::TurnIn));
+    let lines = quest_tracker(&you, 400);
+    assert!(lines
+        .iter()
+        .any(|line| line.text == "collect your marked blade from the Marshal"));
+    assert!(lines
+        .iter()
+        .any(|line| line.text.starts_with("done: ") && line.text.contains("deep cut")));
 }
