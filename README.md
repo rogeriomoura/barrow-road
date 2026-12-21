@@ -68,7 +68,9 @@ Start the server in one terminal:
 cargo run --release
 ```
 
-It listens on `127.0.0.1:7070` and keeps saves as JSON in `saves/`.
+It listens on `127.0.0.1:7070` and keeps saves in `saves/barrow.db`. Saves from older versions (`saves/NAME.json`) are brought in when that player next joins, and the files are left as they were.
+
+`barrow-road --export NAME` prints a player's save as JSON. To back up, stop the server and copy `barrow.db` and `barrow.lock` together. If `barrow.db` goes missing the server lets nobody in; put it back, or delete `barrow.lock` to start again from the JSON files.
 
 Start a client in another terminal, with a player name and the server address:
 
@@ -83,7 +85,8 @@ Run more clients with different names to play together. A name is 1-12 letters, 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `BARROW_ADDR` | `127.0.0.1:7070` | Address the server listens on |
-| `BARROW_SAVES` | `saves` | Directory for player saves |
+| `BARROW_SAVES` | `saves` | Directory for the save database |
+| `BARROW_TIME` | real time | Holds the world clock at an hour, such as `12:00` |
 | `BARROW_DEV` | unset | Enables `::` developer chat commands (teleport, give items, set levels and quest stages) |
 
 There are no accounts yet: anyone who can reach the server can join under any name and take over a save that has no password. Keep the server on localhost or a trusted network. A third argument sets a password (`cargo run --release --bin client -- Ada 127.0.0.1:7070 secret`). The first join with a password claims an unprotected save, and later joins must match it. A public server should sit behind a TLS proxy.

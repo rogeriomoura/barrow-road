@@ -5,6 +5,7 @@ use winit::dpi::PhysicalPosition;
 use barrow_proto::settings::SettingKey;
 
 use crate::camera::Camera;
+use crate::hud::clock::paint_clock;
 use crate::hud::quest_marks::quest_marks;
 use crate::hud::widgets::Canvas;
 use crate::layout::{HitBox, Layout, MARGIN};
@@ -158,6 +159,7 @@ pub(crate) fn paint_map(
     let basis = screen_basis(*camera);
     paint_compass(canvas, chrome, basis);
     paint_minimap(canvas, view, chrome, basis, now);
+    paint_clock(canvas, layout.view_w, view.time);
 }
 
 fn paint_compass(canvas: &mut Canvas, chrome: MapChrome, basis: ((f32, f32), (f32, f32))) {

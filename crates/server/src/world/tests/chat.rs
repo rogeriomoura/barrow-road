@@ -102,11 +102,10 @@ fn a_whisper_that_fails_is_told_to_the_speaker_alone() {
     let ada = join(&mut world, "Ada");
     let bea = join(&mut world, "Bea");
     let cyn = join(&mut world, "Cyn");
-    world.save_player(cyn);
     world.disconnect(cyn);
     let tries = [
-        ("/w Cyn", "Cyn is not here right now."),
-        ("/w Dot", "Nobody called Dot is known here."),
+        ("/w Cyn", "Nobody called Cyn is in the world now."),
+        ("/w Dot", "Nobody called Dot is in the world now."),
         ("/w ../Ada", "That is not a player's name."),
         ("/w Ada", "That is your own name."),
         ("/ww Bea", "No such chat command."),

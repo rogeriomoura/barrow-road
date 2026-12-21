@@ -127,12 +127,8 @@ impl World {
             .find(|player| player.name.eq_ignore_ascii_case(target))
             .map(|player| (player.id, player.name.clone()))
         else {
-            let known = self.saves_dir.join(format!("{target}.json")).exists();
-            let line = if known {
-                format!("{target} is not here right now. Your whisper was not sent.")
-            } else {
-                format!("Nobody called {target} is known here. Your whisper was not sent.")
-            };
+            let line =
+                format!("Nobody called {target} is in the world now. Your whisper was not sent.");
             self.notice(id, line);
             return;
         };

@@ -185,7 +185,7 @@ impl App {
 
     fn queue(&mut self, cmd: Cmd) {
         if self.cmds.send(cmd).is_err() {
-            self.view.status = "Disconnected.".into();
+            self.view.lose("Disconnected.".into());
         }
     }
 
