@@ -8,7 +8,7 @@ use crate::render::terrain::surface_at;
 use crate::view::chebyshev;
 
 pub(crate) const LAMP_AT: (f32, f32) = (30.86, 6.82);
-pub(crate) const MILL_WHEEL_AT: (f32, f32) = (16.48, 42.55);
+pub(crate) const MILL_WHEEL_AT: (f32, f32) = (13.76, 42.55);
 pub(crate) const DRAUGHT_AT: (f32, f32) = (5.74, 9.72);
 pub(crate) const LOCKET_AT: (f32, f32) = (59.4, 22.62);
 pub(crate) const WAYSTONE_AT: (f32, f32) = (58.5, 24.22);
@@ -52,13 +52,7 @@ pub(crate) fn within_reach(px: i32, py: i32, at: (f32, f32), reach: i32) -> bool
     chebyshev(px, py, at.0.floor() as i32, at.1.floor() as i32) <= reach
 }
 
-pub(crate) fn draw_quest_changes(
-    p: &mut Painter,
-    you: &SelfView,
-    time_secs: f32,
-    player: (i32, i32),
-    reach: i32,
-) {
+pub(crate) fn draw_quest_changes(p: &mut Painter, you: &SelfView, player: (i32, i32), reach: i32) {
     for change in world_changes(you) {
         let at = change_tile_f(change);
         if !within_reach(player.0, player.1, at, reach) {
@@ -66,7 +60,7 @@ pub(crate) fn draw_quest_changes(
         }
         match change {
             WorldChange::Lamp => draw_lamp_post(p, at.0, at.1),
-            WorldChange::Mill => draw_mill_wheel(p, at.0, at.1, time_secs),
+            WorldChange::Mill => {}
             WorldChange::Draught => draw_draught(p, at.0, at.1),
             WorldChange::Locket => draw_locket_home(p, at.0, at.1),
             WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
@@ -169,16 +163,30 @@ fn draw_hanging_lantern(p: &mut Painter, at: P3) {
     );
 }
 
-fn draw_mill_wheel(p: &mut Painter, x: f32, y: f32, time_secs: f32) {
-    let z = surface_at(x, y) + 0.95;
+/// The wheel on the millrace. It stands still until Hob's hides quest is
+/// done, then turns.
+pub(crate) fn draw_mill_wheel(
+    p: &mut Painter,
+    you: Option<&SelfView>,
+    time_secs: f32,
+    player: (i32, i32),
+    reach: i32,
+) {
+    let (x, y) = MILL_WHEEL_AT;
+    if !within_reach(player.0, player.1, MILL_WHEEL_AT, reach) {
+        return;
+    }
+    let turning = you.is_some_and(|you| world_changes(you).contains(&WorldChange::Mill));
+    let spin = if turning { time_secs * 0.9 } else { 0.4 };
+    let z = surface_at(x, y) + 0.32;
     let wood = Paint::of(Material::Timber);
     let iron = Paint::of(Material::Flat(0x3a342c));
     draw_prism(
         p,
-        (x - 0.05, y, z),
-        (x + 0.07, y, z),
-        round(0.46),
-        round(0.46),
+        (x + 0.1, y, z),
+        (x - 0.04, y, z),
+        round(0.5),
+        round(0.5),
         UP,
         14,
         wood,
@@ -186,8 +194,8 @@ fn draw_mill_wheel(p: &mut Painter, x: f32, y: f32, time_secs: f32) {
     );
     draw_prism(
         p,
-        (x - 0.07, y, z),
-        (x + 0.09, y, z),
+        (x + 0.24, y, z),
+        (x - 0.1, y, z),
         round(0.08),
         round(0.08),
         UP,
@@ -195,20 +203,30 @@ fn draw_mill_wheel(p: &mut Painter, x: f32, y: f32, time_secs: f32) {
         iron,
         true,
     );
-    let spin = time_secs * 0.9;
     for step in 0..4 {
-        let angle = spin + step as f32 * std::f32::consts::FRAC_PI_2;
-        let (dy, dz) = (angle.sin() * 0.4, angle.cos() * 0.4);
+        let angle = spin + step as f32 * std::f32::consts::FRAC_PI_4;
+        let (dy, dz) = (angle.sin() * 0.44, angle.cos() * 0.44);
         draw_prism(
             p,
-            (x + 0.08, y - dy, z - dz),
-            (x + 0.08, y + dy, z + dz),
-            round(0.02),
-            round(0.02),
+            (x - 0.06, y - dy, z - dz),
+            (x - 0.06, y + dy, z + dz),
+            round(0.025),
+            round(0.025),
             (1.0, 0.0, 0.0),
             4,
             iron,
             false,
+        );
+    }
+    for step in 0..10 {
+        let angle = spin + step as f32 * std::f32::consts::TAU / 10.0;
+        let (sin, cos) = angle.sin_cos();
+        let (py, pz) = (y + sin * 0.52, z + cos * 0.52);
+        draw_box(
+            p,
+            (x - 0.07, py - 0.06, pz - 0.06),
+            (x + 0.13, py + 0.06, pz + 0.06),
+            wood,
         );
     }
 }

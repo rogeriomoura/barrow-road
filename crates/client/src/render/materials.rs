@@ -3,7 +3,7 @@ use barrow_proto::ground;
 use crate::hud::menus::is_station;
 use crate::math::P3;
 use crate::render::raster::{run_parallel, Material};
-use crate::render::terrain::ground_material;
+use crate::render::terrain::floor_material;
 use crate::theme::{hash2, lerp_rgb, mix_color, shift_color};
 use crate::view::{chebyshev, View};
 
@@ -35,7 +35,7 @@ impl GroundCache {
                 if chebyshev(center.0, center.1, x, y) > reach {
                     continue;
                 }
-                let Some(material) = cached_ground(view.tile_at(x, y)) else {
+                let Some(material) = cached_ground(view, x, y) else {
                     self.tiles[index] = None;
                     continue;
                 };
@@ -99,6 +99,9 @@ pub(crate) fn cacheable(material: Material) -> bool {
             | Material::Earth
             | Material::Cobble
             | Material::Crypt
+            | Material::Field
+            | Material::Gravel
+            | Material::Ash
     )
 }
 
@@ -110,12 +113,12 @@ pub(crate) fn tile_of(corners: [P3; 3]) -> Option<(i32, i32)> {
     inside.then_some((tx as i32, ty as i32))
 }
 
-fn cached_ground(ch: char) -> Option<Material> {
+fn cached_ground(view: &View, x: i32, y: i32) -> Option<Material> {
+    let ch = view.tile_at(x, y);
     match ch {
         _ if ground::tree_tier(ch).is_some() => Some(Material::Grass),
         _ if ground::rock_ore(ch).is_some() || is_station(ch) => Some(Material::Earth),
-        _ if ground::blocks(ch) => None,
-        _ => Some(ground_material(ch)),
+        _ => floor_material(view, x, y).filter(|&material| cacheable(material)),
     }
 }
 
@@ -139,7 +142,12 @@ pub(crate) fn sample(material: Material, x: f32, y: f32, z: f32) -> u32 {
         Material::Earth => earth(x, y),
         Material::Cobble => cobble(x, y),
         Material::Crypt => flagstone(x, y),
+        Material::Field => field(x, y),
+        Material::Gravel => gravel(x, y),
+        Material::Ash => ash(x, y),
+        Material::Planks => planks(x, y, z),
         Material::TownWall => bricks(x, y, z, 0xb59672, 0x857058),
+        Material::Ashlar => bricks(x, y, z, 0x8e887c, 0x58534c),
         Material::BarrowWall => bricks(x, y, z, 0x5d5853, 0x34302d),
         Material::Rock => rock(x, y, z),
         Material::Moss => moss(x, y),
@@ -167,7 +175,12 @@ fn grass(x: f32, y: f32) -> u32 {
     let patch = value_noise(x * 2.1, y * 2.1);
     let base = mix_color(0x3f6229, 0x6b8a3e, patch * 0.55 + broad * 0.45);
     let dry = mix_color(base, 0x8e9150, (broad - 0.6).max(0.0) * 1.4);
-    grain(dry, x * 11.0, y * 11.0, 22.0)
+    let clover = value_noise(x * 0.9 + 31.0, y * 0.9 - 5.0);
+    let lush = mix_color(dry, 0x2f5420, (clover - 0.62).max(0.0) * 1.6);
+    let bare = value_noise(x * 0.55 - 17.0, y * 0.55 + 23.0);
+    let soil = mix_color(0x6e5a3a, 0x86704a, patch);
+    let worn = mix_color(lush, soil, ((bare - 0.74) * 4.0).clamp(0.0, 0.75));
+    grain(worn, x * 11.0, y * 11.0, 22.0)
 }
 
 fn meadow(x: f32, y: f32) -> u32 {
@@ -229,6 +242,55 @@ fn flagstone(x: f32, y: f32) -> u32 {
     let stone = mix_color(0x3a3532, 0x58514b, value_noise(x * 4.0, y * 4.0));
     let stone = shift_color(stone, (cell & 15) as i32 - 8);
     mix_color(stone, 0x1c1916, ((edge - 0.9) / 0.08).clamp(0.0, 1.0))
+}
+
+fn field(x: f32, y: f32) -> u32 {
+    let row = (y * 3.0).fract();
+    let ridge = 1.0 - ((row - 0.5).abs() * 2.0);
+    let soil = mix_color(0x4e3a24, 0x6e5434, value_noise(x * 4.0, y * 4.0));
+    let crop = mix_color(0x5d7f2e, 0x9aa848, value_noise(x * 1.3 + 9.0, y * 0.6));
+    let leafy = value_noise(x * 9.0, y * 3.0 + (y * 3.0).floor() * 7.0);
+    let color = if ridge > 0.45 && leafy > 0.35 {
+        mix_color(crop, 0xc8b45a, (leafy - 0.8).max(0.0) * 2.0)
+    } else {
+        shift_color(soil, (ridge * 18.0) as i32 - 9)
+    };
+    grain(color, x * 15.0, y * 15.0, 12.0)
+}
+
+fn gravel(x: f32, y: f32) -> u32 {
+    let n = value_noise(x * 3.2, y * 3.2);
+    let base = mix_color(0x7a7468, 0x9a9486, n);
+    let (u, v) = (x * 11.0, y * 11.0);
+    let cell = hash2(u.floor() as i32, v.floor() as i32);
+    let (fx, fy) = (u.fract() - 0.5, v.fract() - 0.5);
+    let chip = if fx * fx + fy * fy < 0.12 {
+        (cell & 31) as i32 - 16
+    } else {
+        -6
+    };
+    grain(shift_color(base, chip), x * 17.0, y * 17.0, 14.0)
+}
+
+fn ash(x: f32, y: f32) -> u32 {
+    let n = value_noise(x * 1.8, y * 1.8);
+    let mist = value_noise(x * 0.4 + 3.0, y * 0.4 + 8.0);
+    let turf = mix_color(0x4c5642, 0x6e7660, n);
+    let pale = mix_color(turf, 0xa7ada0, (mist - 0.35).max(0.0) * 0.9);
+    grain(pale, x * 12.0, y * 12.0, 16.0)
+}
+
+fn planks(x: f32, y: f32, z: f32) -> u32 {
+    let board = (x * 4.0).floor() as i32;
+    let tone = hash2(board, 7) & 15;
+    let wood = mix_color(0x6a4e32, 0x8c6c48, value_noise(x * 2.0, y * 9.0 + z));
+    let seam = (x * 4.0).fract() < 0.06;
+    let wood = shift_color(wood, tone as i32 - 8);
+    if seam {
+        shift_color(wood, -38)
+    } else {
+        grain(wood, x * 30.0, y * 3.0, 12.0)
+    }
 }
 
 fn bricks(x: f32, y: f32, z: f32, stone: u32, mortar: u32) -> u32 {

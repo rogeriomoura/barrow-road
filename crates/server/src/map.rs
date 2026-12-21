@@ -81,7 +81,7 @@ const TREES: [(i32, i32, u8); 37] = [
     (27, 16, 1),
     (36, 8, 1),
     (13, 32, 0),
-    (21, 34, 0),
+    (19, 34, 0),
     (44, 16, 1),
     (46, 34, 1),
     (68, 22, 1),
@@ -425,10 +425,12 @@ fn town_wall(x: i32, y: i32) -> bool {
     x == 10 && (2..=12).contains(&y) && y != 7
 }
 
+/// The mound's bank, two tiles thick, with one passage through it.
 fn barrow_wall(x: i32, y: i32) -> bool {
-    let vertical = (x == 22 || x == 34) && (20..=32).contains(&y);
-    let horizontal = (y == 20 || y == 32) && (22..=34).contains(&x);
-    (vertical || horizontal) && (x, y) != (22, 26)
+    let outer = in_box(x, y, 21, 19, 35, 33);
+    let inner = in_box(x, y, 23, 21, 33, 31);
+    let passage = y == 26 && (21..=22).contains(&x);
+    outer && !inner && !passage
 }
 
 fn barrow_pillar(x: i32, y: i32) -> bool {
@@ -570,7 +572,7 @@ fn feature(x: i32, y: i32) -> Option<char> {
 const SEALED_DOOR: (i32, i32) = (55, 35);
 const JETTY: [(i32, i32); 5] = [(36, 64), (36, 65), (36, 66), (37, 66), (38, 66)];
 
-const PROPS: [(i32, i32, char); 82] = [
+const PROPS: [(i32, i32, char); 80] = [
     (5, 5, 'O'),
     (8, 9, 'M'),
     (9, 5, 'M'),
@@ -594,9 +596,7 @@ const PROPS: [(i32, i32, char); 82] = [
     (33, 28, 'X'),
     (29, 21, '0'),
     (24, 30, '0'),
-    (24, 33, 'Z'),
-    (33, 34, 'Z'),
-    (35, 19, 'Z'),
+    (35, 16, 'Z'),
     (19, 30, 'Z'),
     (57, 21, 'S'),
     (59, 21, 'S'),
@@ -681,7 +681,7 @@ fn fence(x: i32, y: i32) -> bool {
 fn palisade(x: i32, y: i32) -> bool {
     let hideout = ((x == 5 || x == 13) && (53..=61).contains(&y))
         || ((y == 53 || y == 61) && (5..=13).contains(&x));
-    let barricade = (x == 21 && (28..=31).contains(&y)) || (y == 19 && (23..=25).contains(&x));
+    let barricade = x == 19 && ((24..=25).contains(&y) || (27..=30).contains(&y));
     (hideout && (x, y) != (13, 57)) || barricade
 }
 
@@ -696,7 +696,7 @@ fn quarry_face(x: i32, y: i32) -> bool {
 fn ruin_wall(x: i32, y: i32) -> bool {
     let ring = ((x == 44 || x == 50) && (6..=12).contains(&y))
         || ((y == 6 || y == 12) && (44..=50).contains(&x));
-    let tower = in_box(x, y, 46, 8, 47, 9) && (x, y) != (47, 9);
+    let tower = in_box(x, y, 46, 8, 47, 9);
     let graveyard = (x == 50 && [26, 27, 29, 30, 32].contains(&y))
         || (y == 33 && [51, 52, 53, 55, 56, 58, 59, 60].contains(&x))
         || (x == 61 && [28, 29, 31, 32].contains(&y));

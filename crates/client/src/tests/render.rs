@@ -6,6 +6,7 @@ use crate::camera::Camera;
 use crate::hud::menus::{tile_menu, MenuAct, MenuRow};
 use crate::layout::{FrameSize, Layout, Viewport};
 use crate::render::composite::{blit_scene, composite, upscale};
+use crate::render::horizon::Backdrop;
 use crate::render::materials::{sample, tile_of, GroundCache, GROUND_TEXELS};
 use crate::render::painter::Painter;
 use crate::render::props::{
@@ -301,7 +302,7 @@ fn the_world_changes_only_after_a_quest_is_finished() {
     assert!(beside < 0.7, "{beside}");
     assert!(x < 31.0 && y > 6.0);
     let (mx, my) = MILL_WHEEL_AT;
-    assert!(mx > 16.0 && mx < 17.0 && (42..=43).contains(&(my.floor() as i32)));
+    assert!(mx > 13.0 && mx < 14.0 && (42..=43).contains(&(my.floor() as i32)));
     assert!((DRAUGHT_AT.0 - 5.5).abs() < 1.0 && (DRAUGHT_AT.1 - 9.5).abs() < 1.0);
     assert!((LOCKET_AT.0 - 60.0).abs() < 1.2 && (LOCKET_AT.1 - 22.0).abs() < 1.2);
     assert!(WAYSTONE_AT.0.floor() as i32 == 58 && WAYSTONE_AT.1.floor() as i32 == 24);
@@ -350,6 +351,7 @@ fn a_finished_lantern_quest_hangs_a_lit_lamp() {
         Prefill::Sky(Sky {
             sun: None,
             radius: 0.0,
+            backdrop: Backdrop::of(&painter.lens),
         }),
         &GroundCache::default(),
         &[(&layer.0, &layer.1)],
@@ -381,9 +383,9 @@ fn a_finished_quest_relic_can_be_examined_on_its_tile() {
         lamp[0].act,
         MenuAct::Examine(ref text) if text.contains("Bram")
     ));
-    assert!(tile_menu(&view, 16, 42, now).is_empty());
+    assert!(tile_menu(&view, 13, 42, now).is_empty());
     view.you.as_mut().unwrap().journal = vec![side(QuestId::Hides, SideStage::Done)];
-    let mill = tile_menu(&view, 16, 42, now);
+    let mill = tile_menu(&view, 13, 42, now);
     assert_eq!(mill[0].parts[1].0, "Mill wheel");
     view.you.as_mut().unwrap().quest = QuestStage::Done;
     view.you.as_mut().unwrap().journal.clear();

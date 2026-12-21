@@ -2,13 +2,13 @@ use barrow_proto::proto::ResourceView;
 
 use crate::layout::{layout, FrameSize, Viewport};
 use crate::math::{dot, sub, P3};
+use crate::render::horizon::{backdrop_at, sky_at, Backdrop};
 use crate::render::materials::{block_texel, cacheable, sample, tile_of, GroundCache};
 use crate::theme::{mix_color, SUN};
 use crate::view::View;
 
 const SUN_DIR: P3 = (0.4212, 0.1605, 0.8926);
 pub(crate) const UP: P3 = (0.0, 0.0, 1.0);
-const SKY_ZENITH: u32 = 0x3b6c9c;
 const SKY_HORIZON: u32 = 0xdde3da;
 const HAZE: P3 = (206.0, 214.0, 210.0);
 const SCENE_STRIP: usize = 16;
@@ -32,7 +32,12 @@ pub(crate) enum Material {
     Earth,
     Cobble,
     Crypt,
+    Field,
+    Gravel,
+    Ash,
+    Planks,
     TownWall,
+    Ashlar,
     BarrowWall,
     Rock,
     Moss,
@@ -477,15 +482,26 @@ pub(crate) fn light_at(normal: P3) -> P3 {
 pub(crate) struct Sky {
     pub(crate) sun: Option<(f32, f32)>,
     pub(crate) radius: f32,
+    pub(crate) backdrop: Backdrop,
 }
 
 impl Sky {
     pub(crate) fn fill(&self, color: &mut [u32], width: usize, row0: usize, height: usize) {
+        let ridges = self.backdrop.ridges(width);
+        let horizon = self.backdrop.horizon;
+        let tall = ridges.iter().fold(0.0f32, |high, ridge| high.max(ridge.0));
+        let screen = height.max(1) as f32;
         for (r, line) in color.chunks_mut(width).enumerate() {
-            let y = (row0 + r) as f32;
-            let t = (y / height.max(1) as f32).clamp(0.0, 1.0);
-            let base = mix_color(SKY_ZENITH, SKY_HORIZON, t.powf(1.6));
+            let y = (row0 + r) as f32 + 0.5;
+            let base = sky_at(y, horizon, screen);
             line.fill(base);
+            if y > horizon - tall {
+                for (pixel, ridge) in line.iter_mut().zip(ridges.iter()) {
+                    if let Some(land) = backdrop_at(y, horizon, screen, *ridge) {
+                        *pixel = land;
+                    }
+                }
+            }
             let Some((sx, sy)) = self.sun else {
                 continue;
             };
@@ -499,7 +515,7 @@ impl Sky {
             for (x, pixel) in line.iter_mut().enumerate().take(x1).skip(x0) {
                 let dx = x as f32 - sx;
                 let dist = (dx * dx + dy * dy).sqrt();
-                if dist < self.radius {
+                if dist < self.radius && y < horizon - ridges[x].0 {
                     let glow = (1.0 - dist / self.radius).powi(2);
                     *pixel = mix_color(base, SUN, glow * 0.85);
                 }

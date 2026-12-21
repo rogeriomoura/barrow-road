@@ -1,6 +1,8 @@
 pub(crate) mod actors;
 pub(crate) mod composite;
+pub(crate) mod decor;
 pub(crate) mod effects;
+pub(crate) mod horizon;
 pub(crate) mod loot;
 pub(crate) mod materials;
 pub(crate) mod painter;
@@ -22,12 +24,15 @@ use crate::render::actors::{
 use crate::render::effects::{
     draw_fire, draw_marker, draw_path_mark, draw_tile_fill, draw_tile_outline,
 };
+use crate::render::horizon::{draw_beyond, Backdrop};
 use crate::render::loot::{draw_loot, loot_spots};
 use crate::render::painter::Painter;
-use crate::render::props::{draw_quest_changes, draw_waystone, within_reach, WAYSTONE_AT};
+use crate::render::props::{
+    draw_mill_wheel, draw_quest_changes, draw_waystone, within_reach, WAYSTONE_AT,
+};
 use crate::render::raster::{present_scene, SceneBuffer, Sky, StaticKey};
 use crate::render::scenery::{draw_furnace_fire, draw_resource};
-use crate::render::terrain::draw_tile;
+use crate::render::terrain::{draw_tile, draw_water, wet};
 use crate::theme::{OTHER, SKIN, YOU};
 use crate::view::{chebyshev, occupied, walk_path, View};
 
@@ -69,30 +74,45 @@ pub(crate) fn render_world(
         p.tris.reserve(16_384);
     }
     let mut furnaces = Vec::new();
+    let mut campfires = Vec::new();
     for y in y0..y1 {
         for x in x0..x1 {
             let ch = view.tile_at(x, y);
             if ch == ground::FURNACE {
                 furnaces.push((x, y));
             }
-            let water = ch == '~';
-            if !water && !rebuild {
-                continue;
+            if ch == 'V' {
+                campfires.push((x, y));
             }
-            p.live = water;
-            let dim = chebyshev(px, py, x, y) > view.view_radius;
-            draw_tile(&mut p, view, x, y, dim, time_ms);
+            let water = wet(view, x, y);
+            if water {
+                p.live = true;
+                draw_water(&mut p, view, x, y, time_ms);
+            }
+            if rebuild {
+                p.live = false;
+                let dim = chebyshev(px, py, x, y) > view.view_radius;
+                draw_tile(&mut p, view, x, y, dim);
+            }
         }
+    }
+    if rebuild {
+        p.live = false;
+        draw_beyond(&mut p, view, (px, py), reach);
     }
     p.live = true;
     for (x, y) in furnaces {
         draw_furnace_fire(&mut p, view, x, y, time_secs);
     }
+    for (x, y) in campfires {
+        draw_fire(&mut p, x, y, time_secs);
+    }
+    draw_mill_wheel(&mut p, view.you.as_ref(), time_secs, (px, py), reach);
     if within_reach(px, py, WAYSTONE_AT, reach) {
         draw_waystone(&mut p, WAYSTONE_AT.0, WAYSTONE_AT.1, false);
     }
     if let Some(you) = view.you.as_ref() {
-        draw_quest_changes(&mut p, you, time_secs, (px, py), reach);
+        draw_quest_changes(&mut p, you, (px, py), reach);
     }
     let standing = view.you_motion.map(|motion| occupied(&motion, now, tick));
     if let Some(goal) = view.destination {
@@ -214,6 +234,7 @@ pub(crate) fn render_world(
     let sky = Sky {
         sun: lens.project(sun_at).map(|(x, y, _)| (x, y)),
         radius: 0.3 * viewport.h,
+        backdrop: Backdrop::of(&lens),
     };
     present_scene(scene, key, sky, rebuild.then_some(p.tris), p.dynamic);
 }

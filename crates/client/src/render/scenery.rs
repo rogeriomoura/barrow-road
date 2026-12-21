@@ -13,7 +13,7 @@ use crate::render::terrain::{corner_z, lay, surface_at, Side};
 use crate::theme::{hash2, mix_color};
 use crate::view::View;
 
-fn house_bounds(view: &View, x: i32, y: i32) -> (i32, i32, i32, i32) {
+fn house_bounds(view: &View, x: i32, y: i32, ch: char) -> (i32, i32, i32, i32) {
     let mut seen = vec![(x, y)];
     let mut index = 0;
     let (mut x0, mut y0, mut x1, mut y1) = (x, y, x, y);
@@ -27,7 +27,7 @@ fn house_bounds(view: &View, x: i32, y: i32) -> (i32, i32, i32, i32) {
         for side in Side::ALL {
             let (dx, dy) = side.step();
             let next = (cx + dx, cy + dy);
-            if view.tile_at(next.0, next.1) == 'H' && !seen.contains(&next) {
+            if view.tile_at(next.0, next.1) == ch && !seen.contains(&next) {
                 seen.push(next);
             }
         }
@@ -36,7 +36,9 @@ fn house_bounds(view: &View, x: i32, y: i32) -> (i32, i32, i32, i32) {
 }
 
 pub(crate) fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool) {
-    let (bx0, by0, bx1, by1) = house_bounds(view, x, y);
+    let ch = view.tile_at(x, y);
+    let chapel = ch == 'p';
+    let (bx0, by0, bx1, by1) = house_bounds(view, x, y, ch);
     let mut z = f32::MIN;
     let mut footing = f32::MAX;
     for tx in bx0..=bx1 + 1 {
@@ -47,14 +49,31 @@ pub(crate) fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool
     }
     let open = |side: Side| {
         let (dx, dy) = side.step();
-        view.tile_at(x + dx, y + dy) != 'H'
+        view.tile_at(x + dx, y + dy) != ch
     };
     let (xf, yf) = (x as f32, y as f32);
     let top = z + WALL_TOP;
-    let plaster = Paint::dim(Material::Plaster, dim);
-    let beam = Paint::dim(Material::Timber, dim);
+    let plaster = Paint::dim(
+        if chapel {
+            Material::Ashlar
+        } else {
+            Material::Plaster
+        },
+        dim,
+    );
+    let beam = Paint::dim(
+        if chapel {
+            Material::Flat(0x6e685e)
+        } else {
+            Material::Timber
+        },
+        dim,
+    );
     let frame_paint = Paint::dim(Material::Flat(0x3b2a1c), dim);
-    let glass = Paint::dim(Material::Flat(0x6d8a94), dim);
+    let glass = Paint::dim(
+        Material::Flat(if chapel { 0x5a6fa0 } else { 0x6d8a94 }),
+        dim,
+    );
     let door_x = (bx0 + bx1) / 2;
     let over = 0.14;
     let ridge = (by0 + by1 + 1) as f32 / 2.0;
@@ -171,7 +190,14 @@ pub(crate) fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool
         cuts.push(ridge);
     }
     cuts.push(yb);
-    let roof = Paint::dim(Material::Roof, dim);
+    let roof = Paint::dim(
+        if chapel {
+            Material::Cloth(0x4c5058)
+        } else {
+            Material::Roof
+        },
+        dim,
+    );
     for pair in cuts.windows(2) {
         let (ys, ye) = (pair[0], pair[1]);
         p.face(
@@ -184,7 +210,48 @@ pub(crate) fn draw_house(p: &mut Painter, view: &View, x: i32, y: i32, dim: bool
             roof,
         );
     }
-    if (x, y) == (bx1, by0) {
+    if chapel && (x, y) == (bx0, by0) {
+        let peak = roof_at(ridge);
+        let (tx, ty) = (xf + 0.35, ridge);
+        let stone = Paint::dim(Material::Ashlar, dim);
+        draw_box(
+            p,
+            (tx - 0.22, ty - 0.22, top - 0.2),
+            (tx + 0.22, ty + 0.22, peak + 0.75),
+            stone,
+        );
+        draw_box(
+            p,
+            (tx - 0.1, ty - 0.23, peak + 0.3),
+            (tx + 0.1, ty + 0.23, peak + 0.6),
+            Paint::dim(Material::Flat(0x2a2622), dim),
+        );
+        draw_prism(
+            p,
+            (tx, ty, peak + 0.75),
+            (tx, ty, peak + 1.25),
+            round(0.3),
+            round(0.01),
+            (1.0, 0.0, 0.0),
+            4,
+            roof,
+            false,
+        );
+        let gold = Paint::dim(Material::Flat(0xc9a24a), dim);
+        draw_box(
+            p,
+            (tx - 0.02, ty - 0.02, peak + 1.2),
+            (tx + 0.02, ty + 0.02, peak + 1.5),
+            gold,
+        );
+        draw_box(
+            p,
+            (tx - 0.02, ty - 0.1, peak + 1.36),
+            (tx + 0.02, ty + 0.1, peak + 1.4),
+            gold,
+        );
+    }
+    if !chapel && (x, y) == (bx1, by0) {
         let chimney_top = roof_at(yf + 0.35) + 0.32;
         draw_box(
             p,
