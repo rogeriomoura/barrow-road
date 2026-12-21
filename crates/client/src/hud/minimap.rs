@@ -2,10 +2,13 @@ use std::time::Instant;
 
 use winit::dpi::PhysicalPosition;
 
+use barrow_proto::settings::SettingKey;
+
 use crate::camera::Camera;
 use crate::hud::quest_marks::quest_marks;
 use crate::layout::{HitBox, Layout, MARGIN};
 use crate::net::Cmd;
+use crate::pick::peaceful;
 use crate::text::{draw_text_bold, hide_text_under, text_width_bold};
 use crate::theme::{kind_color, DIM, HOVER, OTHER, PANEL_RIM, SUN, YOU};
 use crate::view::{occupied, walk_path, View};
@@ -238,6 +241,7 @@ fn paint_minimap(
 ) {
     let (cx, cy) = chrome.map;
     let r = chrome.map_r;
+    let safe = minimap_safe(view);
     fill_disc(buffer, width, height, cx, cy, r - 1, DISC);
     let origin = player_origin(view, now);
     let scale = map_scale(r);
@@ -250,14 +254,12 @@ fn paint_minimap(
             let (east, south) = world_offset(basis, dx as f32 / scale, dy as f32 / scale);
             let tx = (origin.0 + east).floor() as i32;
             let ty = (origin.1 + south).floor() as i32;
-            put_px(
-                buffer,
-                width,
-                height,
-                cx + dx,
-                cy + dy,
-                map_ink(view, tx, ty),
-            );
+            let ink = if safe {
+                ink_at(view, tx, ty, true)
+            } else {
+                map_ink(view, tx, ty)
+            };
+            put_px(buffer, width, height, cx + dx, cy + dy, ink);
         }
     }
     if let (Some(goal), Some(motion)) = (view.destination, view.you_motion) {
@@ -330,7 +332,7 @@ fn paint_minimap(
             basis,
             origin,
             (x + 0.5, y + 0.5),
-            kind_color(&sprite.kind),
+            actor_ink(&sprite.kind, safe),
             0,
         );
     }
@@ -354,14 +356,102 @@ fn paint_minimap(
     put_px(buffer, width, height, cx - 1, notch + 1, SUN);
     put_px(buffer, width, height, cx + 1, notch + 1, SUN);
     fill_disc(buffer, width, height, cx, cy, 3, 0x100e0c);
-    fill_disc(buffer, width, height, cx, cy, 2, YOU);
+    fill_disc(buffer, width, height, cx, cy, 2, player_ink(safe));
+}
+
+fn minimap_safe(view: &View) -> bool {
+    view.you
+        .as_ref()
+        .is_some_and(|you| you.settings.get(SettingKey::MinimapColours))
 }
 
 pub(crate) fn map_ink(view: &View, x: i32, y: i32) -> u32 {
+    ink_at(view, x, y, false)
+}
+
+fn ink_at(view: &View, x: i32, y: i32, safe: bool) -> u32 {
     if x < 0 || y < 0 || x >= view.width || y >= view.height {
         return DISC;
     }
-    match view.tile_at(x, y) {
+    terrain_ink(view.tile_at(x, y), safe)
+}
+
+const SAFE_GRASS: u32 = 0xd8c7a4;
+const SAFE_MEADOW: u32 = 0xefe4c4;
+const SAFE_PALE: u32 = 0x3d5270;
+const SAFE_THORN: u32 = 0x2a3c58;
+const SAFE_IRONWOOD: u32 = 0x1a283c;
+const SAFE_BUSH: u32 = 0x31445e;
+const SAFE_MOUND: u32 = 0x6e8cb4;
+const SAFE_HOSTILE: u32 = 0xe69f00;
+const SAFE_FRIENDLY: u32 = 0x56b4e9;
+const SAFE_PLAYER: u32 = 0xfff6e8;
+
+pub(crate) fn terrain_ink(ch: char, safe: bool) -> u32 {
+    let ink = tile_ink(ch);
+    if !safe {
+        return ink;
+    }
+    match ch {
+        '~' => ink,
+        '.' => SAFE_GRASS,
+        'g' => SAFE_MEADOW,
+        '^' => SAFE_PALE,
+        'T' => SAFE_THORN,
+        'Y' => SAFE_IRONWOOD,
+        'o' | 'Z' => SAFE_BUSH,
+        'b' | '@' => SAFE_MOUND,
+        _ if green_led(ink) => {
+            if luma(ink) >= luma(tile_ink('.')) {
+                SAFE_GRASS
+            } else {
+                SAFE_THORN
+            }
+        }
+        _ => ink,
+    }
+}
+
+pub(crate) fn actor_ink(kind: &str, safe: bool) -> u32 {
+    let color = kind_color(kind);
+    if !safe {
+        return color;
+    }
+    let red = (color >> 16) & 0xff;
+    let blue = color & 0xff;
+    if !peaceful(kind) && red > blue {
+        SAFE_HOSTILE
+    } else if green_led(color) {
+        SAFE_FRIENDLY
+    } else {
+        color
+    }
+}
+
+pub(crate) fn player_ink(safe: bool) -> u32 {
+    if safe {
+        SAFE_PLAYER
+    } else {
+        YOU
+    }
+}
+
+fn green_led(color: u32) -> bool {
+    let r = (color >> 16) & 0xff;
+    let g = (color >> 8) & 0xff;
+    let b = color & 0xff;
+    g > r.saturating_add(8) && g >= b
+}
+
+fn luma(color: u32) -> u32 {
+    let r = (color >> 16) & 0xff;
+    let g = (color >> 8) & 0xff;
+    let b = color & 0xff;
+    (r * 299 + g * 587 + b * 114) / 1000
+}
+
+fn tile_ink(ch: char) -> u32 {
+    match ch {
         '#' => 0x2c302c,
         'W' => 0xd2c3a4,
         'B' => 0x6a655e,

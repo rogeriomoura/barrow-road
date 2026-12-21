@@ -97,7 +97,7 @@ There are no accounts or passwords yet: anyone who can reach the server can join
 | Right-click a bag item, Drop | Drop the whole stack on your tile |
 | Shift-click a bag item | Drop it at once |
 | Click a worn piece | Take it off |
-| Settings tab, click a row | Toggle a setting such as auto-retaliate |
+| Settings tab, click a row | Toggle a setting such as auto-retaliate, or minimap colours (blue and orange instead of green and red) |
 
 ## Project layout
 

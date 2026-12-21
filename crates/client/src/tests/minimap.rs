@@ -1,16 +1,18 @@
 use std::time::Instant;
 
+use barrow_proto::settings::SettingKey;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::Camera;
 use crate::hud::minimap::{
-    follow_map, map_chrome, map_ink, map_pick, paint_map, player_origin, screen_basis,
-    screen_offset, world_offset, MapChrome, MapPick, NEEDLE,
+    actor_ink, follow_map, map_chrome, map_ink, map_pick, paint_map, player_ink, player_origin,
+    screen_basis, screen_offset, terrain_ink, world_offset, MapChrome, MapPick, NEEDLE,
 };
-use crate::layout::{layout, Viewport, MARGIN};
+use crate::layout::{layout, Layout, Viewport, MARGIN};
 use crate::net::Cmd;
 use crate::tests::tiny_world;
-use crate::theme::{BG, YOU};
+use crate::theme::{kind_color, BG, YOU};
+use crate::view::View;
 
 #[test]
 fn the_compass_sits_above_the_minimap_in_the_top_right() {
@@ -154,4 +156,87 @@ fn a_minimap_click_walks_on_open_ground_and_ignores_walls() {
     ));
     assert_eq!(view.destination, Some((7, 3)));
     assert!(view.you_focus.is_none());
+}
+
+fn channel_luma(color: u32) -> u32 {
+    let r = (color >> 16) & 0xff;
+    let g = (color >> 8) & 0xff;
+    let b = color & 0xff;
+    (r * 299 + g * 587 + b * 114) / 1000
+}
+
+fn paint_center(view: &View, layout: &Layout, width: u32, height: u32) -> Vec<u32> {
+    let mut camera = Camera::new();
+    camera.face_north();
+    let mut buffer = vec![BG; (width * height) as usize];
+    paint_map(
+        &mut buffer,
+        width,
+        height,
+        view,
+        &camera,
+        layout,
+        Instant::now(),
+    );
+    buffer
+}
+
+#[test]
+fn safe_minimap_colours_differ_and_the_default_palette_stays() {
+    assert_eq!(terrain_ink('.', false), 0x4e7434);
+    assert_eq!(terrain_ink('^', false), 0x1d4018);
+    assert_eq!(terrain_ink('~', false), 0x3a7090);
+    let grass = terrain_ink('.', true);
+    let tree = terrain_ink('^', true);
+    assert_ne!(grass, terrain_ink('.', false));
+    assert_ne!(tree, terrain_ink('^', false));
+    assert!(
+        channel_luma(grass) > channel_luma(tree) + 60,
+        "grass {grass:06x} tree {tree:06x}"
+    );
+    assert_eq!(terrain_ink('~', true), 0x3a7090);
+    assert!(terrain_ink('g', true) != terrain_ink('g', false));
+
+    let bandit = kind_color("bandit");
+    assert_eq!(actor_ink("bandit", false), bandit);
+    let hostile = actor_ink("bandit", true);
+    assert_ne!(hostile, bandit);
+    let red = hostile >> 16;
+    let green = (hostile >> 8) & 0xff;
+    let blue = hostile & 0xff;
+    assert!(red > green && green > blue, "{hostile:06x}");
+
+    let folk = kind_color("townsfolk");
+    assert_eq!(actor_ink("townsfolk", false), folk);
+    let friendly = actor_ink("townsfolk", true);
+    assert_ne!(friendly, folk);
+    assert!(friendly & 0xff > friendly >> 16, "{friendly:06x}");
+
+    assert_eq!(player_ink(false), YOU);
+    assert!(channel_luma(player_ink(true)) > 220);
+
+    let width = 900u32;
+    let height = 400u32;
+    let layout = layout(width, height);
+    let chrome = map_chrome(layout.view_w);
+    let mut view = tiny_world();
+    view.tiles.fill('.');
+    let off = paint_center(&view, &layout, width, height);
+    let north = ((chrome.map.1 - 6) as u32 * width + chrome.map.0 as u32) as usize;
+    let center = (chrome.map.1 as u32 * width + chrome.map.0 as u32) as usize;
+    assert_eq!(off[north], terrain_ink('.', false));
+    assert_eq!(off[center], YOU);
+    view.you
+        .as_mut()
+        .unwrap()
+        .settings
+        .set(SettingKey::MinimapColours, true);
+    let on = paint_center(&view, &layout, width, height);
+    assert_eq!(on[north], grass);
+    assert_eq!(on[center], player_ink(true));
+    assert_ne!(on[north], off[north]);
+    view.you = None;
+    let missing = paint_center(&view, &layout, width, height);
+    assert_eq!(missing[north], terrain_ink('.', false));
+    assert_eq!(missing[center], YOU);
 }
