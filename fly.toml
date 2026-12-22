@@ -1,6 +1,6 @@
 # The server on Fly.io. The app's name is given on the command line, so this
 # file says nothing about whose server it is. See docs/hosting.md.
-primary_region = "dfw"
+primary_region = "iad"
 kill_signal = "SIGTERM"
 kill_timeout = 60
 

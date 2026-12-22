@@ -48,7 +48,7 @@ These facts shape every item below.
 | 0a | Version check: an old client is told to update (done) | now | S | sharing builds at all |
 | 0b | Start screen: name, address and password in the window (done) | now | S–M | players who do not use a terminal |
 | **0c** | **Downloads for Mac, Windows and Linux** (built) | **now** | M | testing with friends |
-| **0d** | **A server that is always on, on Fly.io** (ready to deploy) | **now** | S | testing with friends |
+| **0d** | **A server that is always on, on Fly.io** (done) | **now** | S | testing with friends |
 | 1 | Accounts and authentication (done: password on the save) | near | M | trading, banking, any public server |
 | 2 | Data-driven content (quests, NPCs, dialogue, drops) | near | L | the storyline arcs, content velocity |
 | 3 | Testing: scenario tests and golden frames | near | S–M | safe refactors of 1 and 2 |
@@ -99,12 +99,11 @@ play.
 
 **Done when:** someone without Rust has joined on each of the three systems.
 
-### 0d. A server that is always on (ready, not yet deployed)
-`docs/hosting.md`: one small machine on Fly.io, reached over TLS. Left over: passwords are
+### 0d. A server that is always on (done)
+`docs/hosting.md`: one small machine on Fly.io, reached over TLS. A downloaded game has
+joined it, and a character has outlived a new version. Left over: passwords are
 checked on the world thread, which holds up a tick for everyone while someone joins on a
 small machine. Move that to a thread of its own if it can be felt.
-
-**Done when:** a downloaded game has joined it, and a character has outlived a new version.
 
 ## Near term
 
