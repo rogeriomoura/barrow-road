@@ -77,3 +77,13 @@ fn a_snapshot_leaves_out_the_password_and_its_hash() {
     assert!(!json.contains(password), "{json}");
     assert!(!json.contains(&hash), "{json}");
 }
+
+#[test]
+fn a_server_may_insist_on_passwords() {
+    let mut world = world("auth-needed");
+    world.password_needed = true;
+    let err = refused(world.connect("Ada", ""));
+    assert!(err.starts_with("This server needs a password"), "{err}");
+    assert!(stored(&world, "Ada").is_none());
+    assert!(world.connect("Ada", "mine").is_ok());
+}

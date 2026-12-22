@@ -15,6 +15,8 @@ tokio.workspace = true
 winit.workspace = true
 softbuffer.workspace = true
 fontdue.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
 cpal = "0.18.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]

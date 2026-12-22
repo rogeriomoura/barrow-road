@@ -183,7 +183,8 @@ impl World {
     /// Starts a join. The save is read off this thread, and `settle_joins`
     /// lets the player in once it has come back.
     pub(crate) fn begin_join(&mut self, name: &str, password: String, reply: Reply) {
-        match self.may_join(name, &password) {
+        let way = self.make_way(name, &password);
+        match way.and_then(|()| self.may_join(name, &password)) {
             Ok(name) => self.joins.push(Joining {
                 found: self.store.load(&name),
                 name,
@@ -194,6 +195,24 @@ impl World {
                 let _ = reply.send(Err(text));
             }
         }
+    }
+
+    /// A player whose connection died is still in the world until it times
+    /// out. Whoever has their password takes over at once.
+    fn make_way(&mut self, name: &str, password: &str) -> Result<(), String> {
+        let Some(player) = self.players.values().find(|player| {
+            player.name.eq_ignore_ascii_case(name.trim()) && !player.password_hash.is_empty()
+        }) else {
+            return Ok(());
+        };
+        if password.is_empty() {
+            return Ok(());
+        }
+        if !password_matches(password, &player.password_hash) {
+            return Err("Wrong password.".into());
+        }
+        self.disconnect(player.id);
+        Ok(())
     }
 
     pub fn settle_joins(&mut self) {
@@ -220,6 +239,9 @@ impl World {
                 "Name must be 1-12 letters, digits, or underscores, and start with a letter."
                     .into(),
             );
+        }
+        if self.password_needed && password.is_empty() {
+            return Err("This server needs a password. Choose one for your name.".into());
         }
         if !password_allowed(password) {
             return Err("Password must be 4-64 characters.".into());

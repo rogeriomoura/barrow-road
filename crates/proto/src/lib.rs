@@ -16,3 +16,4 @@ pub mod quests;
 pub mod settings;
 pub mod styles;
 pub mod trade;
+pub mod version;

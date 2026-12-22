@@ -326,6 +326,8 @@ pub enum ClientMsg {
         name: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         password: String,
+        #[serde(default)]
+        protocol: u32,
     },
     #[serde(rename = "walk")]
     Walk { x: i32, y: i32 },
@@ -404,6 +406,8 @@ pub enum ServerMsg {
         width: i32,
         height: i32,
         tiles: String,
+        #[serde(default)]
+        protocol: u32,
     },
     #[serde(rename = "snapshot")]
     Snapshot(Box<Snapshot>),
@@ -680,18 +684,25 @@ mod tests {
     #[test]
     fn a_join_without_a_password_still_reads() {
         let msg: ClientMsg = serde_json::from_str(r#"{"op":"join","name":"Ada"}"#).unwrap();
-        let ClientMsg::Join { name, password } = msg else {
+        let ClientMsg::Join {
+            name,
+            password,
+            protocol,
+        } = msg
+        else {
             panic!("expected join");
         };
+        assert_eq!(protocol, 0);
         assert_eq!(name, "Ada");
         assert!(password.is_empty());
         let bare = ClientMsg::Join {
             name: "Ada".into(),
             password: String::new(),
+            protocol: 3,
         };
         assert_eq!(
             serde_json::to_string(&bare).unwrap(),
-            r#"{"op":"join","name":"Ada"}"#
+            r#"{"op":"join","name":"Ada","protocol":3}"#
         );
     }
 

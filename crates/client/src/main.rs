@@ -4,6 +4,7 @@
 mod app;
 mod bench;
 mod camera;
+mod dial;
 mod frame;
 mod hud;
 mod icons;

@@ -1,4 +1,5 @@
 use std::io;
+use std::time::Duration;
 
 use barrow_proto::casting::{Element, Shape};
 use barrow_proto::chat::Audience;
@@ -7,10 +8,14 @@ use barrow_proto::proto::{Appearance, ClientMsg, Gear, ItemKind, Recipe, ServerM
 use barrow_proto::settings::SettingKey;
 use barrow_proto::styles::FightStyle;
 use barrow_proto::trade::TradeAct;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::tcp::OwnedWriteHalf;
-use tokio::net::TcpStream;
+use barrow_proto::version::{refuse_server, PROTOCOL};
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+
+use crate::dial::dial;
+
+/// The server speaks every tick, so this much silence means it is gone.
+const SILENCE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Cmd {
@@ -79,21 +84,20 @@ async fn net_loop(
     mut cmds: UnboundedReceiver<Cmd>,
     incoming: std::sync::mpsc::Sender<Incoming>,
 ) {
-    let stream = match TcpStream::connect(&addr).await {
+    let stream = match dial(&addr).await {
         Ok(stream) => stream,
-        Err(err) => {
-            let _ = incoming.send(Incoming::Lost(format!(
-                "Cannot reach {addr} ({err}). Start the server with cargo run."
-            )));
+        Err(text) => {
+            let _ = incoming.send(Incoming::Lost(text));
             return;
         }
     };
-    let _ = stream.set_nodelay(true);
-    let (read, mut write) = stream.into_split();
-    if write_msg(&mut write, &ClientMsg::Join { name, password })
-        .await
-        .is_err()
-    {
+    let (read, mut write) = tokio::io::split(stream);
+    let join = ClientMsg::Join {
+        name,
+        password,
+        protocol: PROTOCOL,
+    };
+    if write_msg(&mut write, &join).await.is_err() {
         let _ = incoming.send(Incoming::Lost("The connection closed before join.".into()));
         return;
     }
@@ -108,13 +112,23 @@ async fn net_loop(
         }
     });
 
+    let mut heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
+            () = tokio::time::sleep_until(heard + SILENCE) => {
+                let _ = incoming.send(Incoming::Lost("The server stopped answering.".into()));
+                break;
+            }
             line = lines.recv() => {
+                heard = tokio::time::Instant::now();
                 match line {
                     Some(line) if line.is_empty() => {}
                     Some(line) => match serde_json::from_str::<ServerMsg>(&line) {
                         Ok(message) => {
+                            if let Some(text) = other_version(&message) {
+                                let _ = incoming.send(Incoming::Lost(text));
+                                break;
+                            }
                             if incoming.send(Incoming::Packet(message)).is_err() {
                                 break;
                             }
@@ -123,6 +137,7 @@ async fn net_loop(
                             let _ = incoming.send(Incoming::Lost(
                                 "The server sent a line this client could not read.".into(),
                             ));
+                            break;
                         }
                     },
                     None => {
@@ -176,9 +191,17 @@ async fn net_loop(
     reader.abort();
 }
 
-async fn write_msg(write: &mut OwnedWriteHalf, message: &ClientMsg) -> io::Result<()> {
+fn other_version(message: &ServerMsg) -> Option<String> {
+    match message {
+        ServerMsg::Welcome { protocol, .. } => refuse_server(*protocol),
+        _ => None,
+    }
+}
+
+async fn write_msg(write: &mut (impl AsyncWrite + Unpin), message: &ClientMsg) -> io::Result<()> {
     let mut line = serde_json::to_string(message)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     line.push('\n');
-    write.write_all(line.as_bytes()).await
+    write.write_all(line.as_bytes()).await?;
+    write.flush().await
 }

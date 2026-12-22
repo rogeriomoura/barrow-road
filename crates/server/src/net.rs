@@ -8,7 +8,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
@@ -16,8 +16,14 @@ use tokio::sync::{mpsc, oneshot};
 use crate::command::{Command, Session};
 use crate::map;
 use crate::proto::{ClientMsg, ServerMsg, TICK_MS};
+use crate::version::{refuse_client, PROTOCOL};
 
 const MAX_LINE: usize = 4096;
+const JOIN_WAIT: Duration = Duration::from_secs(10);
+const WRITE_WAIT: Duration = Duration::from_secs(20);
+/// Lines a client may send at once, and each second after that.
+const LINE_BURST: f32 = 120.0;
+const LINES_PER_SEC: f32 = 40.0;
 const PASSWORD_FAILURES: u8 = 8;
 const PASSWORD_LOCKOUT: Duration = Duration::from_secs(30);
 
@@ -73,41 +79,105 @@ fn clear_join_failures(peer: Option<IpAddr>) {
     attempts().remove(&ip);
 }
 
-pub async fn handle_connection(socket: TcpStream, commands: Sender<Command>) -> io::Result<()> {
+/// One line without its ending, or `None` at the end, or when the line is
+/// too long. It never holds more than `MAX_LINE` of what a client sends.
+async fn read_line(read: &mut (impl AsyncBufRead + Unpin)) -> io::Result<Option<String>> {
+    let mut line = Vec::new();
+    read.take(MAX_LINE as u64 + 1)
+        .read_until(b'\n', &mut line)
+        .await?;
+    if line.pop() != Some(b'\n') {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    Ok(String::from_utf8(line).ok())
+}
+
+/// Slows a client that sends lines faster than anyone plays.
+struct Allowance {
+    left: f32,
+    since: Instant,
+}
+
+impl Allowance {
+    fn new(now: Instant) -> Self {
+        Self {
+            left: LINE_BURST,
+            since: now,
+        }
+    }
+
+    fn wait_for_one(&mut self, now: Instant) -> Duration {
+        let earned = now.saturating_duration_since(self.since).as_secs_f32() * LINES_PER_SEC;
+        self.left = (self.left + earned).min(LINE_BURST) - 1.0;
+        self.since = now;
+        Duration::from_secs_f32((-self.left).max(0.0) / LINES_PER_SEC)
+    }
+}
+
+/// The player's own address from the line a proxy sends ahead of theirs:
+/// `PROXY TCP4 203.0.113.9 10.0.0.1 5000 7070`.
+fn proxied_address(line: &str) -> Option<IpAddr> {
+    let mut words = line.strip_prefix("PROXY ")?.split(' ');
+    words.next()?;
+    words.next()?.parse().ok()
+}
+
+pub async fn handle_connection(
+    socket: TcpStream,
+    commands: Sender<Command>,
+    behind_proxy: bool,
+) -> io::Result<()> {
     let _ = socket.set_nodelay(true);
     let peer = socket.peer_addr().ok().map(|addr| addr.ip());
     let (read, mut write) = socket.into_split();
-    let (line_tx, mut line_rx) = mpsc::unbounded_channel();
+    let (line_tx, mut line_rx) = mpsc::channel(32);
     let reader = tokio::spawn(async move {
-        let mut lines = BufReader::new(read).lines();
-        loop {
-            match lines.next_line().await {
-                Ok(Some(line)) if line.len() <= MAX_LINE => {
-                    if line_tx.send(line).is_err() {
-                        break;
-                    }
-                }
-                _ => break,
+        let mut read = BufReader::new(read);
+        let mut allowance = Allowance::new(Instant::now());
+        while let Ok(Some(line)) = read_line(&mut read).await {
+            tokio::time::sleep(allowance.wait_for_one(Instant::now())).await;
+            if line_tx.send(line).await.is_err() {
+                break;
             }
         }
     });
 
-    let result = session(&mut write, &mut line_rx, &commands, peer).await;
+    let result = session(&mut write, &mut line_rx, &commands, (peer, behind_proxy)).await;
     reader.abort();
     result
 }
 
 async fn session(
     write: &mut OwnedWriteHalf,
-    lines: &mut mpsc::UnboundedReceiver<String>,
+    lines: &mut mpsc::Receiver<String>,
     commands: &Sender<Command>,
-    peer: Option<IpAddr>,
+    (mut peer, behind_proxy): (Option<IpAddr>, bool),
 ) -> io::Result<()> {
-    let Some(line) = lines.recv().await else {
+    let first = async {
+        let line = lines.recv().await?;
+        if behind_proxy && line.starts_with("PROXY ") {
+            peer = proxied_address(&line).or(peer);
+            return lines.recv().await;
+        }
+        Some(line)
+    };
+    let Ok(Some(line)) = tokio::time::timeout(JOIN_WAIT, first).await else {
         return Ok(());
     };
     let (name, password) = match serde_json::from_str::<ClientMsg>(&line) {
-        Ok(ClientMsg::Join { name, password }) => (name, password),
+        Ok(ClientMsg::Join {
+            name,
+            password,
+            protocol,
+        }) => {
+            if let Some(text) = refuse_client(protocol) {
+                return write_msg(write, &ServerMsg::Error { text }).await;
+            }
+            (name, password)
+        }
         Ok(_) => {
             return write_msg(
                 write,
@@ -170,7 +240,7 @@ async fn session(
 
 async fn play(
     write: &mut OwnedWriteHalf,
-    lines: &mut mpsc::UnboundedReceiver<String>,
+    lines: &mut mpsc::Receiver<String>,
     commands: &Sender<Command>,
     id: u64,
     snaps: &mut mpsc::Receiver<crate::proto::Snapshot>,
@@ -184,6 +254,7 @@ async fn play(
             width: map::WIDTH,
             height: map::HEIGHT,
             tiles: map::encoded(),
+            protocol: PROTOCOL,
         },
     )
     .await?;
@@ -378,7 +449,9 @@ async fn write_msg(write: &mut OwnedWriteHalf, msg: &ServerMsg) -> io::Result<()
     let mut line = serde_json::to_string(msg)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     line.push('\n');
-    write.write_all(line.as_bytes()).await
+    tokio::time::timeout(WRITE_WAIT, write.write_all(line.as_bytes()))
+        .await
+        .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
 }
 
 #[cfg(test)]
@@ -386,7 +459,6 @@ mod tests {
     use std::net::IpAddr;
     use std::time::{Duration, Instant};
 
-    use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
 
     use super::*;
@@ -410,57 +482,123 @@ mod tests {
         assert!(!join_blocked(Some(ip)));
     }
 
-    #[tokio::test]
-    async fn join_sends_welcome_and_a_snapshot() {
-        let result = tokio::time::timeout(Duration::from_secs(5), roundtrip()).await;
-        result.expect("timed out").expect("roundtrip");
-    }
-
-    async fn roundtrip() -> io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("barrow-net-{}", std::process::id()));
+    /// A server for one connection, and the client's end of it.
+    async fn dial(name: &str, behind_proxy: bool) -> (sim::Sim, BufReader<TcpStream>) {
+        let dir = std::env::temp_dir().join(format!("barrow-net-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let addr = listener.local_addr()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
         let sim = sim::launch(dir);
         let commands = sim.sender();
-        let accept = tokio::spawn(async move {
+        tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
-            handle_connection(socket, commands).await.unwrap();
+            let _ = handle_connection(socket, commands, behind_proxy).await;
         });
+        (sim, BufReader::new(TcpStream::connect(addr).await.unwrap()))
+    }
 
-        let mut client = TcpStream::connect(addr).await?;
-        client
-            .write_all(b"{\"op\":\"join\",\"name\":\"Ada\"}\n")
-            .await?;
-        let mut reader = BufReader::new(client);
-        let mut welcome = String::new();
-        let mut snapshot = String::new();
-        read_line(&mut reader, &mut welcome).await?;
-        read_line(&mut reader, &mut snapshot).await?;
+    async fn answer(client: &mut BufReader<TcpStream>) -> String {
+        let mut line = String::new();
+        tokio::time::timeout(Duration::from_secs(5), client.read_line(&mut line))
+            .await
+            .expect("timed out")
+            .unwrap();
+        line
+    }
+
+    fn join_line(name: &str) -> String {
+        format!("{{\"op\":\"join\",\"name\":\"{name}\",\"protocol\":{PROTOCOL}}}\n")
+    }
+
+    #[tokio::test]
+    async fn join_sends_welcome_and_a_snapshot() {
+        let (_sim, mut client) = dial("join", false).await;
+        client.write_all(join_line("Ada").as_bytes()).await.unwrap();
+        let welcome = answer(&mut client).await;
+        let snapshot = answer(&mut client).await;
         assert!(welcome.contains("\"op\":\"welcome\""), "{welcome}");
+        assert!(welcome.contains("\"protocol\":"), "{welcome}");
         assert!(snapshot.contains("\"op\":\"snapshot\""), "{snapshot}");
         assert!(snapshot.contains("Marshal"), "{snapshot}");
         assert!(!snapshot.contains("Bandit"), "{snapshot}");
-
-        drop(reader);
-        let _ = tokio::time::timeout(Duration::from_secs(2), accept).await;
-        drop(sim);
-        Ok(())
     }
 
-    async fn read_line(reader: &mut BufReader<TcpStream>, into: &mut String) -> io::Result<()> {
-        into.clear();
-        let mut buf = [0u8; 1];
-        loop {
-            let n = reader.read(&mut buf).await?;
-            if n == 0 {
-                break;
-            }
-            into.push(buf[0] as char);
-            if buf[0] == b'\n' {
-                break;
-            }
+    #[tokio::test]
+    async fn a_client_of_another_version_is_turned_away_with_the_reason() {
+        let newer = format!(
+            r#"{{"op":"join","name":"Ada","protocol":{}}}"#,
+            PROTOCOL + 1
+        );
+        for (line, reason) in [
+            (r#"{"op":"join","name":"Ada"}"#, "older than the server"),
+            (newer.as_str(), "newer than the server"),
+        ] {
+            let (sim, mut client) = dial("version", false).await;
+            client.write_all(line.as_bytes()).await.unwrap();
+            client.write_all(b"\n").await.unwrap();
+            let refusal = answer(&mut client).await;
+            assert!(refusal.contains("\"op\":\"error\""), "{refusal}");
+            assert!(refusal.contains(reason), "{refusal}");
+            assert_eq!(answer(&mut client).await, "");
+            drop(sim);
         }
-        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_proxy_may_name_the_player_and_a_health_check_may_say_nothing() {
+        for hello in ["PROXY TCP4 203.0.113.7 10.0.0.1 5000 7070\r\n", ""] {
+            let (_sim, mut client) = dial("proxy", true).await;
+            client.write_all(hello.as_bytes()).await.unwrap();
+            client.write_all(join_line("Ada").as_bytes()).await.unwrap();
+            let welcome = answer(&mut client).await;
+            assert!(welcome.contains("\"op\":\"welcome\""), "{welcome}");
+        }
+        let (_sim, mut client) = dial("direct", false).await;
+        client
+            .write_all(b"PROXY TCP4 203.0.113.7 10.0.0.1 5000 7070\r\n")
+            .await
+            .unwrap();
+        let refusal = answer(&mut client).await;
+        assert!(refusal.contains("Could not read"), "{refusal}");
+    }
+
+    #[test]
+    fn the_players_address_comes_from_the_proxy_line() {
+        let read = |line| proxied_address(line);
+        assert_eq!(
+            read("PROXY TCP4 203.0.113.7 10.0.0.1 5000 7070"),
+            Some(IpAddr::from([203, 0, 113, 7]))
+        );
+        assert_eq!(
+            read("PROXY TCP6 2001:db8::1 ::1 5000 7070"),
+            "2001:db8::1".parse().ok()
+        );
+        assert_eq!(read("PROXY UNKNOWN"), None);
+        assert_eq!(read("GET / HTTP/1.1"), None);
+    }
+
+    #[tokio::test]
+    async fn a_line_without_end_is_given_up_on() {
+        let long = vec![b'a'; MAX_LINE * 3];
+        assert_eq!(read_line(&mut long.as_slice()).await.unwrap(), None);
+        let mut two: &[u8] = b"one\r\ntwo\n";
+        assert_eq!(read_line(&mut two).await.unwrap().unwrap(), "one");
+        assert_eq!(read_line(&mut two).await.unwrap().unwrap(), "two");
+        assert_eq!(read_line(&mut two).await.unwrap(), None);
+    }
+
+    #[test]
+    fn a_flood_of_lines_is_slowed_and_play_is_not() {
+        let start = Instant::now();
+        let mut flood = Allowance::new(start);
+        for _ in 0..LINE_BURST as usize {
+            assert_eq!(flood.wait_for_one(start), Duration::ZERO);
+        }
+        assert!(flood.wait_for_one(start) > Duration::ZERO);
+        let mut play = Allowance::new(start);
+        for click in 0..1000 {
+            let now = start + Duration::from_millis(50 * click);
+            assert_eq!(play.wait_for_one(now), Duration::ZERO);
+        }
     }
 }

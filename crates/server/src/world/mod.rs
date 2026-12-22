@@ -166,6 +166,8 @@ pub struct World {
     pub(crate) fires: Vec<Campfire>,
     pub(crate) puddles: Vec<Puddle>,
     pub(crate) dev: bool,
+    /// Joins without a password are refused.
+    pub(crate) password_needed: bool,
     pub(crate) clock: Clock,
     pub(crate) now: GameTime,
     pub(crate) trades: Trades,
@@ -231,6 +233,7 @@ impl World {
             fires: Vec::new(),
             puddles: Vec::new(),
             dev: std::env::var_os("BARROW_DEV").is_some(),
+            password_needed: std::env::var_os("BARROW_REQUIRE_PASSWORD").is_some(),
             clock: Clock::Held(GameTime::default()),
             now: GameTime::default(),
             trades: Trades::default(),

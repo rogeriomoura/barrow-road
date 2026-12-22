@@ -94,9 +94,15 @@ Run more clients with different names to play together. A name is 1-12 letters, 
 | `BARROW_ADDR` | `127.0.0.1:7070` | Address the server listens on |
 | `BARROW_SAVES` | `saves` | Directory for the save database |
 | `BARROW_TIME` | real time | Holds the world clock at an hour, such as `12:00` |
+| `BARROW_REQUIRE_PASSWORD` | unset | Turns away anyone who joins without a password |
+| `BARROW_PROXY` | unset | Set it when a proxy in front of the server sends the PROXY protocol (version 1), so wrong passwords count against the player's address and not the proxy's. Leave it unset otherwise: a player could then claim any address |
 | `BARROW_DEV` | unset | Enables `::` developer chat commands (teleport, give items, set levels and quest stages) |
 
-There are no accounts yet: anyone who can reach the server can join under any name and take over a save that has no password. Keep the server on localhost or a trusted network. A third argument sets a password (`cargo run --release --bin client -- Ada 127.0.0.1:7070 secret`). The first join with a password claims an unprotected save, and later joins must match it. A public server should sit behind a TLS proxy.
+There are no accounts yet: anyone who can reach the server can join under any name and take over a save that has no password. Keep the server on localhost or a trusted network. A third argument sets a password (`cargo run --release --bin client -- Ada 127.0.0.1:7070 secret`). The first join with a password claims an unprotected save, and later joins must match it. If your connection drops, joining again with your password takes over at once.
+
+The server itself speaks an open connection, so a public one should sit behind a TLS proxy, with `BARROW_REQUIRE_PASSWORD` set. The client uses TLS for a name (`barrow.example.com`, port 443 unless you give one), and an open connection for an IP address or `localhost` (port 7070 unless you give one). For a name on your own network, write `plain://` in front of it.
+
+A client and a server of different versions refuse each other and say which one is behind.
 
 ## Controls
 

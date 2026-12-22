@@ -28,15 +28,26 @@ impl Sim {
             .expect("sim sender still held")
             .clone()
     }
-}
 
-impl Drop for Sim {
-    fn drop(&mut self) {
+    pub fn running(&self) -> bool {
+        self.thread
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished())
+    }
+
+    /// Ends the world and waits until every save is written.
+    pub fn stop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
         self.commands.take();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+impl Drop for Sim {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 

@@ -78,10 +78,18 @@ fn coins(from: &str, to: &str, count: u32) -> Moved {
 }
 
 fn join(world: &mut World, name: &str) -> oneshot::Receiver<Result<Session, String>> {
+    join_with(world, name, "")
+}
+
+fn join_with(
+    world: &mut World,
+    name: &str,
+    password: &str,
+) -> oneshot::Receiver<Result<Session, String>> {
     let (reply, answer) = oneshot::channel();
     world.handle(Command::Join {
         name: name.into(),
-        password: String::new(),
+        password: password.into(),
         reply,
     });
     answer
@@ -657,6 +665,29 @@ fn a_name_is_taken_while_its_save_is_on_the_way() {
         world.joins.is_empty()
     });
     assert_eq!(world.players.len(), 1);
+}
+
+#[test]
+fn the_password_takes_over_from_a_connection_that_died() {
+    let mut world = world("takeover");
+    let old = world.connect("Ada", "mine").unwrap().id;
+    set_coins(&mut world, old, 7);
+    let wrong = join_with(&mut world, "Ada", "yours").try_recv().unwrap();
+    assert_eq!(refused(wrong), "Wrong password.");
+    let none = join(&mut world, "Ada").try_recv().unwrap();
+    assert_eq!(refused(none), "That name is already in this world.");
+    assert!(world.players.contains_key(&old));
+
+    let mut answer = join_with(&mut world, "ada", "mine");
+    let mut session = None;
+    eventually("the join is answered", || {
+        world.settle_joins();
+        session = answer.try_recv().ok();
+        session.is_some()
+    });
+    let new = session.unwrap().unwrap().id;
+    assert_eq!(world.players.len(), 1);
+    assert_eq!(count(&world, new, ItemKind::Coin), 7);
 }
 
 #[test]

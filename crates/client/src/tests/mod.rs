@@ -2,6 +2,7 @@ pub(crate) mod actors;
 pub(crate) mod bank;
 pub(crate) mod chat;
 pub(crate) mod create;
+mod dial;
 pub(crate) mod dialogue;
 pub(crate) mod doors;
 pub(crate) mod fight;
@@ -31,6 +32,7 @@ use barrow_proto::proto::{
     ActorView, Dialogue, GroundItemView, ItemKind, QuestId, QuestProgress, QuestStage, SelfView,
     ServerMsg, SideStage, Skill, SkillState, SlotState, Snapshot,
 };
+use barrow_proto::version::PROTOCOL;
 use winit::dpi::PhysicalPosition;
 
 use crate::camera::{focus_point, Camera};
@@ -69,6 +71,7 @@ pub(crate) fn tiny_world() -> View {
             width: 12,
             height: 8,
             tiles: rows.join("\n"),
+            protocol: PROTOCOL,
         }),
         Instant::now(),
     );
