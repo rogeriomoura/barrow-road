@@ -72,6 +72,7 @@ A software rasterizer (no GPU).
 - `README.md` (players and newcomers: features, controls, quick start) and `CONTRIBUTING.md` (human contributors). When you add a player-visible feature, a control, or a server setting, update the README's feature list or controls table in the same commit.
 - `docs/`: design plans (storyline and roadmap). Read them before adding quests or features. `storyline.md` uses workspace paths; `roadmap.md` was written before the workspace split, so `src/world.rs` there means `crates/server/src/world/` and `src/bin/client.rs` means `crates/client/src/`.
 - `scripts/shots.sh` and `scripts/compare_shots.py`: render a fixed set of scenes and compare two builds pixel by pixel (see below).
+- `docs/playing.md` (for players, and the text of every release) and `docs/hosting.md` (putting the server on Fly.io with `Dockerfile` and `fly.toml`). `scripts/package.sh` packs the game and the server for the system it runs on; `.github/workflows/release.yml` runs it on all three when a version tag is pushed.
 - `scripts/bench.sh`: time client frames on fixed scenes (see Measuring speed).
 
 ## Ownership: where a change goes

@@ -45,9 +45,10 @@ These facts shape every item below.
 
 | # | Item | Horizon | Size | Unblocks |
 | --- | --- | --- | --- | --- |
-| **0a** | **Version check: an old client is told to update** | **now** | S | sharing builds at all |
-| **0b** | **Start screen: name, address and password in the window** | **now** | S–M | players who do not use a terminal |
-| **0c** | **Downloads for Mac, Windows and Linux** | **now** | M | testing with friends |
+| 0a | Version check: an old client is told to update (done) | now | S | sharing builds at all |
+| 0b | Start screen: name, address and password in the window (done) | now | S–M | players who do not use a terminal |
+| **0c** | **Downloads for Mac, Windows and Linux** (built) | **now** | M | testing with friends |
+| **0d** | **A server that is always on, on Fly.io** (ready to deploy) | **now** | S | testing with friends |
 | 1 | Accounts and authentication (done: password on the save) | near | M | trading, banking, any public server |
 | 2 | Data-driven content (quests, NPCs, dialogue, drops) | near | L | the storyline arcs, content velocity |
 | 3 | Testing: scenario tests and golden frames | near | S–M | safe refactors of 1 and 2 |
@@ -82,60 +83,28 @@ focused work.
 ## Now: playing with friends
 
 These come before everything else. The aim is that a friend can download the game,
-double-click it, and join. They go in this order, because the first build anyone
-downloads must already know how to say it is out of date.
+double-click it, and join a server that is always on.
 
-Until then the way to share a server is a private network such as Tailscale, with the
-server bound to that network's address and `BARROW_DEV` unset. The connection is not
-encrypted, so a server open to the internet still needs item 1's TLS proxy and item 20.
+### 0a. Version check (done)
+`PROTOCOL` in `crates/proto/src/version.rs`. Raise it whenever an older client could not
+play on.
 
-### 0a. Version check
-**Why:** The client and server read each other's types directly, so a new `ItemKind`
-or message can make an older client fail on a snapshot with an error nobody can act on.
+### 0b. Start screen (done)
+`hud/start.rs`. Losing the server comes back to it.
 
-**Scope:**
-- One protocol number in `crates/proto`, raised whenever an older client could not play
-  on. `Join` and `Welcome` both carry it, with `#[serde(default)]`; a missing number
-  reads as too old.
-- The server turns away a client it cannot serve before the join touches a save, and
-  says which side is behind. The client shows that, and where to get the new version.
-- The error has to be one that clients from before the check can already show
-  (`ServerMsg::Error`).
+### 0c. Downloads (built, not yet tried by a friend)
+`scripts/package.sh` and the release workflow. Left over: a picture for the app, and
+signing, which costs money each year; decide on it once people outside the first group
+play.
 
-**Done when:** tests cover an older client, a newer client, and one that sends no number.
+**Done when:** someone without Rust has joined on each of the three systems.
 
-### 0b. Start screen
-**Why:** The name, address and password can only be given in a terminal.
+### 0d. A server that is always on (ready, not yet deployed)
+`docs/hosting.md`: one small machine on Fly.io, reached over TLS. Left over: passwords are
+checked on the world thread, which holds up a tick for everyone while someone joins on a
+small machine. Move that to a thread of its own if it can be felt.
 
-**Scope:**
-- Opening the client with no arguments shows a small screen for the three, painted with
-  the shared HUD widgets. Arguments still skip it, so scripts and shots do not change.
-- The name and address are remembered in the user's config folder, beside `sound.json`.
-  The password is remembered only when the player asks for it, and never logged.
-- Mistakes (a bad name, a short password, a wrong password, no server there) are
-  shown on the screen with the fields kept, not by closing the window. Losing the server
-  mid-game comes back here.
-- It asks for a password up front, since anyone can take over a save without one. A
-  server setting can refuse joins that bring none.
-
-**Done when:** a player can open the game, join, fail to join and try again without a
-terminal.
-
-### 0c. Downloads
-**Why:** Today a friend has to install Rust and build the game.
-
-**Scope:**
-- A GitHub Actions workflow, run by a version tag, that builds the client and server for
-  macOS (Apple and Intel chips), Windows and Linux, and puts them on a release with
-  checksums. The release is public, as the repository is.
-- The checks also run on Windows and macOS. Windows has never been tested.
-- A macOS app bundle and a Windows program that opens no console window.
-- A short page for players: how to open an unsigned app the first time, how to join a
-  friend's server, and how to host one. Signing costs money each year; decide on it once
-  people outside the first group play.
-
-**Done when:** someone without Rust has joined a friend's server on each of the three
-systems.
+**Done when:** a downloaded game has joined it, and a character has outlived a new version.
 
 ## Near term
 

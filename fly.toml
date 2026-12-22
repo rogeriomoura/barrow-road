@@ -1,0 +1,39 @@
+# The server on Fly.io. The app's name is given on the command line, so this
+# file says nothing about whose server it is. See docs/hosting.md.
+primary_region = "dfw"
+kill_signal = "SIGTERM"
+kill_timeout = 60
+
+[env]
+  BARROW_PROXY = "1"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+[[mounts]]
+  source = "valley"
+  destination = "/data"
+  initial_size = "1gb"
+  snapshot_retention = 14
+
+# Port 443 with TLS and no HTTP: the game speaks its own protocol inside it.
+[[services]]
+  internal_port = 7070
+  protocol = "tcp"
+  auto_stop_machines = "off"
+  auto_start_machines = true
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "proxy_proto"]
+
+  [services.concurrency]
+    type = "connections"
+    soft_limit = 80
+    hard_limit = 100
+
+  [[services.tcp_checks]]
+    grace_period = "5s"
+    interval = "15s"
+    timeout = "2s"

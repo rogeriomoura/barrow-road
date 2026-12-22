@@ -1,6 +1,9 @@
 //! Window for trying the server.
 //! Tiles are drawn under a high camera, and actors slide between ticks.
 
+// A game opened by double-clicking should not bring a console window with it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod bench;
 mod camera;

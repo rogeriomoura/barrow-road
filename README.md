@@ -62,6 +62,10 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
 
 The quest arcs are in [docs/storyline.md](docs/storyline.md). What comes next is in [docs/roadmap.md](docs/roadmap.md).
 
+## Play
+
+To play on a friend's server you need no tools: download the game and follow [docs/playing.md](docs/playing.md). To run a server for friends, see [docs/hosting.md](docs/hosting.md). The rest of this page is for building it yourself.
+
 ## Requirements
 
 - Rust (stable, 2021 edition) and Cargo. Install with [rustup](https://rustup.rs).

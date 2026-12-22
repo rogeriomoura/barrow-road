@@ -1,0 +1,60 @@
+name: release
+
+# A version tag builds the downloads and publishes them. Run by hand, it only
+# builds them, and they can be fetched from the run to be tried first.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        # The oldest Linux still offered, so the game runs on older systems too.
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag names the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Window system headers for winit and softbuffer, and ALSA for sound
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev pkg-config
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show
+      - name: Both kinds of Mac
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build and pack
+        shell: bash
+        run: scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: target/package/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Checksums
+        run: cd files && sha256sum -- * | tee /tmp/SHA256SUMS && mv /tmp/SHA256SUMS .
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Barrow Road ${GITHUB_REF_NAME#v}" --notes-file docs/playing.md
