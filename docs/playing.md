@@ -16,7 +16,7 @@ The game is not signed with a paid certificate, so your computer warns you once.
 
 - **Mac:** unzip it, move Barrow Road to Applications, and open it. When macOS says it cannot check the app, click Done. Then open System Settings, Privacy & Security, scroll down, and click Open Anyway beside Barrow Road.
 - **Windows:** unzip the whole file first, then open `Barrow Road.exe`. If a blue window says Windows protected your PC, click More info, then Run anyway.
-- **Linux:** unpack it and run `./barrow-road`. Sound needs ALSA (`libasound2`), which most desktops have.
+- **Linux:** unpack it and run `./barrow-road`. It needs the ALSA sound library (`libasound2`), which most desktops have.
 
 ## Joining
 

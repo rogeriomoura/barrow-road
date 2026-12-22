@@ -34,6 +34,18 @@ jobs:
       - name: Build and pack
         shell: bash
         run: scripts/package.sh
+      - name: The packed game starts and paints
+        shell: bash
+        run: |
+          mkdir target/try && cd target/try
+          case "$RUNNER_OS" in
+            macOS) ditto -x -k ../package/barrow-road-mac.zip . && game="Barrow Road.app/Contents/MacOS/barrow-road" ;;
+            Windows) 7z x -bso0 ../package/barrow-road-windows.zip && game="Barrow Road.exe" ;;
+            Linux) tar -xzf ../package/barrow-road-linux.tar.gz && game=barrow-road/barrow-road && ldd "$game" ;;
+          esac
+          "./$game" Ada valley.example.com --start "" --shot start.png
+          for _ in $(seq 20); do [ -s start.png ] && break; sleep 1; done
+          test -s start.png
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ runner.os }}

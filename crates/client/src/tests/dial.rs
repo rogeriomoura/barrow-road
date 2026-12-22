@@ -1,4 +1,6 @@
-use crate::dial::Address;
+use tokio::net::TcpListener;
+
+use crate::dial::{reach, Address};
 
 fn read(text: &str) -> Option<(String, u16, bool)> {
     Address::read(text).map(|address| (address.host, address.port, address.tls))
@@ -37,4 +39,22 @@ fn what_is_not_an_address_is_refused() {
     ] {
         assert_eq!(read(text), None, "{text}");
     }
+}
+
+#[test]
+fn an_address_that_does_not_answer_gives_way_to_the_next() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let shut = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let nobody = shut.local_addr().unwrap();
+        drop(shut);
+        let open = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = open.local_addr().unwrap();
+        let stream = reach([nobody, server].into_iter()).await.unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), server);
+        assert!(reach([nobody].into_iter()).await.is_err());
+    });
 }
