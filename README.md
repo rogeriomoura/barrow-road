@@ -79,11 +79,13 @@ It listens on `127.0.0.1:7070` and keeps saves in `saves/barrow.db`. Saves from 
 
 `barrow-road --export NAME` prints a player's save as JSON. To back up, stop the server and copy `barrow.db` and `barrow.lock` together. If `barrow.db` goes missing the server lets nobody in; put it back, or delete `barrow.lock` to start again from the JSON files.
 
-Start a client in another terminal, with a player name and the server address:
+Start a client in another terminal. It asks for your name, a password and the server's address, here `127.0.0.1:7070`:
 
 ```sh
-cargo run --release --bin client -- Ada 127.0.0.1:7070
+cargo run --release --bin client
 ```
+
+To skip the start screen, give all three: `cargo run --release --bin client -- Ada 127.0.0.1:7070 secret`. The password may be left out.
 
 Run more clients with different names to play together. A name is 1-12 letters, digits, or underscores, and starts with a letter. A new name opens a creator: male or female, five hairs, five faces, and colours for skin, hair, and cloth. An existing save keeps the look it already has.
 
@@ -98,7 +100,7 @@ Run more clients with different names to play together. A name is 1-12 letters, 
 | `BARROW_PROXY` | unset | Set it when a proxy in front of the server sends the PROXY protocol (version 1), so wrong passwords count against the player's address and not the proxy's. Leave it unset otherwise: a player could then claim any address |
 | `BARROW_DEV` | unset | Enables `::` developer chat commands (teleport, give items, set levels and quest stages) |
 
-There are no accounts yet: anyone who can reach the server can join under any name and take over a save that has no password. Keep the server on localhost or a trusted network. A third argument sets a password (`cargo run --release --bin client -- Ada 127.0.0.1:7070 secret`). The first join with a password claims an unprotected save, and later joins must match it. If your connection drops, joining again with your password takes over at once.
+There are no accounts yet: anyone who can reach the server can join under any name and take over a save that has no password. Keep the server on localhost or a trusted network. The first join with a password claims an unprotected save, and later joins must match it. If your connection drops, joining again with your password takes over at once.
 
 The server itself speaks an open connection, so a public one should sit behind a TLS proxy, with `BARROW_REQUIRE_PASSWORD` set. The client uses TLS for a name (`barrow.example.com`, port 443 unless you give one), and an open connection for an IP address or `localhost` (port 7070 unless you give one). For a name on your own network, write `plain://` in front of it.
 

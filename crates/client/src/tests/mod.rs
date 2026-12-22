@@ -20,6 +20,7 @@ pub(crate) mod sheets;
 pub(crate) mod shop;
 pub(crate) mod sound;
 pub(crate) mod sound_waves;
+pub(crate) mod start;
 pub(crate) mod stones;
 pub(crate) mod text;
 mod trade;

@@ -10,6 +10,7 @@ use crate::hud::chat::LogKind;
 use crate::hud::inventory::{bag_cell, bag_menu};
 use crate::hud::menus::{open_menu, tile_menu};
 use crate::hud::sheets::{bag_chrome, Sheet};
+use crate::hud::start::StartDesk;
 use crate::hud::widgets::Canvas;
 use crate::layout::{layout, FrameSize};
 use crate::net::{spawn_net, Cmd};
@@ -42,6 +43,8 @@ pub(crate) struct ShotPlan {
     pub(crate) settings: Vec<SettingKey>,
     pub(crate) typed: String,
     pub(crate) hidden: Vec<LogKind>,
+    /// Paint the start screen with this notice, and join nothing.
+    pub(crate) start: Option<String>,
 }
 
 pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
@@ -68,6 +71,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         settings: Vec::new(),
         typed: String::new(),
         hidden: Vec::new(),
+        start: None,
     };
     let mut found = false;
     let mut iter = args.iter();
@@ -103,6 +107,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
             "--set" => plan.settings.extend(
                 serde_json::from_value::<SettingKey>(serde_json::Value::String(value())).ok(),
             ),
+            "--start" => plan.start = Some(value()),
             "--typed" => plan.typed = value(),
             "--hide" => {
                 let hidden = value();
@@ -142,7 +147,21 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
 }
 
 pub(crate) fn take_shot(name: String, addr: String, password: String, plan: ShotPlan) {
-    let (cmds, incoming) = spawn_net(name.clone(), addr.clone(), password);
+    let desk = plan.start.clone().map(|notice| StartDesk {
+        name: name.clone(),
+        address: addr.clone(),
+        password: password.clone(),
+        notice,
+        ..StartDesk::default()
+    });
+    let (cmds, incoming) = if desk.is_some() {
+        (
+            tokio::sync::mpsc::unbounded_channel().0,
+            std::sync::mpsc::channel().1,
+        )
+    } else {
+        spawn_net(name.clone(), addr.clone(), password)
+    };
     let mut view = View::new(&name, &addr);
     let epoch = Instant::now();
     let pump = |view: &mut View, until: Instant| {
@@ -260,6 +279,7 @@ pub(crate) fn take_shot(name: String, addr: String, password: String, plan: Shot
         sheet: plan.sheet,
         menu: menu.as_ref(),
         world_map: plan.world_map,
+        start: desk.as_ref(),
         ..Hud::default()
     };
     let mut canvas = Canvas {

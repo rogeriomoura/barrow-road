@@ -18,6 +18,7 @@ use crate::hud::popups::paint_popups;
 use crate::hud::quest_marks::paint_quest_marks;
 use crate::hud::sheets::{blocks_ground, paint_sheet, Sheet};
 use crate::hud::speaker::paint_speaker;
+use crate::hud::start::{paint_start, StartDesk};
 use crate::hud::status::paint_vitals;
 use crate::hud::stones::paint_stones;
 use crate::hud::trade::paint_trade;
@@ -31,8 +32,8 @@ use crate::render::composite::{blit_scene, clear_outside_view};
 use crate::render::raster::SceneBuffer;
 use crate::render::render_world;
 use crate::sound::volume::Volume;
-use crate::text::{clear_text, draw_text, LINE};
-use crate::theme::{BG, DIM, INK};
+use crate::text::{clear_text, draw_text};
+use crate::theme::{BG, INK};
 use crate::view::View;
 
 /// What the player is doing with the interface this frame.
@@ -45,6 +46,8 @@ pub(crate) struct Hud<'a> {
     pub(crate) drag: Option<(u8, Option<PhysicalPosition<f64>>)>,
     pub(crate) world_map: bool,
     pub(crate) volume: Volume,
+    /// Set while the player is not in the valley.
+    pub(crate) start: Option<&'a StartDesk>,
 }
 
 pub(crate) fn paint(
@@ -64,19 +67,19 @@ pub(crate) fn paint(
         drag,
         world_map,
         volume,
+        start,
     } = hud;
     let (width, height) = (canvas.width, canvas.height);
     clear_text();
+    if let Some(desk) = start {
+        scene.live = false;
+        paint_start(canvas, desk, cursor, time_secs);
+        return;
+    }
     if view.width <= 0 || view.you.is_none() {
         canvas.buffer.fill(BG);
         scene.live = false;
         draw_text(MARGIN, MARGIN, &view.status, INK);
-        draw_text(
-            MARGIN,
-            MARGIN + LINE + 4,
-            "Start the server with cargo run, then click the ground.",
-            DIM,
-        );
         return;
     }
     let layout = layout(width, height);

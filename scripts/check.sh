@@ -7,5 +7,5 @@ cd "$(dirname "$0")/.."
 cargo fmt --all -- --check
 cargo clippy --release --all-targets --locked
 if [ "${1:-}" != "--quick" ]; then
-    cargo test --release --locked
+    cargo test --release --locked --no-fail-fast
 fi

@@ -1,4 +1,5 @@
 use std::num::NonZeroU32;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -36,16 +37,18 @@ use crate::hud::menus::{
 use crate::hud::minimap::{follow_map, map_chrome, map_pick, MapPick};
 use crate::hud::sheets::{bag_chrome, blocks_ground, sheet_frame, Sheet};
 use crate::hud::speaker::{speaker_click, speaker_covers};
+use crate::hud::start::{start_hit, StartDesk, StartHit};
 use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
 use crate::hud::trade::{leave_act, open_trade, put_act, take_act, trade_action, trade_menu};
 use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::world_map;
 use crate::items::item_title;
+use crate::kept::Kept;
 use crate::keywalk::KeyWalk;
 use crate::layout::{
     frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
 };
-use crate::net::{Cmd, Incoming};
+use crate::net::{spawn_net, Cmd, Incoming};
 use crate::pick::{actor_at, click_actor, ground_tile, npc_on_tile};
 use crate::render::actors::fall_amount;
 use crate::render::composite::{composite, upscale};
@@ -112,6 +115,20 @@ pub(crate) struct App {
     pub(crate) incoming: std::sync::mpsc::Receiver<Incoming>,
     pub(crate) view: View,
     pub(crate) sound: Sound,
+    pub(crate) start: StartDesk,
+    /// On the start screen: not joined yet, or no longer.
+    pub(crate) at_door: bool,
+    /// Where the start screen remembers things, once a join from it works.
+    pub(crate) folder: Option<PathBuf>,
+    pub(crate) keep_join: bool,
+}
+
+/// Keys that mean something with Ctrl or Cmd held. Anything else is typing:
+/// Windows reports AltGr, which many keyboards need for `@`, as Ctrl+Alt.
+fn shortcut(key: &Key) -> bool {
+    matches!(key, Key::Character(text) if text
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || "=+-_".contains(ch)))
 }
 
 fn arrow(key: &Key) -> bool {
@@ -170,6 +187,77 @@ impl App {
             incoming,
             view,
             sound,
+            start: StartDesk::default(),
+            at_door: false,
+            folder: None,
+            keep_join: false,
+        }
+    }
+
+    pub(crate) fn at_the_door(folder: Option<PathBuf>, sound: Sound) -> Self {
+        let (cmds, _) = tokio::sync::mpsc::unbounded_channel();
+        let (_, incoming) = std::sync::mpsc::channel();
+        let mut app = Self::new(String::new(), View::new("", ""), cmds, incoming, sound);
+        let kept = folder.as_deref().map(Kept::load).unwrap_or_default();
+        app.start = StartDesk::from_kept(kept);
+        app.at_door = true;
+        app.folder = folder;
+        app
+    }
+
+    pub(crate) fn join(&mut self) {
+        let desk = &mut self.start;
+        desk.notice.clear();
+        desk.joining = true;
+        self.name = desk.name.trim().to_string();
+        let address = desk.address.trim().to_string();
+        self.view = View::new(&self.name, &address);
+        (self.cmds, self.incoming) = spawn_net(self.name.clone(), address, desk.password.clone());
+    }
+
+    fn join_from_screen(&mut self) {
+        if !self.start.joining && self.start.ready() {
+            self.keep_join = true;
+            self.join();
+        }
+    }
+
+    pub(crate) fn enter(&mut self) {
+        self.at_door = false;
+        self.start.joining = false;
+        if let Some(window) = &self.window {
+            window.set_title(&format!("Barrow Road — {}", self.name));
+        }
+        if let Some(folder) = self.folder.as_deref().filter(|_| self.keep_join) {
+            self.start.to_keep().save(folder);
+        }
+    }
+
+    /// Back to the start screen, with the reason and everything typed there.
+    fn leave(&mut self) {
+        self.start.notice = std::mem::take(&mut self.view.status);
+        self.start.joining = false;
+        self.at_door = true;
+        self.keep_join = false;
+        self.view = View::new("", "");
+        self.say.clear();
+        self.sheet = None;
+        self.saw_shop = false;
+        self.menu = None;
+        self.drag = None;
+        self.world_map = false;
+        self.key_walk = KeyWalk::default();
+    }
+
+    fn click_start(&mut self, position: PhysicalPosition<f64>) {
+        let Some(size) = self.frame_size().filter(|_| !self.start.joining) else {
+            return;
+        };
+        match start_hit(size.width, size.height, position) {
+            Some(StartHit::Field(field)) => self.start.focus = field,
+            Some(StartHit::Remember) => self.start.remember = !self.start.remember,
+            Some(StartHit::Join) => self.join_from_screen(),
+            None => {}
         }
     }
 
@@ -203,7 +291,13 @@ impl App {
         let now = Instant::now();
         while let Ok(incoming) = self.incoming.try_recv() {
             self.sound.hear(&self.view, &incoming);
+            let lost = matches!(incoming, Incoming::Lost(_));
             self.view.apply(incoming, now);
+            if lost {
+                self.leave();
+            } else if self.at_door && self.view.you.is_some() {
+                self.enter();
+            }
         }
         self.sound.play();
         let trading = self.view.you.as_ref().is_some_and(trading);
@@ -340,6 +434,10 @@ impl App {
     }
 
     fn click(&mut self, position: PhysicalPosition<f64>) {
+        if self.at_door {
+            self.click_start(position);
+            return;
+        }
         if self.menu.is_some() {
             let chosen = self.menu.as_ref().and_then(|menu| {
                 let index = menu.row_at(position)?;
@@ -724,6 +822,9 @@ impl App {
     }
 
     fn scroll_volume(&mut self, up: f32) -> bool {
+        if self.at_door {
+            return false;
+        }
         let (Some(position), Some(size)) = (self.cursor, self.frame_size()) else {
             return false;
         };
@@ -807,6 +908,12 @@ impl App {
         if !(repeat && pressed) && self.arrows.set(key, pressed) {
             self.walk_by_keys();
         }
+        if self.at_door && pressed && !(self.command_held && shortcut(key)) {
+            if self.start.key(key, self.shift_held) {
+                self.join_from_screen();
+            }
+            return;
+        }
         if !pressed || arrow(key) {
             return;
         }
@@ -837,7 +944,7 @@ impl App {
         }
         match key {
             Key::Character(text) if self.command_held && text.eq_ignore_ascii_case("m") => {
-                if !repeat {
+                if !repeat && !self.at_door {
                     self.world_map = !self.world_map;
                     self.menu = None;
                 }
@@ -1022,6 +1129,7 @@ impl App {
             drag: self.drag.as_ref().map(|drag| (drag.slot, self.cursor)),
             world_map: self.world_map,
             volume: self.sound.volume(),
+            start: self.at_door.then_some(&self.start),
         };
         let mut canvas = Canvas {
             buffer: &mut self.frame,
@@ -1061,7 +1169,7 @@ impl ApplicationHandler for App {
             .map(|size| window_size(size.width, size.height))
             .unwrap_or((1100.0, 760.0));
         let attributes = Window::default_attributes()
-            .with_title(format!("Barrow Road — {}", self.name))
+            .with_title("Barrow Road")
             .with_inner_size(LogicalSize::new(win_w, win_h))
             .with_min_inner_size(LogicalSize::new(720.0, 480.0));
         let window = Rc::new(event_loop.create_window(attributes).expect("open window"));

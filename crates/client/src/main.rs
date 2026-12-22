@@ -9,6 +9,7 @@ mod frame;
 mod hud;
 mod icons;
 mod items;
+mod kept;
 mod keywalk;
 mod layout;
 mod math;
@@ -26,10 +27,10 @@ mod view;
 use winit::event_loop::EventLoop;
 
 use crate::app::App;
-use crate::net::spawn_net;
+use crate::hud::start::StartDesk;
 use crate::shot::{shot_plan, take_shot};
+use crate::sound::volume::config_folder;
 use crate::sound::Sound;
-use crate::view::View;
 
 fn main() {
     let all: Vec<String> = std::env::args().skip(1).collect();
@@ -50,12 +51,17 @@ fn main() {
         take_shot(name, addr, password, plan);
         return;
     }
-    let name = args.next().unwrap_or_else(|| "Ada".into());
-    let addr = args.next().unwrap_or_else(|| "127.0.0.1:7070".into());
-    let password = args.next().unwrap_or_default();
-    let (cmds, incoming) = spawn_net(name.clone(), addr.clone(), password);
-    let view = View::new(&name, &addr);
-    let mut app = App::new(name, view, cmds, incoming, Sound::start());
+    let folder = config_folder(std::env::consts::OS, |name| std::env::var_os(name));
+    let mut app = App::at_the_door(folder, Sound::start());
+    if let Some(name) = args.next() {
+        app.start = StartDesk {
+            name,
+            address: args.next().unwrap_or_else(|| "127.0.0.1:7070".into()),
+            password: args.next().unwrap_or_default(),
+            ..StartDesk::default()
+        };
+        app.join();
+    }
     let event_loop = EventLoop::new().expect("event loop");
     event_loop.run_app(&mut app).expect("window");
 }

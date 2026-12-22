@@ -773,22 +773,33 @@ fn a_spoiled_file_or_a_folder_that_cannot_be_made_does_no_harm() {
 
 #[test]
 fn each_system_has_its_own_config_folder_and_none_is_guessed() {
-    let home = |name: &str| (name == "HOME").then(|| "/home/ada".into());
+    let ada = PathBuf::from(if cfg!(windows) {
+        r"C:\ada"
+    } else {
+        "/home/ada"
+    });
+    let home = |name: &str| (name == "HOME").then(|| ada.clone().into_os_string());
     assert_eq!(
         config_folder("macos", home).unwrap(),
-        PathBuf::from("/home/ada/Library/Application Support/Barrow Road")
+        ada.join("Library/Application Support/Barrow Road")
     );
     assert_eq!(
         config_folder("linux", home).unwrap(),
-        PathBuf::from("/home/ada/.config/barrow-road")
+        ada.join(".config/barrow-road")
     );
-    let moved = |name: &str| (name == "XDG_CONFIG_HOME").then(|| "/etc/ada".into());
+    let moved =
+        |name: &str| (name == "XDG_CONFIG_HOME").then(|| ada.join("moved").into_os_string());
     assert_eq!(
         config_folder("linux", moved).unwrap(),
-        PathBuf::from("/etc/ada/barrow-road")
+        ada.join("moved/barrow-road")
     );
     assert_eq!(config_folder("linux", |_| Some("relative".into())), None);
     assert_eq!(config_folder("windows", home), None);
+    let roaming = |name: &str| (name == "APPDATA").then(|| ada.clone().into_os_string());
+    assert_eq!(
+        config_folder("windows", roaming).unwrap(),
+        ada.join("Barrow Road")
+    );
 }
 
 #[test]
