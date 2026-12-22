@@ -4,6 +4,8 @@ The server has to run somewhere that is always on. These steps put it on [Fly.io
 
 ## The first time
 
+Add the card before anyone plays. Without one the account is a trial, and Fly stops the server every five minutes; `fly logs` says so.
+
 Install the tool (`brew install flyctl` on a Mac) and log in with `fly auth login`. Then, from this repository, with a name of your own in place of `my-valley`:
 
 ```sh
