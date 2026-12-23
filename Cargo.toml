@@ -1,5 +1,7 @@
 [workspace]
-members = ["crates/proto", "crates/server", "crates/client"]
+members = ["crates/proto", "crates/server", "crates/client", "crates/client-bevy"]
+# The Bevy trial is built only when asked for with `-p barrow-bevy`.
+default-members = ["crates/proto", "crates/server", "crates/client"]
 resolver = "2"
 
 [workspace.package]
