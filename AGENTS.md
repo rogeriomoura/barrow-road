@@ -73,13 +73,14 @@ A software rasterizer (no GPU).
 - `docs/`: design plans (storyline and roadmap). Read them before adding quests or features. `storyline.md` uses workspace paths; `roadmap.md` was written before the workspace split, so `src/world.rs` there means `crates/server/src/world/` and `src/bin/client.rs` means `crates/client/src/`.
 - `scripts/shots.sh` and `scripts/compare_shots.py`: render a fixed set of scenes and compare two builds pixel by pixel (see below).
 - `docs/playing.md` (for players, and the text of every release) and `docs/hosting.md` (putting the server on Fly.io with `Dockerfile` and `fly.toml`). `scripts/package.sh` packs the game and the server for the system it runs on; `.github/workflows/release.yml` runs it on all three when a version tag is pushed.
+- `scripts/atlas.py` and `scripts/atlas.html`: the quest atlas, one page with the map, the quest lines and every conversation (see below).
 - `scripts/bench.sh`: time client frames on fixed scenes (see Measuring speed).
 
 ## Ownership: where a change goes
 
 | Change | Files |
 | --- | --- |
-| New quest or quest arc | new file in `crates/server/src/world/quests/`, `QuestId` in `proto.rs` plus `QuestId::ALL`, `needs` and `reward_xp` in `proto/quests.rs`, client tracker text in `hud/tracker.rs`, quest marks in `hud/quest_marks.rs`. The full checklist is section 8 of `docs/storyline.md`. |
+| New quest or quest arc | new file in `crates/server/src/world/quests/`, its scenes in `world/tests/scenes.rs`, `QuestId` in `proto.rs` plus `QuestId::ALL`, `needs` and `reward_xp` in `proto/quests.rs`, client tracker text in `hud/tracker.rs`, quest marks in `hud/quest_marks.rs`. The full checklist is section 8 of `docs/storyline.md`. |
 | New NPC or monster | `world/npcs.rs` (kind, stats, spawn), `render/actors.rs` (model), `theme.rs` (colour) |
 | Combat rules | `world/combat.rs`; client hitsplats in `hud/popups.rs` |
 | Styles, specials, foe tricks | `proto/styles.rs`, `world/styles.rs`, `world/tricks.rs`, `hud/fight.rs` |
@@ -143,6 +144,14 @@ kill $SERVER_PID
 - New `ItemKind` variants must be added to the test-only `ALL_ITEMS` list and given a picture in `icon_layers` (both in `crates/client/src/icons/items.rs`); use the `METAL`/`WOOD` placeholder colours to get tier tinting.
 - To prove a refactor changed nothing on screen, render the reference set with the old build three or more times and once with the new one, then compare: `scripts/shots.sh OLD_BIN_DIR target/ref1` (repeat for `ref2`, `ref3`), `scripts/shots.sh target/release target/new`, `python3 scripts/compare_shots.py target/ref1,target/ref2,target/ref3 target/new`. Copy the old binaries out of `target/release` first. Scenes with wandering NPCs differ between runs; the script allows that only where the references themselves differ. Tile (85, 60) has no NPC within view range, so HUD shots taken there repeat exactly.
 - Shot mode cannot press keys. Check keyboard behaviour with unit tests, or by running the real client (`./target/release/client Name 127.0.0.1:7171`).
+
+## The quest atlas
+
+`python3 scripts/atlas.py --open` builds `target/atlas/index.html`: a map of the valley with every quest's steps on it, the quest lines, and the full script of every conversation with the file and line of each piece of text. Use it to read or review dialogue. Nothing in it is written by hand: the ignored test `write_atlas` in `crates/server/src/world/tests/atlas.rs` talks to everyone through the real dialogue rules and takes every option, and its namesake in the client writes the map colours and tracker lines.
+
+- A new quest, or a new thing a person says in a new situation, needs a row in `tests/scenes.rs` (who is spoken to, what the player has done and carries). A step done out in the world is a `deed` in `tests/atlas.rs`. Also place the quest in `ARCS` in `scripts/atlas.py`, which stops if one is missing.
+- `every_quest_can_be_talked_through_from_its_offer_to_its_end` runs with the other tests and fails if any quest has no scenes that take it and finish it.
+- The script prints how many lines in the quest code no scene reaches; the atlas lists them. Look there for a forgotten scene.
 
 ## Measuring speed
 

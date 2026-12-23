@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Barrow Road atlas</title>
+<meta name="claude:search" content="An atlas of the game Barrow Road: a zoomable 2D map of the valley, a chart of its quest lines, and the full script of every conversation. Pick a quest to see where it starts, what it needs, its steps on the map and what everyone says at each point. Dark panels with gold and parchment text. Also a quest tree, story map or dialogue viewer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--ground:#1a1612;--panel:#241f19;--raised:#322b22;--rule:#4a3f30;--ink:#eee2c6;--dim:#b3a88f;--gold:#e2bd62;--foe:#e8806b;--done:#8fd084}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 480px;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;text-align:start;cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--rule)}
+h1{font-size:20px;font-weight:700;margin:0}
+h2{font-size:28px;line-height:1.1;margin:0;font-weight:700;text-wrap:balance}
+h3{font-size:17px;margin:28px 0 8px;font-weight:600}
+p{margin:0 0 8px}
+.tabs{display:flex;background:var(--ground);border-radius:8px;padding:3px}
+.tabs button{padding:0 16px;min-height:38px;border-radius:6px;color:var(--dim)}
+.tabs button[aria-pressed=true]{background:var(--raised);color:var(--ink);font-weight:600}
+#find{flex:1 1 220px;max-width:420px;margin-inline-start:auto;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--rule);background:var(--ground)}
+#find::placeholder{color:var(--dim)}
+main{position:relative;overflow:hidden;background:#24301c}
+aside{overflow-y:auto;background:var(--panel);border-inline-start:1px solid var(--rule);padding:20px 20px 60px}
+#map,#lines{position:absolute;inset:0}
+#map{touch-action:none;cursor:grab;overflow:hidden}
+#map.held{cursor:grabbing}
+#map canvas,#map svg{position:absolute;inset:0;width:100%;height:100%}
+#map svg{pointer-events:none}
+.pin{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%;font-size:13px;font-weight:700;line-height:1}
+.who{width:26px;height:26px;background:var(--ink);color:#1a1612;border:2px solid #1a1612}
+.who.idle{background:#a79d86}
+.who.on{box-shadow:0 0 0 3px var(--gold)}
+.foe{width:12px;height:12px;background:#c8432c;border:2px solid #1a1612}
+.also{width:14px;height:14px;border:3px solid var(--gold);background:#1a1612}
+.stop{min-width:30px;height:30px;border-radius:15px;padding:0 8px;background:var(--gold);color:#1a1612;border:2px solid #1a1612;font-size:15px}
+.tag{position:absolute;transform:translate(-50%,0);white-space:nowrap;font-size:13px;font-weight:600;text-shadow:0 0 3px #000,0 1px 2px #000,0 0 6px #000;pointer-events:none}
+.tag.place{color:#fff;font-size:15px}
+.tag.foe-name{color:#ffb9a8;font-weight:400}
+.tag.step{background:#1a1612e6;border-radius:4px;padding:2px 7px;text-shadow:none}
+.zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}
+.zoom button{min-width:44px;height:44px;padding:0 12px;text-align:center;border-radius:8px;background:var(--panel);border:1px solid var(--rule);font-weight:600}
+#lines{overflow:auto;background:var(--ground);padding:16px}
+#chart{position:relative}
+#chart svg{position:absolute;inset:0;pointer-events:none}
+.arc{position:absolute;left:0;font-weight:600;color:var(--gold)}
+.card{position:absolute;padding:9px 11px;border-radius:8px;background:var(--raised);border:1px solid var(--rule);font-size:14px;font-weight:600;line-height:1.25;display:flex;flex-direction:column;justify-content:space-between}
+.card small,.row small{font-size:13px;font-weight:400;color:var(--dim)}
+.card:hover{border-color:var(--gold)}
+.picked .card,.picked .card small{color:#877c66}
+.picked .card{background:#221d17;border-color:#322b22}
+.picked .card.kin{color:var(--ink);background:var(--raised);border-color:var(--gold-dim,#7d6540)}
+.picked .card.kin small{color:var(--dim)}
+.picked .card.me{background:var(--gold);color:#1a1612;border-color:var(--gold)}
+.picked .card.me small{color:#1a1612}
+.link{color:var(--gold);text-decoration:underline;text-decoration-color:#e2bd6266;text-underline-offset:3px}
+.back{color:var(--dim);min-height:32px;margin-bottom:6px}
+.lead{color:var(--dim);margin-top:6px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;width:100%;padding:9px 0;border-bottom:1px solid #3a3227}
+.row:hover{color:var(--gold)}
+.row small{text-align:end;flex:none;max-width:55%}
+ol.steps{list-style:none;margin:0;padding:0}
+.steps li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding-bottom:14px;position:relative}
+.steps li:not(:last-child)::before{content:"";position:absolute;left:14px;top:30px;bottom:0;width:2px;background:var(--rule)}
+.steps b{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--gold);color:#1a1612;font-size:15px}
+.steps small{display:block;color:var(--dim);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.chips>*{background:var(--raised);border-radius:6px;padding:3px 9px;font-size:14px}
+button.chips-b{color:var(--gold)}
+.good{color:var(--done)}.cost{color:var(--foe)}
+details{border-top:1px solid var(--rule)}
+details:last-of-type{border-bottom:1px solid var(--rule)}
+summary{padding:11px 0;cursor:pointer;font-weight:600}
+summary small{display:block;font-weight:400;color:var(--dim);font-size:14px;padding-inline-start:17px}
+.talk{padding:2px 0 16px}
+.say{margin:0 0 6px;display:block}
+.say b{color:var(--dim);font-weight:600;font-size:14px;display:block}
+.src{font-size:13px;color:#978c75;margin-inline-start:8px;white-space:nowrap}
+.src:hover{color:var(--gold)}
+.pick{margin:8px 0 0}
+.pick>.line{color:var(--gold)}
+.pick>.line::before{content:"You: ";color:var(--dim)}
+.fork{border-inline-start:2px solid var(--rule);padding-inline-start:14px;margin-top:12px}
+.log{color:var(--dim);font-size:14px;font-style:italic;margin:2px 0}
+.or{color:#978c75;font-size:14px;margin-inline-start:8px}
+.ends{color:#978c75;font-size:14px;margin-top:8px}
+mark{background:#e2bd6240;color:inherit;border-radius:2px}
+.flash{background:#e2bd6222;border-radius:6px;box-shadow:0 0 0 8px #e2bd6222}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#1a1612;padding:10px 16px;border-radius:8px;max-width:90vw;overflow-wrap:anywhere;font-size:14px}
+[hidden]{display:none!important}
+@media(max-width:1100px){body{grid-template-columns:minmax(0,1fr) 400px}}
+@media(max-width:860px){html,body{height:auto}body{display:block;overflow:auto}main{height:58vh}aside{overflow:visible;border:0;border-top:1px solid var(--rule);padding-inline:16px}#find{max-width:none}}
+</style>
+</head>
+<body>
+<header>
+<h1>Barrow Road atlas</h1>
+<div class="tabs"><button id="tab-map" aria-pressed="true">Map</button><button id="tab-lines" aria-pressed="false">Quest lines</button></div>
+<input id="find" type="search" placeholder="Search every line, person and quest" aria-label="Search every line, person and quest">
+</header>
+<main>
+<div id="map"><canvas></canvas><svg></svg><div id="pins"></div><div class="zoom"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="all">Whole valley</button></div></div>
+<div id="lines" hidden><div id="chart"></div></div>
+</main>
+<aside id="side" tabindex="-1"></aside>
+<div id="toast" role="status" hidden></div>
+<script>
+{
+const A=/*ATLAS*/null;
+const $=id=>document.getElementById(id);
+const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props))if(k==='class')e.className=v;else if(k.startsWith('on'))e[k]=v;else if(k==='style')e.style.cssText=v;else e.setAttribute(k,v);e.append(...kids.flat().filter(k=>k!=null&&k!==false));return e};
+const svg=(tag,props)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in props)e.setAttribute(k,props[k]);return e};
+const W=A.map[0].length,H=A.map.length;
+const quests=new Map(A.quests.map(q=>[q.id,q])),folk=new Map(A.folk.map(f=>[f.id,f]));
+const people=A.folk.filter(f=>!f.hostile),foes=A.folk.filter(f=>f.hostile);
+A.arcs.forEach(a=>a.quests.forEach(id=>quests.get(id).arc=a.name));
+A.scenes.forEach((s,i)=>s.index=i);
+const cap=t=>t[0].toUpperCase()+t.slice(1);
+const far=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+const placeOf=at=>[...A.places].sort((a,b)=>far(a[1],at)-far(b[1],at))[0][0];
+const many=name=>/(hide|log|bone|herb|eel|coin)$/.test(name)?name+'s':name;
+const plural=(n,name)=>n===1&&name!=='coin'?(/(coal|meat|ore|orders|fish)$/.test(name)?name:(/^[aeiou]/.test(name)?'an ':'a ')+name):`${n} ${n===1?name:many(name)}`;
+const the=p=>p.name==='Marshal'?'the Marshal':p.name;
+const near=at=>{const p=placeOf(at),by=far(A.places.find(x=>x[0]===p)[1],at)>8;return p==='Town'?by?'near town':'in town':`${by?'near':'at'} ${/^(The|Nim)/.test(p)?p.replace('The','the'):'the '+p.toLowerCase()}`};
+
+/* Where things come from. Creatures, rocks, trees and shops are the game's own
+   data; what is made by hand and which creature people mean are set here. */
+const MEANT={hide:'Boar',herb:'Rat',bone:'Skeleton'};
+const MADE={'cooked fish':['Cook a fish beside a fire','fish'],'smoked eel':['Smoke an eel beside a fire','eel']};
+const GIVEN={'ward paste':['Willa makes it in Bone and Herb','Willa']};
+function sources(item){
+  const last=item.split(' ').pop();
+  if(last==='blade'||last==='mail')return{how:'Smith it at an anvil',spots:A.anvils};
+  if(last==='bow')return{how:'Carve it from three logs, anywhere',spots:[]};
+  if(MADE[item])return{how:MADE[item][0],spots:sources(MADE[item][1]).spots};
+  if(GIVEN[item])return{how:GIVEN[item][0],spots:[people.find(p=>p.name===GIVEN[item][1]).at]};
+  const shop=A.shops.find(s=>s.sells.includes(item));
+  if(shop&&item!=='meat')return{how:`Buy it from ${folk.get(shop.npc).name}`,spots:[folk.get(shop.npc).at]};
+  const nodes=A.resources.filter(r=>r.item===item);
+  if(nodes.length)return{how:item==='log'?'Cut any tree':item==='fish'||item==='eel'?'Fish for it':'Mine it',spots:nodes.map(n=>n.at)};
+  const from=foes.filter(f=>f.drops.includes(item));
+  if(!from.length)return null;
+  const names=[...new Set(from.map(f=>f.name))].sort((a,b)=>(b===MEANT[item])-(a===MEANT[item]));
+  const meant=from.filter(f=>f.name===(MEANT[item]||names[0]));
+  return{how:'Dropped by: '+names.join(', ').toLowerCase(),spots:meant.map(f=>f.at)};
+}
+
+/* Every choice in the game that moves a quest. */
+const moves=[];
+for(const s of A.scenes)for(const p of s.pages)for(const o of p.options)for(const e of o.effects)if(e.quest)moves.push({quest:e.quest,e,o,s,npc:folk.get(s.npc)});
+const ROAD=['not_started','accepted','seal_found','turned_in','keep_accepted','captain_down','done'];
+const gone=o=>o.effects.filter(e=>e.change<0&&e.item!=='coin');
+function stepsOf(q){
+  const out=[],mine=moves.filter(m=>m.quest===q.id),deeds=A.deeds.filter(d=>d.quest===q.id);
+  const fetch=(o,from)=>{for(const g of gone(o)){const src=sources(g.item);if(!src)continue;
+    const spots=[...src.spots].sort((a,b)=>far(a,from)-far(b,from));
+    out.push({text:`Get ${plural(-g.change,g.item)}`,note:src.how,at:spots[0],also:spots.slice(1)})}};
+  const doDeed=d=>{fetch(d,d.at||[0,0]);out.push({text:d.what,note:d.leaves.length?`Leaves ${d.leaves.join(', ')}`:'',at:d.at})};
+  const talk=(m,text)=>out.push({text,at:m.npc.at,who:m.npc});
+  if(q.id==='barrow_road'){
+    const turns=ROAD.slice(0,-1).map(from=>mine.find(m=>m.e.from===from)||deeds.find(d=>d.effects.some(e=>e.from===from)));
+    turns.forEach((t,i)=>t.what?doDeed(t):talk(t,['Take the job from the Marshal','','Hand the seal to the Marshal','Take the second job: the captain','','Tell the Marshal the captain is dead'][i]));
+    return out;
+  }
+  const take=mine.find(m=>m.e.stage==='accepted'),ends=mine.filter(m=>m.e.stage==='done'),end=ends[0];
+  talk(take,`Accept it from ${the(take.npc)}`);
+  deeds.forEach(doDeed);
+  const seen=new Map();
+  for(const m of mine){
+    if(m.e.stage||m.npc===end.npc)continue;
+    const had=seen.get(m.npc.id);
+    if(had){if(!had.says.includes(m.o.say)){had.says.push(m.o.say);had.text=`Choose with ${m.npc.name}: “${had.says.join('” or “')}”`}continue}
+    fetch(m.o,m.npc.at);
+    const step={text:`Tell ${m.npc.name}: “${m.o.say}”`,says:[m.o.say],at:m.npc.at,who:m.npc};
+    seen.set(m.npc.id,step);out.push(step);
+  }
+  fetch(end.o,end.npc.at);
+  talk(end,`Finish with ${the(end.npc)}`);
+  return out;
+}
+const starts=new Map();
+for(const q of A.quests){
+  q.steps=stepsOf(q);q.giver=q.steps[0].who;
+  q.opens=A.quests.filter(o=>o.needs.quests.includes(q.id)).map(o=>o.id);
+  starts.set(q.giver.id,[...(starts.get(q.giver.id)||[]),q]);
+}
+const kin=(id,key,set=new Set())=>{for(const next of key(quests.get(id)))if(!set.has(next)){set.add(next);kin(next,key,set)}return set};
+const gates=q=>[...q.needs.skills.map(([n,l])=>`${n} ${l}`),q.needs.combat?`Combat level ${q.needs.combat}`:null].filter(Boolean);
+
+/* ---- The panel ---- */
+let picked=null,tab='map',wanted=null;
+const side=$('side');
+const slug=t=>t.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+const go=(kind,id)=>{location.hash=kind==='quest'?'quest-'+slug(id):kind==='person'?'person-'+slug(folk.get(id).name):'valley'};
+const questLink=(id,cls='link')=>el('button',{class:cls,onclick:()=>go('quest',id)},quests.get(id).title);
+const whoLink=(p,cls='link')=>el('button',{class:cls,onclick:()=>go('person',p.id)},p.name);
+let toastFor;
+function copy(text,done){const say=t=>{$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastFor);toastFor=setTimeout(()=>$('toast').hidden=true,2600)};
+  const old=()=>{const t=el('textarea',{style:'position:fixed;opacity:0'});t.value=text;document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();say(ok?done:text)};
+  navigator.clipboard?navigator.clipboard.writeText(text).then(()=>say(done),old):old()}
+function src(text){
+  const at=A.sources[text];if(!at)return null;
+  const short=at[0].split('/').pop()+(at.length>1?` +${at.length-1}`:'');
+  return el('button',{class:'src',title:`Copy “${text}” with ${at.join(', ')}`,onclick:()=>copy(`${at.join(', ')}: "${text}"`,`Copied the line and its place, ${at[0]}`)},short);
+}
+const effectChips=list=>list.length?el('div',{class:'chips'},list.map(e=>{
+  if(e.item)return el('span',{class:e.change>0?'good':'cost'},(e.change>0?'You get ':'You give ')+plural(Math.abs(e.change),e.item));
+  if(e.skill)return el('span',{class:'good'},`${e.xp} ${e.skill} xp`);
+  if(e.moved)return el('span',{},`Sets you down ${near(e.moved)}`);
+  const name=quests.get(e.quest).title;
+  if(e.quest==='barrow_road')return el('span',{class:'good'},`${name}: ${e.stage.replace('_',' ')}`);
+  if(e.stage==='accepted')return el('span',{class:'good'},`Accepts ${name}`);
+  if(e.stage==='done')return el('span',{class:'good'},`Completes ${name}`);
+  return el('span',{},`${name} moves on`);
+})):null;
+const CLOSERS=['Not now.','Goodbye.'];
+function script(scene){
+  const shown=new Set(),box=el('div',{class:'talk'});
+  const turn=(at,into)=>{
+    shown.add(at);
+    const page=scene.pages[at];
+    into.append(el('div',{class:'say','data-line':page.text},el('b',{},page.name),page.text,src(page.text)));
+    for(const[key,word]of[['sells','Sells'],['buys','Buys']])if(page[key].length)into.append(el('p',{class:'log'},`${word}: ${page[key].map(g=>`${g.item} (${g.price})`).join(', ')}`));
+    const on=page.options.filter(o=>!CLOSERS.includes(o.say)),ends=page.options.filter(o=>CLOSERS.includes(o.say));
+    for(const o of on){
+      const inner=on.length>1?el('div',{class:'fork'}):into;
+      if(on.length>1)into.append(inner);
+      inner.append(el('div',{class:'pick'},el('span',{class:'line','data-line':o.say},o.say),src(o.say),ends.length&&on.length===1?el('span',{class:'or'},`or ${ends.map(e=>e.say).join(' ')}`):null));
+      o.log.forEach(l=>inner.append(el('p',{class:'log'},l)));
+      const chips=effectChips(o.effects);if(chips)inner.append(chips);
+      if(o.to==null)inner.append(el('p',{class:'ends'},'The conversation ends.'));
+      else if(shown.has(o.to))inner.append(el('p',{class:'ends'},`Back to “${scene.pages[o.to].text}”`));
+      else turn(o.to,inner);
+    }
+    if(ends.length&&on.length>1)into.append(el('p',{class:'ends'},`Or: ${ends.map(o=>o.say).join(' ')}`));
+  };
+  turn(0,box);
+  return box;
+}
+function sceneBox(s,open,about){
+  const who=folk.get(s.npc),d=el('details',{'data-scene':s.index});
+  d.append(el('summary',{},s.when,el('small',{},about?(s.quest?quests.get(s.quest).title:'Small talk'):`${who.name}, ${near(who.at)}`)));
+  const fill=()=>{if(d.children.length<2)d.append(script(s))};
+  d.ontoggle=()=>d.open&&fill();
+  if(open){fill();d.open=true}
+  return d;
+}
+const backHome=()=>el('button',{class:'back',onclick:()=>go()},'← All quests and people');
+function questPanel(q){
+  const before=[...q.needs.quests],scenes=A.scenes.filter(s=>s.quest===q.id),all=kin(q.id,x=>x.needs.quests);
+  const ends=[],known=new Set();
+  for(const m of moves)if(m.quest===q.id&&(m.e.stage==='done'||(q.id==='barrow_road'&&m.e.stage==='turned_in'))){
+    const got=m.o.effects.filter(e=>e.xp||e.change>0),key=JSON.stringify([m.o.say,got]);
+    if(!known.has(key)){known.add(key);ends.push({m,got})}
+  }
+  const graded=moves.some(m=>m.quest===q.id&&m.e.stage==='done'&&gone(m.o).some(g=>/(blade|mail|bow)$/.test(g.item)));
+  const objectives=q.id==='barrow_road'?A.road:(A.objectives.find(o=>o.quest===q.id)||{lines:[]}).lines;
+  const deeds=A.deeds.filter(d=>d.quest===q.id);
+  return[backHome(),el('h2',{},q.title),el('p',{class:'lead'},`${q.arc}. Starts with ${q.giver.name==='Marshal'?'the ':''}`,whoLink(q.giver),` ${near(q.giver.at)}.`),
+    el('h3',{},'What it needs first'),
+    before.length||gates(q).length?el('div',{class:'chips'},before.map(id=>questLink(id,'chips-b')),gates(q).map(g=>el('span',{},g))):el('p',{},'Nothing. A new player can start it.'),
+    all.size>before.length?el('p',{class:'lead'},`${all.size} quests in all come before it.`):null,
+    el('h3',{},'How it goes'),
+    el('ol',{class:'steps'},q.steps.map((s,i)=>el('li',{},el('b',{},String(i+1)),el('div',{},s.text,s.note||s.at?el('small',{},[s.note,s.at?cap(near(s.at)):null].filter(Boolean).join('. ')):null)))),
+    el('h3',{},'What it pays'),
+    ends.map(({m,got})=>el('div',{},ends.length>1?el('p',{class:'lead'},`“${m.o.say}” ${m.s.when}.`):null,effectChips(got))),
+    graded?el('p',{class:'lead'},'Coins shown are for a plain piece. A finer one pays more.'):null,
+    q.opens.length?[el('h3',{},'What it opens'),el('div',{class:'chips'},q.opens.map(id=>questLink(id,'chips-b')))]:null,
+    el('h3',{},'Conversations'),
+    scenes.map(s=>sceneBox(s,wanted?wanted.scene===s.index:s===(scenes.find(x=>x.moment==='offer')||scenes[0]))),
+    deeds.length?[el('h3',{},'Told in the message log'),deeds.map(d=>[el('p',{style:'margin:10px 0 2px;font-weight:600'},d.what),d.log.map(l=>el('p',{class:'log','data-line':l},l,src(l)))])]:null,
+    el('h3',{},'In the quest tracker'),objectives.map(l=>el('p',{class:'log'},cap(l))),
+  ];
+}
+function exchanges(p){return A.overheard.between.filter(b=>!p||b[0]===p.id||b[1]===p.id).map(([a,b,rows])=>rows.map(([x,y])=>el('div',{style:'margin-bottom:12px'},[[a,x],[b,y]].map(([who,line])=>el('div',{class:'say','data-line':line},el('b',{},folk.get(who).name),line,src(line))))))}
+function personPanel(p){
+  const scenes=A.scenes.filter(s=>s.npc===p.id),given=starts.get(p.id)||[];
+  const heard=A.overheard.between.some(b=>b[0]===p.id||b[1]===p.id);
+  return[backHome(),el('h2',{},p.name),el('p',{class:'lead'},`${cap(p.kind==='shop'?'shopkeeper':p.kind)} ${near(p.at)}. ${scenes.length} conversation${scenes.length===1?'':'s'}.`),
+    given.length?[el('h3',{},'Quests that start here'),given.map(q=>questRow(q,true))]:null,
+    el('h3',{},'Conversations'),scenes.map(s=>sceneBox(s,wanted?wanted.scene===s.index:scenes.length===1,true)),
+    p.door?[el('h3',{},'At the door'),[['When you knock',p.door.knocked],['When you wake them',p.door.woken]].map(([w,l])=>el('div',{class:'say','data-line':l},el('b',{},w),l,src(l)))]:null,
+    heard?[el('h3',{},'Overheard with others'),exchanges(p)]:null];
+}
+const questRow=(q,own)=>el('button',{class:'row',onclick:()=>go('quest',q.id)},q.title,el('small',{},[own===true?null:q.giver.name,...gates(q)].filter(Boolean).join(', ')));
+function homePanel(){
+  const lines=new Set(A.scenes.flatMap(s=>s.pages.flatMap(p=>p.text)));
+  return[el('h2',{},'The valley and its quests'),
+    el('p',{class:'lead'},`${A.quests.length} quests from ${starts.size} people, told in ${lines.size} lines. Pick one here, on the map or in the quest lines. Click a file name beside a line to copy the line with its place in the code.`),
+    A.arcs.map(a=>[el('h3',{},a.name),a.quests.map(id=>questRow(quests.get(id)))]),
+    el('h3',{},'People'),people.map(p=>el('button',{class:'row',onclick:()=>go('person',p.id)},p.name,el('small',{},`${placeOf(p.at)}, starts ${(starts.get(p.id)||[]).length||'no'} quest${(starts.get(p.id)||[]).length===1?'':'s'}`))),
+    el('h3',{},'More words'),
+    el('details',{},el('summary',{},'Overheard small talk',el('small',{},'What any two people may say when they meet')),el('div',{class:'talk'},A.overheard.small_talk.map(([a,b])=>el('div',{style:'margin-bottom:12px'},[a,b].map(l=>el('div',{class:'say','data-line':l},l,src(l))))))),
+    el('details',{},el('summary',{},`${A.loose.length} lines players rarely or never see`,el('small',{},'In the code, but not reached by any conversation here. Most guard against a player who no longer has the goods.')),el('div',{class:'talk'},A.loose.map(l=>el('div',{class:'say'},l.text,el('button',{class:'src',onclick:()=>copy(`${l.at}: "${l.text}"`,`Copied the line and its place, ${l.at}`)},l.at.split('/').pop())))))];
+}
+
+/* ---- Search ---- */
+const index=[];
+for(const s of A.scenes)for(const p of s.pages){index.push({line:p.text,who:p.name,s});for(const o of p.options){if(!CLOSERS.includes(o.say))index.push({line:o.say,who:'You',s});o.log.forEach(l=>index.push({line:l,who:'Message',s}))}}
+for(const d of A.deeds)for(const l of d.log)index.push({line:l,who:'Message',quest:d.quest});
+for(const[a,b,rows]of A.overheard.between)for(const[x,y]of rows)index.push({line:x,who:folk.get(a).name,npc:a},{line:y,who:folk.get(b).name,npc:b});
+for(const p of people)if(p.door)index.push({line:p.door.knocked,who:p.name,npc:p.id},{line:p.door.woken,who:p.name,npc:p.id});
+function lit(text,q){const i=text.toLowerCase().indexOf(q);return i<0?[text]:[text.slice(0,i),el('mark',{},text.slice(i,i+q.length)),text.slice(i+q.length)]}
+function searchPanel(q){
+  const names=[...A.quests.filter(x=>x.title.toLowerCase().includes(q)).map(x=>questRow(x)),...people.filter(p=>p.name.toLowerCase().includes(q)).map(p=>el('button',{class:'row',onclick:()=>go('person',p.id)},p.name,el('small',{},placeOf(p.at))))];
+  const seen=new Set(),hits=index.filter(r=>r.line.toLowerCase().includes(q)&&!seen.has(r.who+r.line)&&seen.add(r.who+r.line));
+  return[el('h2',{},hits.length||names.length?`Found “${q}”`:`Nothing says “${q}”`),names.length?[el('h3',{},'Quests and people'),names]:null,
+    hits.length?[el('h3',{},`${hits.length} line${hits.length===1?'':'s'}`),hits.slice(0,80).map(r=>el('button',{class:'row',style:'display:block',onclick:()=>{
+      wanted={scene:r.s&&r.s.index,line:r.line};$('find').value='';
+      const quest=r.s?r.s.quest:r.quest,to=quest?['quest',quest]:['person',r.s?r.s.npc:r.npc],was=location.hash;go(...to);if(location.hash===was)route();
+    }},el('small',{style:'display:block;text-align:start;max-width:none'},`${r.who}${r.s&&r.s.quest?', '+quests.get(r.s.quest).title:r.quest?', '+quests.get(r.quest).title:''}`),lit(r.line,q))),hits.length>80?el('p',{class:'lead'},'The first 80. Type more to narrow it down.'):null]:null];
+}
+function panel(){
+  const q=$('find').value.trim().toLowerCase();
+  const parts=q?searchPanel(q):!picked?homePanel():picked.kind==='quest'?questPanel(quests.get(picked.id)):personPanel(folk.get(picked.id));
+  side.replaceChildren(...parts.flat(9).filter(Boolean));side.scrollTop=0;
+  if(wanted&&!q){const want=wanted;wanted=null;const row=[...side.querySelectorAll('[data-line]')].find(e=>e.dataset.line===want.line&&(want.scene==null||e.closest('details')?.dataset.scene==want.scene));
+    if(row){row.classList.add('flash');row.scrollIntoView({block:'center'})}}
+}
+
+/* ---- The map ---- */
+const map=$('map'),cv=map.querySelector('canvas'),over=map.querySelector('svg'),pins=$('pins');
+const T=16,land=el('canvas');land.width=W*T;land.height=H*T;
+{
+  const c=land.getContext('2d'),floor='.g,=+cjrqa';let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+  const at=(x,y)=>(A.map[y]||'')[x]||'#';
+  const under=(x,y)=>{const n={};for(let j=-1;j<2;j++)for(let i=-1;i<2;i++){const ch=at(x+i,y+j);if(floor.includes(ch))n[ch]=(n[ch]||0)+1}return Object.keys(n).sort((a,b)=>n[b]-n[a])[0]||'.'};
+  const dot=(x,y,r,f)=>{c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,7);c.fill()};
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const ch=at(x,y),X=x*T,Y=y*T,solid=floor+'~#WHBKRQpb@';
+    c.fillStyle=A.inks[solid.includes(ch)?ch:under(x,y)]||A.inks['.'];c.fillRect(X,Y,T,T);
+    c.fillStyle=rnd()<.5?'#00000008':'#ffffff06';c.fillRect(X,Y,T,T);
+    if('.g'.includes(ch))for(let i=0;i<2;i++){c.fillStyle='#ffffff14';c.fillRect(X+rnd()*14,Y+rnd()*14,1.5,3)}
+    if(ch==='~'&&rnd()<.35){c.fillStyle='#ffffff2e';c.fillRect(X+2+rnd()*5,Y+4+rnd()*8,7,1.4)}
+  }
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const ch=at(x,y),X=x*T,Y=y*T,m=T/2,ink=A.inks[ch];
+    if('^TY'.includes(ch)){dot(X+m+2,Y+m+3,8,'#00000040');dot(X+m,Y+m,8,ink);dot(X+m-2,Y+m-2.5,4.5,'#ffffff24')}
+    else if('unek'.includes(ch)){dot(X+m+1,Y+m+2,7,'#00000050');dot(X+m,Y+m,6.5,'#6f6a61');dot(X+m-1,Y+m-1,3.6,ink)}
+    else if('Hp'.includes(ch)){c.fillStyle='#00000033';if(at(x,y+1)!==ch)c.fillRect(X,Y+T-3,T,3);c.fillStyle='#ffffff1c';if(at(x,y-1)!==ch)c.fillRect(X,Y,T,3)}
+    else if('WK#R'.includes(ch)){c.fillStyle='#ffffff20';c.fillRect(X,Y,T,2);c.fillStyle='#00000038';c.fillRect(X,Y+T-3,T,3)}
+    else if(!(floor+'~BQb@').includes(ch)){c.fillStyle='#00000040';c.fillRect(X+4,Y+5,10,10);c.fillStyle=ink;c.fillRect(X+3,Y+3,10,10);c.fillStyle='#ffffff28';c.fillRect(X+3,Y+3,10,3)}
+  }
+}
+let view={x:W/2,y:H/2,s:8};
+const size=()=>[map.clientWidth,map.clientHeight];
+const least=()=>{const[w,h]=size();return Math.min(w/W,h/H)};
+const spot=([x,y])=>{const[w,h]=size();return[(x+.5-view.x)*view.s+w/2,(y+.5-view.y)*view.s+h/2]};
+function settle(){
+  const[w,h]=size();view.s=Math.min(56,Math.max(least(),view.s));
+  const hold=(v,span,all)=>span>=all?all/2:Math.min(all-span/2,Math.max(span/2,v));
+  view.x=hold(view.x,w/view.s,W);view.y=hold(view.y,h/view.s,H);
+}
+function frame(points,most=30){
+  const[w,h]=size(),xs=points.map(p=>p[0]+.5),ys=points.map(p=>p[1]+.5),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  view={x:(x0+x1)/2,y:(y0+y1)/2,s:Math.min(most,(w-150)/Math.max(1,x1-x0),(h-130)/Math.max(1,y1-y0))};draw();
+}
+const whole=()=>{view={x:W/2,y:H/2,s:least()};draw()};
+function draw(){
+  if(!map.clientWidth)return;
+  settle();
+  const[w,h]=size(),r=devicePixelRatio||1,c=cv.getContext('2d');
+  if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r)}
+  c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,w,h);c.imageSmoothingEnabled=view.s<T;
+  const[ox,oy]=spot([-.5,-.5]);c.drawImage(land,ox,oy,W*view.s,H*view.s);
+  over.replaceChildren();
+  const out=[],taken=[];
+  const free=(x,y,ww,hh)=>!taken.some(b=>x<b[0]+b[2]&&b[0]<x+ww&&y<b[1]+b[3]&&b[1]<y+hh);
+  const tag=(text,x,y,cls,must)=>{const ww=text.length*7.6+12,hh=22;let top=null;if(x>-20&&x<w+20)x=Math.min(w-ww/2-2,Math.max(ww/2+2,x));for(const dy of[18,-40,40,-62])if(y+dy>0&&y+dy+hh<h&&free(x-ww/2,y+dy,ww,hh)){top=y+dy;break}if(top==null){if(!must)return;top=y+18}taken.push([x-ww/2,top,ww,hh]);out.push(el('div',{class:'tag '+cls,style:`left:${x}px;top:${top}px`},text))};
+  const pin=(x,y,cls,text,label,act,d=26)=>{taken.push([x-d/2,y-d/2,d,d]);out.push(el(act?'button':'div',{class:'pin '+cls,style:`left:${x}px;top:${y}px`,title:label,'aria-label':label,...(act?{onclick:act}:{})},text))};
+  const q=picked&&picked.kind==='quest'?quests.get(picked.id):null,me=picked&&picked.kind==='person'?picked.id:null,labels=[];
+  if(q){
+    const stops=[];
+    q.steps.forEach((s,i)=>{if(!s.at)return;const same=stops.find(t=>far(t.at,s.at)*view.s<30);same?same.n.push(i+1):stops.push({at:s.at,n:[i+1],who:s.who,text:s.who?s.who.name:s.text})});
+    const path=q.steps.filter(s=>s.at).map(s=>spot(s.at));
+    for(const[col,ww,dash]of[['#1a1612',7,''],['#e2bd62',3,'2 8']])over.append(svg('polyline',{points:path.map(p=>p.join()).join(' '),fill:'none',stroke:col,'stroke-width':ww,'stroke-dasharray':dash,'stroke-linecap':'round','stroke-linejoin':'round',opacity:dash?1:.55}));
+    q.steps.forEach(s=>(s.also||[]).slice(0,12).forEach(a=>{const[x,y]=spot(a);if(!stops.some(t=>far(t.at,a)*view.s<22))pin(x,y,'also','',`Also here: ${s.text}`,null,14)}));
+    for(const t of stops){const[x,y]=spot(t.at);pin(x,y,'stop',t.n.join(', '),t.text,t.who?()=>go('person',t.who.id):null,34);labels.push(()=>tag(t.text,x,y,'step',true))}
+  }
+  const groups=[];
+  if(!q)for(const p of people){
+    const at=spot(p.at),close=groups.filter(g=>g.who.some(o=>far(spot(o.at),at)<31)),who=[...close.flatMap(g=>g.who),p];
+    close.forEach(g=>groups.splice(groups.indexOf(g),1));groups.push({who});
+  }
+  for(const g of groups){const all=g.who.map(p=>spot(p.at));g.x=all.reduce((n,p)=>n+p[0],0)/all.length;g.y=all.reduce((n,p)=>n+p[1],0)/all.length}
+  for(const g of groups){
+    const count=g.who.reduce((n,p)=>n+(starts.get(p.id)||[]).length,0),names=g.who.map(p=>p.name),one=g.who.length===1;
+    const label=one?names[0]:names.length<4?names.join(', '):`${names.length} people`;
+    pin(g.x,g.y,'who'+(count?'':' idle')+(g.who.some(p=>p.id===me)?' on':''),String(count||''),`${names.join(', ')}: ${count} quest${count===1?'':'s'} start here`,one?()=>go('person',g.who[0].id):()=>frame(g.who.map(p=>p.at),50));
+    labels.push(()=>tag(label,g.x,g.y,'',g.who.some(p=>p.id===me)));
+  }
+  for(const f of foes){const[x,y]=spot(f.at);if(x<0||y<0||x>w||y>h||!free(x-6,y-6,12,12))continue;pin(x,y,'foe','',`${f.name}, level ${f.level}. Drops ${f.drops.join(', ')}`,null,12);if(view.s>=16)labels.push(()=>tag(`${f.name} ${f.level}`,x,y,'foe-name'))}
+  labels.forEach(l=>l());
+  for(const[name,at]of A.places){const[x,y]=spot(at);tag(name,x,y-9,'place')}
+  pins.replaceChildren(...out);
+}
+{
+  const held=new Map();let moved=0;
+  const zoom=(k,x,y)=>{const[w,h]=size(),old=view.s;view.s=Math.min(56,Math.max(least(),old*k));const d=1/old-1/view.s;view.x+=(x-w/2)*d;view.y+=(y-h/2)*d;draw()};
+  map.addEventListener('wheel',e=>{e.preventDefault();const b=map.getBoundingClientRect();zoom(Math.exp(-e.deltaY*(e.ctrlKey?.01:.0018)),e.clientX-b.left,e.clientY-b.top)},{passive:false});
+  map.addEventListener('pointerdown',e=>{held.set(e.pointerId,[e.clientX,e.clientY]);moved=0});
+  addEventListener('pointermove',e=>{const was=held.get(e.pointerId);if(!was)return;const now=[e.clientX,e.clientY];
+    if(held.size===2){const other=[...held].find(([id])=>id!==e.pointerId)[1],b=map.getBoundingClientRect();const k=far(now,other)/Math.max(1,far(was,other));held.set(e.pointerId,now);moved=9;zoom(k,(now[0]+other[0])/2-b.left,(now[1]+other[1])/2-b.top);return}
+    moved+=far(now,was);held.set(e.pointerId,now);if(moved>4){map.classList.add('held');view.x-=(now[0]-was[0])/view.s;view.y-=(now[1]-was[1])/view.s;draw()}});
+  const drop=e=>{held.delete(e.pointerId);map.classList.remove('held')};addEventListener('pointerup',drop);addEventListener('pointercancel',drop);
+  const mid=k=>{const[w,h]=size();zoom(k,w/2,h/2)};
+  $('in').onclick=()=>mid(1.6);$('out').onclick=()=>mid(1/1.6);$('all').onclick=whole;
+}
+
+/* ---- The quest lines ---- */
+const depth=new Map();
+function chart(){
+  const GX=20,GY=14,HEAD=32,CH=98,CW=Math.max(112,Math.min(180,Math.floor(($('lines').clientWidth-34-6*GX)/7)));
+  const deep=id=>{if(!depth.has(id))depth.set(id,Math.max(-1,...quests.get(id).needs.quests.map(deep))+1);return depth.get(id)};
+  const box=$('chart'),lines=svg('svg',{}),pos=new Map();let top=0,wide=0;
+  box.replaceChildren(lines);
+  A.arcs.forEach((a,last)=>{
+    box.append(el('div',{class:'arc',style:`top:${top}px`},a.name));top+=HEAD;
+    const full=new Set();let rows=0;
+    a.quests.forEach((id,i)=>{const col=last===A.arcs.length-1?i:deep(id);let row=0;while(full.has(col+','+row))row++;full.add(col+','+row);rows=Math.max(rows,row+1);
+      const x=col*(CW+GX),y=top+row*(CH+GY);pos.set(id,[x,y]);wide=Math.max(wide,x+CW);
+      const q=quests.get(id);box.append(el('button',{class:'card','data-id':id,style:`left:${x}px;top:${y}px;width:${CW}px;height:${CH}px`,onclick:()=>go('quest',id)},q.title,el('small',{},[q.giver.name,...gates(q).map(g=>g.replace('Combat level','combat').replace('Blacksmithing','Smithing').replace('Woodworking','Wood'))].join(', '))))});
+    top+=rows*(CH+GY)+18;
+  });
+  box.style.cssText=`width:${wide}px;height:${top}px`;lines.setAttribute('width',wide);lines.setAttribute('height',top);
+  for(const q of A.quests)for(const from of q.needs.quests){const[ax,ay]=pos.get(from),[bx,by]=pos.get(q.id),x0=ax+CW,y0=ay+CH/2,y1=by+CH/2;
+    lines.append(svg('path',{d:`M${x0} ${y0}C${x0+GX*.9} ${y0} ${bx-GX*.9} ${y1} ${bx} ${y1}`,fill:'none','data-from':from,'data-to':q.id}))}
+}
+function mark(){
+  const q=picked&&picked.kind==='quest'?picked.id:null,gave=picked&&picked.kind==='person'?new Set((starts.get(picked.id)||[]).map(x=>x.id)):null;
+  const up=q?kin(q,x=>x.needs.quests):new Set(),down=q?kin(q,x=>x.opens):new Set();
+  $('chart').className=q||gave?'picked':'';
+  for(const c of document.querySelectorAll('.card')){const id=c.dataset.id;c.classList.toggle('me',id===q);c.classList.toggle('kin',up.has(id)||down.has(id)||!!gave&&gave.has(id))}
+  for(const p of document.querySelectorAll('#chart path')){const a=p.dataset.from,b=p.dataset.to,on=q&&((up.has(a)&&(up.has(b)||b===q))||((a===q||down.has(a))&&down.has(b)));
+    p.setAttribute('stroke',on?'#e2bd62':'#7d6540');p.setAttribute('stroke-width',on?3:1.8);p.setAttribute('opacity',q&&!on?.3:1)}
+  const card=q&&document.querySelector('.card.me');
+  if(card&&tab==='lines')card.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function show(which){tab=which;$('map').hidden=which!=='map';$('lines').hidden=which!=='lines';$('tab-map').setAttribute('aria-pressed',which==='map');$('tab-lines').setAttribute('aria-pressed',which==='lines');if(which==='lines')chart();aim();mark()}
+function aim(){
+  if(tab!=='map')return;
+  if(!picked)whole();
+  else if(picked.kind==='quest')frame(quests.get(picked.id).steps.filter(s=>s.at).map(s=>s.at));
+  else{const p=folk.get(picked.id);view={x:p.at[0]+.5,y:p.at[1]+.5,s:Math.max(view.s,26)};draw()}
+}
+function route(){
+  const[kind,...rest]=location.hash.slice(1).split('-'),name=rest.join('-');
+  const q=kind==='quest'&&A.quests.find(x=>slug(x.id)===name),p=kind==='person'&&people.find(x=>slug(x.name)===name);
+  picked=q?{kind,id:q.id}:p?{kind,id:p.id}:null;
+  $('find').value='';panel();aim();mark();
+}
+$('tab-map').onclick=()=>show('map');$('tab-lines').onclick=()=>show('lines');
+$('find').oninput=panel;
+addEventListener('hashchange',route);
+let wasWide=0;
+const watch=new ResizeObserver(()=>{if(tab==='lines'){chart();mark();return}if(map.clientWidth===wasWide)draw();else{wasWide=map.clientWidth;aim()}});watch.observe(document.querySelector('main'));
+route();
+const hot=self.claude&&self.claude.hot;
+if(hot){hot.snapshot(()=>({tab,find:$('find').value}));if(hot.ready)hot.ready(d=>{if(d.tab)show(d.tab);if(d.find){$('find').value=d.find;panel()}})}
+}
+</script>
+</body>
+</html>

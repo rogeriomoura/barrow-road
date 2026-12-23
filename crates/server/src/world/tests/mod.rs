@@ -1,3 +1,4 @@
+pub(crate) mod atlas;
 pub(crate) mod auth;
 pub(crate) mod bank;
 pub(crate) mod barrow;
@@ -18,6 +19,7 @@ pub(crate) mod players;
 pub(crate) mod quests;
 pub(crate) mod reach;
 pub(crate) mod saves;
+pub(crate) mod scenes;
 pub(crate) mod schedule;
 pub(crate) mod seal;
 pub(crate) mod settings;

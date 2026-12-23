@@ -1,4 +1,5 @@
 pub(crate) mod actors;
+mod atlas;
 pub(crate) mod bank;
 pub(crate) mod chat;
 pub(crate) mod create;

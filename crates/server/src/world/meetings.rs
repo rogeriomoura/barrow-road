@@ -18,10 +18,11 @@ const PARTING: u32 = 12;
 const QUIET_TICKS: u64 = 60;
 const MOST_MEETINGS: usize = 2;
 
-type Exchange = (&'static str, &'static str);
+pub(crate) type Exchange = (&'static str, &'static str);
+/// Two people and what they may say to each other. The first speaks first.
+pub(crate) type Between = (u64, u64, &'static [Exchange]);
 
-/// What two people have to say to each other. The first speaks first.
-const BETWEEN: &[(u64, u64, &[Exchange])] = &[
+const BETWEEN: &[Between] = &[
     (
         ID_NELL,
         ID_MAREN,
@@ -197,6 +198,11 @@ const SMALL_TALK: &[Exchange] = &[
     ("You're walking stiff.", "I'm walking. That'll do."),
     ("Someone moved the bench.", "Nobody admits to the bench."),
 ];
+
+#[cfg(test)]
+pub(crate) fn exchanges() -> (&'static [Between], &'static [Exchange]) {
+    (BETWEEN, SMALL_TALK)
+}
 
 /// Two people standing together, and how many ticks they have been at it.
 pub(crate) struct Meeting {

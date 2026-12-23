@@ -190,7 +190,7 @@ fn tool_for(kind: ResourceKind) -> ItemKind {
     }
 }
 
-fn yield_item(kind: ResourceKind, tier: u8) -> ItemKind {
+pub(crate) fn yield_item(kind: ResourceKind, tier: u8) -> ItemKind {
     match kind {
         ResourceKind::Tree => ItemKind::Log,
         ResourceKind::Rock => ore_item(tier),
