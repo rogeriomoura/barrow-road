@@ -102,7 +102,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     talk_to(&mut world, id, ID_TAM);
     pick(&mut world, id, "Take the coal.");
     assert_eq!(world.progress(id, QuestId::DeepCut).count, 1);
-    assert!(said(&world, id).contains("1 of six"));
+    assert!(said(&world, id).contains("one of six"));
     give(&mut world, id, 3, ItemKind::Coal, 7, 0, 0);
     let mining_before = xp(&world, id, Skill::Mining);
     speak(&mut world, id, ID_TAM);
@@ -170,7 +170,7 @@ fn the_forge_arc_plays_through_from_bellows_to_the_wardens_blade() {
     );
     assert!(world.players[&id].weapon.is_none());
     speak(&mut world, id, ID_SELA);
-    assert!(said(&world, id).contains("The Marshal has your blade"));
+    assert!(said(&world, id).contains("The Marshal has it by now"));
 
     let attack_before = xp(&world, id, Skill::Attack);
     let smith_before = xp(&world, id, Skill::Blacksmithing);

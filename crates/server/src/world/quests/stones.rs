@@ -27,7 +27,7 @@ impl World {
                 id,
                 npc_id,
                 "Oss",
-                "Before the shrine went quiet, I kept the weather. Flame, tide and spark. I can show you the stones.",
+                "I used to look after the weather, before the shrine went quiet. Flame, tide and spark. I still have the stones. Do you want to see?",
                 &[SHOW, "Not now."],
             ),
             (SHOW, SideStage::NotStarted) => {
@@ -41,7 +41,7 @@ impl World {
                     id,
                     npc_id,
                     "Oss",
-                    "Soak a beast with tide. Then hit it with a spark. Never hold both at once.",
+                    "Soak a beast with tide. Then hit it with a spark, while it's wet. Never hold the two at once. They spoil each other.",
                     &["Goodbye."],
                 );
             }
@@ -49,14 +49,14 @@ impl World {
                 id,
                 npc_id,
                 "Oss",
-                "Tide first, on its own. Then a spark at the same beast, while it drips.",
+                "Tide first, on its own. Then a spark at the same beast, while it drips. Practise on something slow.",
                 &["Goodbye."],
             ),
             (HINT, SideStage::Done) => self.say_menu(
                 id,
                 npc_id,
                 "Oss",
-                "Flame burns. Tide soaks and puts a burn out. A spark hits the soaked twice as hard. Frost and the rest come with practice.",
+                "Flame burns. Tide soaks, and puts a burn out. A spark hits the soaked twice as hard. Frost and the rest come with practice. I'm old, and I'm still practising.",
                 &["Goodbye."],
             ),
             (DONE, SideStage::Accepted) => {
@@ -65,7 +65,7 @@ impl World {
                     id,
                     npc_id,
                     "Oss",
-                    "Water carries a spark. Water kills a flame. The rest you learn by hand.",
+                    "You can smell it on you. That's how you know. Water carries a spark, and water kills a flame. The rest you learn by hand.",
                     &["Goodbye."],
                 );
             }

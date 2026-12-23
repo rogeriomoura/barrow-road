@@ -1,6 +1,7 @@
 use crate::proto::{Channel, ItemKind, QuestId, SideStage};
 use crate::quests::{
-    still_to_ask, AMBUSH_COMBAT, ASKED_NELL, ASKED_ROWAN, MARK_READ, WARDEN_MARKED, WATCH_MAIL_TIER,
+    still_to_ask, AMBUSH_COMBAT, ASKED_NELL, ASKED_ROWAN, MARK_READ, VASK_DOWN, WARDEN_MARKED,
+    WATCH_MAIL_TIER,
 };
 
 use crate::world::npcs::ID_MARSHAL;
@@ -14,7 +15,8 @@ const AMBUSH_COINS: u32 = 50;
 const SHOW_MARK: &str = "Whose mark is this?";
 const ASK_TALLY: &str = "Who knows the cart days?";
 const WATCH: &str = "About the watch.";
-const IN_THE_BANK: &str = "The mark is in Maren's strongbox. Fetch it, and show it to Ned.";
+const IN_THE_BANK: &str =
+    "The mark's in Maren's bank. Get it out, and put it under Ned's nose. Ned never forgets a mark.";
 
 impl World {
     pub(crate) fn sent_by(&self, id: u64, quest: QuestId) -> bool {
@@ -57,20 +59,20 @@ impl World {
         match seal.stage {
             SideStage::NotStarted if self.can_start(id, QuestId::Seal) => {
                 return Some(menu(
-                    "That seal. The mark isn't the captain's.",
+                    "That seal's been bothering me. The mark on it isn't the captain's.",
                     &["Whose is it?", "Not now."],
                 ))
             }
             SideStage::NotStarted => return None,
             SideStage::Accepted if seal.step >= MARK_READ => {
                 return Some(menu(
-                    "What did Ned make of it?",
+                    "Well? What did Ned make of it?",
                     &["It's a tally mark. Ansel's yard.", "Not now."],
                 ))
             }
             SideStage::Accepted if self.holds_mark(id) => {
                 return Some(menu(
-                    "Show the mark to Ned. Every yard's goods cross that counter.",
+                    "Have you shown Ned yet? Just over there, behind the counter. Ask whose mark it is.",
                     &["Goodbye."],
                 ))
             }
@@ -79,7 +81,7 @@ impl World {
             }
             SideStage::Accepted => {
                 return Some(menu(
-                    "Ned will need to see the mark.",
+                    "Ned will want to see the mark itself. You do still have the seal?",
                     &["I don't have the seal.", "Goodbye."],
                 ))
             }
@@ -89,26 +91,35 @@ impl World {
         match tally.stage {
             SideStage::NotStarted if self.can_start(id, QuestId::Tally) => {
                 return Some(menu(
-                    "Bram sent word. Somebody sold the cart days.",
+                    "Bram sent word. Somebody sold them the cart days. Somebody from here.",
                     &["Who knew them?", "Not now."],
+                ))
+            }
+            SideStage::NotStarted if self.side(id, QuestId::Lantern) != SideStage::Done => {
+                return Some(menu(
+                    "They knew when we'd roll. Bram watches the keep and might know how, but that camp's pitch dark and nobody's talking. See about a lantern for Bram.",
+                    &["Goodbye."],
                 ))
             }
             SideStage::NotStarted => {
                 return Some(menu(
-                    "They knew when we'd roll. Bram watches the north camp. Ask there.",
+                    "They knew when we'd roll, and I want to know how. Bram's been watching the keep. Go up and ask what comes and goes.",
                     &["Goodbye."],
                 ))
             }
             SideStage::Accepted if still_to_ask(tally.count).next().is_none() => {
                 return Some(menu(
-                    "You've been round the square. Well?",
+                    "You've been round the whole square. Go on. Who was it?",
                     &["Ansel took the south road at night.", "Not now."],
                 ))
             }
             SideStage::Accepted => {
                 let left: Vec<&str> = still_to_ask(tally.count).collect();
                 return Some((
-                    format!("Somebody knows. Still to ask: {}.", left.join(", ")),
+                    format!(
+                        "Somebody knows something. You've still to ask {}. If it's dark, knock.",
+                        left.join(" and ")
+                    ),
                     vec!["Goodbye."],
                 ));
             }
@@ -117,31 +128,43 @@ impl World {
         match self.side(id, QuestId::Ambush) {
             SideStage::NotStarted if self.can_start(id, QuestId::Ambush) => {
                 return Some(menu(
-                    "Ansel has been meeting someone. We wait on the south road.",
+                    "Ansel's been meeting someone on the south road, after dark. I want you there first.",
                     &["Where do I wait?", "Not now."],
                 ))
             }
             SideStage::NotStarted => {
                 return Some((
-                    format!("The south road is no place for you yet. Come back at combat level {AMBUSH_COMBAT}."),
+                    format!("I need somebody on the south road, but not you, not yet. Get some fights behind you. Come back at combat level {AMBUSH_COMBAT}."),
                     vec!["Goodbye."],
                 ))
             }
             SideStage::Accepted if self.items(id, ItemKind::Orders) > 0 => {
                 return Some(menu(
-                    "You're back in one piece. What did you find?",
+                    "You're in one piece. Good. What was he carrying?",
                     &["Vask's orders.", "Not now."],
                 ))
             }
             SideStage::Accepted if self.banked(id, ItemKind::Orders) > 0 => {
                 return Some(menu(
-                    "His orders are no use in Maren's strongbox. Bring them here.",
+                    "You put his orders in Maren's bank? I can't read them from here. Bring them over.",
+                    &["Goodbye."],
+                ))
+            }
+            SideStage::Accepted if self.progress(id, QuestId::Ambush).step >= VASK_DOWN => {
+                return Some(menu(
+                    "Vask's dead? Then where are his orders? A man like that has everything in writing. Look again where the tracks meet.",
+                    &["Goodbye."],
+                ))
+            }
+            SideStage::Accepted if !self.has_food(id) => {
+                return Some(menu(
+                    "Don't go and wait for trouble on an empty pack. Get some food from Ned, then the south track, past the mill.",
                     &["Goodbye."],
                 ))
             }
             SideStage::Accepted => {
                 return Some(menu(
-                    "South track, past the mill. Wait where the hideout path meets it. Bring food.",
+                    "Nobody yet? It's the south track, past the mill, where the hideout path meets it. Stand still and let them come to you.",
                     &["Goodbye."],
                 ))
             }
@@ -156,13 +179,13 @@ impl World {
             WATCH => self.talk_marshal_forge(id),
             "Whose is it?" if self.can_start(id, QuestId::Seal) => self.marshal_says(
                 id,
-                "I don't know. Ned might. Every yard's goods cross that counter.",
+                "I don't know, and I don't like that. Ned might. Everything in this valley crosses that counter sooner or later.",
                 &["I'll ask Ned.", "Not now."],
             ),
             "I'll ask Ned." if self.can_start(id, QuestId::Seal) => {
                 self.set_side(id, QuestId::Seal, SideStage::Accepted);
                 if self.holds_mark(id) {
-                    self.marshal_says(id, "Keep the seal for now. Show it to Ned.", &["Goodbye."]);
+                    self.marshal_says(id, "Hang on to the seal for now, and let Ned have a look at it.", &["Goodbye."]);
                 } else if self.banked_mark(id) {
                     self.marshal_says(id, IN_THE_BANK, &["Goodbye."]);
                 } else {
@@ -187,18 +210,18 @@ impl World {
                 self.pay(id, SEAL_COINS);
                 self.marshal_says(
                     id,
-                    "The cart yard. Then they knew when we'd roll. I'll keep the seal. Ask Bram what comes up to the north camp.",
+                    "The cart yard. So they knew when we'd roll. I'll keep the seal. Go and ask Bram what's been coming up to the keep.",
                     &["Goodbye."],
                 );
             }
             "Who knew them?" if self.can_start(id, QuestId::Tally) => self.marshal_says(
                 id,
-                "Whoever stands in this square all day. Rowan. Nell. Ansel. Ask all three.",
+                "Whoever stands in this square all day. Rowan. Nell. Ansel. I've known all three for years. Ask them anyway.",
                 &["I'll ask them.", "Not now."],
             ),
             "I'll ask them." if self.can_start(id, QuestId::Tally) => {
                 self.set_side(id, QuestId::Tally, SideStage::Accepted);
-                self.marshal_says(id, "Any order. Ask it lightly.", &["Goodbye."]);
+                self.marshal_says(id, "Any order you like. Keep it light, as if you're only passing the time.", &["Goodbye."]);
             }
             "Ansel took the south road at night."
                 if self.sent_by(id, QuestId::Tally)
@@ -213,18 +236,18 @@ impl World {
                 } else {
                     &["Goodbye."]
                 };
-                self.marshal_says(id, "Then we wait on the south road.", options);
+                self.marshal_says(id, "Ansel. I was hoping you'd say somebody else. Then we wait on the south road.", options);
             }
             "Where do I wait?" if self.can_start(id, QuestId::Ambush) => self.marshal_says(
                 id,
-                "South track, past the mill, where the old hideout path meets it. Stand there and wait. There will be more than one.",
+                "The south track, past the mill, where the old hideout path meets it. Stand there and wait. There'll be more than one of them.",
                 &["I'll wait for them.", "Not now."],
             ),
             "I'll wait for them." if self.can_start(id, QuestId::Ambush) => {
                 self.set_side(id, QuestId::Ambush, SideStage::Accepted);
                 self.marshal_says(
                     id,
-                    "Take food. If it goes badly, walk away. They won't follow far.",
+                    "Take food. If it goes badly, walk away. They won't follow far, and I'd sooner have you than the proof.",
                     &["Goodbye."],
                 );
             }
@@ -236,7 +259,7 @@ impl World {
                 self.pay(id, AMBUSH_COINS);
                 self.marshal_says(
                     id,
-                    "Orders. In Ansel's hand. Bring him to me, or don't. Your call.",
+                    "That's Ansel's hand. I've seen it on a hundred tallies. Bring him to me, or don't. I'll leave that with you.",
                     &["I'll talk to Ansel.", "Not now."],
                 );
             }
@@ -249,13 +272,13 @@ impl World {
         if self.give(id, ItemKind::Rubbing, 1) {
             self.marshal_says(
                 id,
-                "No seal? I took a rubbing of it. Show that to Ned.",
+                "No seal? Then it's lucky he stamped it on everything he stole. I took a rubbing. Show that to Ned.",
                 &["Goodbye."],
             );
         } else {
             self.marshal_says(
                 id,
-                "I took a rubbing of it. Come back with room in your pack.",
+                "I took a rubbing of the mark, but you've no room for it. Clear some space and come back.",
                 &["Goodbye."],
             );
         }
@@ -298,7 +321,7 @@ impl World {
             id,
             npc_id,
             "Ned",
-            "That's a tally mark. Cart yard uses them. Ansel's yard.",
+            "Let's have a look. That's a tally mark, that is. The cart yard chalks them on everything. Ansel's yard.",
             &["Show me your goods.", "Goodbye."],
         );
         true
@@ -331,13 +354,13 @@ impl World {
         let (name, text) = match who {
             ASKED_ROWAN => (
                 "Rowan",
-                "I hear them roll at first light. I never told a soul. Who would I tell?",
+                "I hear them roll at first light. I never told a soul. Who would I tell? Everyone's asleep.",
             ),
             ASKED_NELL => (
                 "Nell",
-                "Not from me. But Ansel went down the south road after dark. Twice.",
+                "Not from me, you can ask anyone. But Ansel went down the south road after dark. Twice. I was up with the kettle.",
             ),
-            _ => ("Ansel", "Cart days? Everyone knows cart days."),
+            _ => ("Ansel", "Cart days? Everyone knows cart days. Why, who's asking?"),
         };
         let mut left = true;
         if let Some(entry) = self.progress_mut(id, QuestId::Tally) {

@@ -75,7 +75,7 @@ fn hob_mends_the_race_with_the_rats_cleared_and_four_logs() {
     clear_rats(&mut world, id, 2);
     assert_eq!(world.progress(id, QuestId::Millrace).count, 0);
     talk_to(&mut world, id, ID_HOB);
-    assert!(said(&world, id).contains("Rats in the sluice"));
+    assert!(said(&world, id).contains("rats in my sluice"));
     pick(&mut world, id, "What would fix it?");
     pick(&mut world, id, "I'll see to it.");
     give(&mut world, id, 1, ItemKind::Log, 6, 0, 0);
@@ -98,7 +98,7 @@ fn hob_mends_the_race_with_the_rats_cleared_and_four_logs() {
     let before = xp(&world, id, Skill::Woodworking);
     talk_to(&mut world, id, ID_HOB);
     pick(&mut world, id, "The gate is braced.");
-    assert_eq!(said(&world, id), "Hear that? Full race.");
+    assert!(said(&world, id).contains("Full race."));
     assert_eq!(side(&world, id, QuestId::Millrace), SideStage::Done);
     assert_eq!(count(&world, id, ItemKind::Coin), 15 + 40);
     assert_eq!(xp(&world, id, Skill::Woodworking), before + 100);
@@ -112,7 +112,8 @@ fn hob_keeps_quiet_about_the_race_until_the_wheel_is_greased() {
     let mut world = world("race-early");
     let id = worker(&mut world, "Ada", &[QuestId::Hides]);
     talk_to(&mut world, id, ID_HOB);
-    assert_eq!(said(&world, id), "The mill is turning again. Thank you.");
+    assert!(said(&world, id).contains("She turns now"));
+    assert!(said(&world, id).contains("Nim"));
 }
 
 #[test]
@@ -200,7 +201,7 @@ fn eels_need_fishing_fifteen_on_the_bank_and_from_nim() {
     train(&mut world, id, Skill::Fishing, 14);
     talk_to(&mut world, id, ID_NIM);
     assert!(said(&world, id).contains("Come back at Fishing 15"));
-    assert_eq!(options(&world, id), vec!["Goodbye.".to_string()]);
+    assert_eq!(options(&world, id), ["Lend me a rod.", "Goodbye."]);
     give(&mut world, id, 1, ItemKind::Rod, 1, 0, 0);
     fish_eels(&mut world, id);
     assert_eq!(count(&world, id, ItemKind::Eel), 0);
@@ -235,7 +236,7 @@ fn dorr_builds_a_rack_and_teaches_the_smoking() {
     let mut world = world("rack");
     let id = worker(&mut world, "Ada", &BEFORE_EELS);
     talk_to(&mut world, id, ID_DORR);
-    assert!(said(&world, id).contains("Nim keeps the pond"));
+    assert!(said(&world, id).contains("Nim catches it"));
     mark(&mut world, id, QuestId::Eels, SideStage::Done);
     talk_to(&mut world, id, ID_DORR);
     assert!(said(&world, id).contains("Come back at Woodworking 10"));
@@ -252,7 +253,7 @@ fn dorr_builds_a_rack_and_teaches_the_smoking() {
     give(&mut world, id, 2, ItemKind::Hide, 2, 0, 0);
     talk_to(&mut world, id, ID_DORR);
     pick(&mut world, id, "Take the logs and the hide.");
-    assert_eq!(said(&world, id), "Smoke them slow. They keep for weeks.");
+    assert!(said(&world, id).contains("Smoke them slow."));
     assert_eq!(side(&world, id, QuestId::Smokerack), SideStage::Done);
     assert_eq!(count(&world, id, ItemKind::Log), 1);
     assert_eq!(count(&world, id, ItemKind::Hide), 1);
@@ -352,7 +353,7 @@ fn the_harvest_supper_opens_a_counter_at_the_mill() {
     let before = xp(&world, id, Skill::Cooking);
     talk_to(&mut world, id, ID_HOB);
     pick(&mut world, id, "Take it for the table.");
-    assert_eq!(said(&world, id), "Bread's on. Come by when you're hungry.");
+    assert!(said(&world, id).contains("Bread's on"));
     assert_eq!(side(&world, id, QuestId::Harvest), SideStage::Done);
     assert_eq!(xp(&world, id, Skill::Cooking), before + 300);
     assert_eq!(count(&world, id, ItemKind::SmokedEel), 1);

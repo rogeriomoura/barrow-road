@@ -22,7 +22,7 @@ use crate::world::quests::staging::{AMBUSH_WAIT, CAPTAINS_TENT, SOUTH_TRACK};
 use crate::world::quests::{fresh_journal, SLUICE, WAYSTONE};
 use crate::world::schedule::schedules;
 use crate::world::shop::SHOPKEEPERS;
-use crate::world::tests::scenes::{scenes, Scene, Topic};
+use crate::world::tests::scenes::{scenes, Scene, Topic, FRESH};
 use crate::world::tests::{give, quiet_mobs, talk_to, world};
 use crate::world::World;
 
@@ -37,6 +37,7 @@ struct Moment {
     slots: [Option<Stack>; SLOTS],
     bank: Vec<Stack>,
     weapon: Option<Gear>,
+    armor: Option<Gear>,
     xp: [u32; SKILL_COUNT],
     at: (i32, i32),
     dialogue: Option<Dialogue>,
@@ -50,6 +51,7 @@ fn read(world: &World, id: u64) -> Moment {
         slots: player.slots,
         bank: player.bank.clone(),
         weapon: player.weapon,
+        armor: player.armor,
         xp: player.xp,
         at: (player.x, player.y),
         dialogue: player.dialogue.clone(),
@@ -65,6 +67,7 @@ fn restore(world: &mut World, id: u64, moment: &Moment) {
     player.slots = moment.slots;
     player.bank = moment.bank.clone();
     player.weapon = moment.weapon;
+    player.armor = moment.armor;
     player.xp = moment.xp;
     (player.x, player.y) = moment.at;
     player.dialogue = moment.dialogue.clone();
@@ -87,14 +90,15 @@ fn set(world: &mut World, id: u64, scene: &Scene) {
         bank: scene
             .bank
             .iter()
-            .map(|kind| Stack {
-                kind: *kind,
-                count: 1,
-                tier: 0,
-                grade: 0,
+            .map(|&(kind, count, tier, grade)| Stack {
+                kind,
+                count,
+                tier,
+                grade,
             })
             .collect(),
-        weapon: None,
+        weapon: scene.wielded,
+        armor: scene.armour,
         xp: [xp_for_level(scene.level); SKILL_COUNT],
         at: map::SPAWN_TILE,
         dialogue: None,
@@ -102,6 +106,9 @@ fn set(world: &mut World, id: u64, scene: &Scene) {
     restore(world, id, &moment);
     for (slot, (kind, count, tier, grade)) in scene.bag.iter().enumerate() {
         give(world, id, slot, *kind, *count, *tier, *grade);
+    }
+    if let Some(kind) = scene.lying {
+        world.lay_find(id, map::SPAWN_TILE, kind);
     }
     if scene.full {
         for slot in scene.bag.len()..SLOTS {
@@ -290,7 +297,7 @@ fn deeds() -> Vec<Deed> {
     vec![
         deed(
             road(QuestStage::Accepted),
-            "Kill the bandit in the barrow",
+            "Kill the bandit in the old crypt",
             map::BANDIT_TILE,
             |world, id, at| world.on_kill(id, NpcKind::Bandit, at),
         ),
@@ -543,6 +550,38 @@ fn every_quest_can_be_talked_through_from_its_offer_to_its_end() {
     ];
     for pair in road.windows(2) {
         happens(json!(ROAD), json!(pair[0]), json!(pair[1]));
+    }
+}
+
+/// Coming back to someone should tell a player more than the offer did. Oss's
+/// stones are left out: they are an option under whatever else he has to say.
+#[test]
+fn nobody_repeats_their_offer_to_someone_who_comes_back() {
+    let (mut world, id) = stage();
+    let rows = play(&mut world, id);
+    let texts = |row: &Value| -> Vec<String> {
+        let pages = row["pages"].as_array().unwrap();
+        pages.iter().map(|page| page["text"].to_string()).collect()
+    };
+    let of = |moment: &str| -> Vec<&Value> {
+        rows.iter().filter(|row| row["moment"] == moment).collect()
+    };
+    for back in of("going") {
+        if back["quest"] == "stones" {
+            continue;
+        }
+        let greeting = &texts(back)[0];
+        for offer in of("offer") {
+            if (&offer["quest"], &offer["npc"]) == (&back["quest"], &back["npc"]) {
+                let taken = offer["pages"][0]["text"].to_string();
+                assert_ne!(*greeting, taken, "{}", back["when"]);
+                assert!(
+                    offer["when"] != FRESH || !texts(offer).contains(greeting),
+                    "{}: {greeting}",
+                    back["when"]
+                );
+            }
+        }
     }
 }
 

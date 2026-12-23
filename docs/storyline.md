@@ -659,6 +659,23 @@ Paths are in the Cargo workspace: the server is `crates/server`, the client is
 - [ ] Check it by eye: `::quest <id> <stage> [step] [count]` and `::quest main done` set
       up any state, then `--talk` and `--choose` in shot mode.
 
-**Voice.** Lines are short, plain, and declarative, with no exclamation marks, no
-archaisms, and no exposition dumps. Use one fact per line: "The carts stopped on the
-barrow road." Names stay original, and nothing is taken from Jagex quests.
+**Voice.** People talk like neighbours: short sentences, contractions, a bit of humour, and
+opinions about each other. No exclamation marks, no archaisms, no lore dumps, and nothing
+taken from Jagex quests. A line may carry two or three short sentences when one of them is
+only the person being themselves ("You'll want a lantern. Don't let Ned sell you two.").
+Keep a line under about 200 characters, so it fits the box in a small window.
+
+**Hints.** A quest giver never repeats the offer. When a player comes back with the quest
+open, the line depends on what that player has (`quests/hints.rs`):
+
+- [ ] Part of the goods: say how many so far, or which half is still missing.
+- [ ] The goods or the tool are in the bank: say so, and name Maren.
+- [ ] No tool for the work: name who lends one (Holt an axe, Sela or Tam a pickaxe, Nim a
+      rod). If the giver is the lender, offer the loan with `with_loan`.
+- [ ] Raw materials in hand: name the next step (furnace, anvil, fire).
+- [ ] A finished piece worn or in hand when it must be in the pack: ask for it.
+- [ ] A fight ahead and no food: send them to Ned.
+- [ ] Afterwards: point to whoever has work next.
+
+The lines quoted in the arcs above are the first drafts. The quest atlas
+(`python3 scripts/atlas.py --open`) shows what people really say.

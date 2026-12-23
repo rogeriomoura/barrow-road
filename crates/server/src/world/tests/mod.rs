@@ -12,6 +12,7 @@ pub(crate) mod fights;
 pub(crate) mod forge;
 pub(crate) mod gathering;
 pub(crate) mod gear;
+pub(crate) mod hints;
 pub(crate) mod items;
 pub(crate) mod look;
 pub(crate) mod mobs;

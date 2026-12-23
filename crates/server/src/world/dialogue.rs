@@ -250,15 +250,15 @@ impl World {
         };
         let (text, options): (&str, &[&str]) = match title.as_str() {
             "Wren" => (
-                "Holt runs the grove from the yard. These cabins are ours.",
+                "Holt cuts it and I stack it. Guess which of us gets thanked.",
                 &["Where do I cut?", "Not now."],
             ),
             "Tam" => (
-                "Sela works the quarry. Her furnace and anvil are free to use.",
+                "Sela works the quarry, and I do the digging. You can use her furnace and anvil. Just sweep up after.",
                 &["Where is the rock?", "Not now."],
             ),
             "Dorr" => (
-                "Nim keeps the pond. The cabins stay on dry ground.",
+                "Nim catches it, I eat it. It's a good arrangement. Are you hungry? I'm always hungry.",
                 &["Where do I fish?", "Not now."],
             ),
             _ => ("The hamlet is quiet.", &["Not now."]),
@@ -275,14 +275,14 @@ impl World {
             .unwrap_or_default();
         let (text, options): (&str, &[&str]) = match (title.as_str(), choice) {
             ("Wren", "Where do I cut?") => (
-                "East of Holt, where the trees stand clear of the cabins.",
+                "East of Holt, clear of the cabins. Please, clear of the cabins. If you've no axe, Holt's the one to ask.",
                 &["Goodbye."],
             ),
             ("Tam", "Where is the rock?") => (
-                "Copper and tin are in the cut, and in the town pit south of the gate. Rust-dark iron is at the ruined tower, where the brutes camp. Black coal rings the old barrow, and the wights keep it.",
+                "Copper and tin are right here in the cut, and in the pit south of the town gate. Rust-dark iron's at the ruined tower, with the brutes. Black coal's round the old barrow, with the wights. I like it here.",
                 &["Goodbye."],
             ),
-            ("Dorr", "Where do I fish?") => ("East, where the water slows.", &["Goodbye."]),
+            ("Dorr", "Where do I fish?") => ("East, where the water slows. If you've no rod, ask Nim, not me. I broke the last one.", &["Goodbye."]),
             _ => {
                 self.clear_dialogue(id);
                 return;

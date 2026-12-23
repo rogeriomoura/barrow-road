@@ -1,330 +1,374 @@
 use crate::proto::{ItemKind, QuestId, SideStage};
 use crate::quests::WOKEN;
 
-use crate::world::quests::Line;
+use crate::world::quests::hints::{number, Stock};
+use crate::world::quests::{menu, Line, Menu};
+use crate::world::shop::LANTERN_PRICE;
 use crate::world::World;
+
+const MILL_HIDES: u32 = 3;
+const DRAUGHT_HERBS: u32 = 2;
 
 impl World {
     pub(crate) fn talk_hob(&mut self, id: u64, npc_id: u64) {
         if self.side(id, QuestId::Harvest) == SideStage::Done {
-            self.open_shop(id, npc_id, "Hob", "Bread's on, and I'll take fish.");
+            self.open_shop(
+                id,
+                npc_id,
+                "Hob",
+                "Bread's just out. I'll take any fish you've got, too.",
+            );
             return;
         }
-        if let Some((text, options)) = self.hob_water_menu(id) {
-            self.say_menu(id, npc_id, "Hob", &text, &options);
-            return;
-        }
-        let stage = self.side(id, QuestId::Hides);
-        let hides = self.items(id, ItemKind::Hide);
-        let (text, options): (&str, &[&str]) = match stage {
-            SideStage::NotStarted => (
-                "The mill wheel is sticking.",
-                &["What's wrong?", "Not now."],
-            ),
-            SideStage::Accepted if hides >= 3 => (
-                "Those hides will do for the mill.",
-                &["Take them.", "Not now."],
-            ),
-            SideStage::Accepted => (
-                "I still need three hides from the boars south of town.",
-                &["Goodbye."],
-            ),
-            SideStage::Done => ("The mill is turning again. Thank you.", &["Goodbye."]),
+        let (text, options) = self
+            .hob_water_menu(id)
+            .unwrap_or_else(|| self.hob_hides_menu(id));
+        self.say_menu(id, npc_id, "Hob", &text, &options);
+    }
+
+    fn hob_hides_menu(&self, id: u64) -> Menu {
+        let text = match self.side(id, QuestId::Hides) {
+            SideStage::NotStarted => {
+                return menu(
+                    "Hear that grinding? That's my wheel, sticking again. It'll have the whole mill down one day.",
+                    &["What's wrong?", "Not now."],
+                )
+            }
+            SideStage::Accepted => match self.stock(id, ItemKind::Hide, MILL_HIDES) {
+                Stock::Ready => {
+                    return menu(
+                        "Now those are hides. She'll stop sticking for those.",
+                        &["Take them.", "Not now."],
+                    )
+                }
+                Stock::Banked => {
+                    "You've hides sitting in Maren's bank, haven't you? They'd do more good on my wheel.".into()
+                }
+                Stock::Short(0) => {
+                    "No hides yet? The boars root about just east of the mill. Wolves will do, if you're nearer town.".into()
+                }
+                Stock::Short(held) => format!(
+                    "That's {} so far, and I need three. The boars wander back before long, so give them a minute.",
+                    number(held)
+                ),
+            },
+            SideStage::Done if self.side(id, QuestId::Catch) == SideStage::Accepted => {
+                "She turns, but listen to her squeal. Nim says you're fetching fish for the grease. Bless you both.".into()
+            }
+            SideStage::Done => {
+                "She turns now, thanks to you. She squeals, mind. Nim makes a grease for that, down at the pond.".into()
+            }
         };
-        self.say_menu(id, npc_id, "Hob", text, options);
+        (text, vec!["Goodbye."])
     }
 
     pub(crate) fn choose_hob(&mut self, id: u64, npc_id: u64, choice: &str) {
         if self.choose_hob_water(id, choice) {
             return;
         }
+        let ready = self.stock(id, ItemKind::Hide, MILL_HIDES) == Stock::Ready;
         match choice {
             "What's wrong?" => self.say_menu(
                 id,
                 npc_id,
                 "Hob",
-                "Boars south of town carry hides. I need three.",
+                "The leather's worn off the bearings and I've none left. The boars out there are wearing plenty. Could you get me three hides?",
                 &["I'll bring three hides.", "Not now."],
             ),
             "I'll bring three hides." => {
                 self.set_side(id, QuestId::Hides, SideStage::Accepted);
+                if ready {
+                    self.talk_hob(id, npc_id);
+                    return;
+                }
                 self.say_menu(
                     id,
                     npc_id,
                     "Hob",
-                    "Three hides, from the boars south of town.",
+                    "Good of you. They're just past the yard, to the east. Mind the tusks, and watch for the second one.",
                     &["Goodbye."],
                 );
             }
-            "Take them." => {
-                if self.items(id, ItemKind::Hide) < 3 {
-                    self.say_menu(
-                        id,
-                        npc_id,
-                        "Hob",
-                        "That's not three hides yet.",
-                        &["Goodbye."],
-                    );
-                    return;
-                }
-                self.finish_side(
-                    id,
-                    QuestId::Hides,
-                    ItemKind::Hide,
-                    3,
-                    0,
-                    Line {
-                        npc: npc_id,
-                        name: "Hob",
-                        text: "Three hides. The mill can use these.",
-                    },
-                );
-            }
+            "Take them." if ready => self.finish_side(
+                id,
+                QuestId::Hides,
+                ItemKind::Hide,
+                MILL_HIDES,
+                0,
+                Line {
+                    npc: npc_id,
+                    name: "Hob",
+                    text: "Lovely. Give me an hour with these and she'll turn like she's new.",
+                },
+            ),
+            "Take them." => self.talk_hob(id, npc_id),
             _ => self.clear_dialogue(id),
         }
     }
 
     pub(crate) fn talk_bram(&mut self, id: u64, npc_id: u64) {
-        if let Some((text, options)) = self.bram_camp_menu(id) {
-            self.say_menu(id, npc_id, "Bram", &text, &options);
-            return;
-        }
-        let stage = self.side(id, QuestId::Lantern);
-        let lantern = self.items(id, ItemKind::Lantern) > 0;
-        let (text, options): (&str, &[&str]) = match stage {
-            SideStage::NotStarted => (
-                "The camp goes dark before dusk.",
-                &["What do you need?", "Not now."],
-            ),
-            SideStage::Accepted if lantern => {
-                ("Is that the lantern from Ned?", &["Take it.", "Not now."])
+        let (text, options) = self
+            .bram_camp_menu(id)
+            .unwrap_or_else(|| self.bram_lantern_menu(id));
+        self.say_menu(id, npc_id, "Bram", &text, &options);
+    }
+
+    fn bram_lantern_menu(&self, id: u64) -> Menu {
+        let text = match self.side(id, QuestId::Lantern) {
+            SideStage::NotStarted => {
+                return menu(
+                    "Dark comes early up here. The fire's not enough.",
+                    &["What do you need?", "Not now."],
+                )
             }
-            SideStage::Accepted => ("Ned's shop in town has the lantern I need.", &["Goodbye."]),
-            SideStage::Done => ("The camp stays lit. Safe road.", &["Goodbye."]),
+            SideStage::Accepted => match self.stock(id, ItemKind::Lantern, 1) {
+                Stock::Ready => {
+                    return menu(
+                        "Is that Ned's lantern? You've no idea how dark it's been.",
+                        &["Take it.", "Not now."],
+                    )
+                }
+                Stock::Banked => "It's in the bank? Won't light much from there.",
+                Stock::Short(_) if self.items(id, ItemKind::Coin) < LANTERN_PRICE => {
+                    "No lantern? Ned won't go under thirty coins. Sell him hides, bones, herbs. He'll take anything that holds still."
+                }
+                Stock::Short(_) => {
+                    "You've the coin for it. Ned's stall, in town. I'll be here. Squinting."
+                }
+            },
+            SideStage::Done => "Still lit. I owe you for that. Safe road.",
         };
-        self.say_menu(id, npc_id, "Bram", text, options);
+        menu(text, &["Goodbye."])
     }
 
     pub(crate) fn choose_bram(&mut self, id: u64, npc_id: u64, choice: &str) {
         if self.choose_bram_camp(id, npc_id, choice) {
             return;
         }
+        let ready = self.stock(id, ItemKind::Lantern, 1) == Stock::Ready;
         match choice {
             "What do you need?" => self.say_menu(
                 id,
                 npc_id,
                 "Bram",
-                "Bring me a lantern from Ned's shop in town.",
+                "A lantern. Ned sells them, in town. I'd go myself, but somebody has to watch the keep.",
                 &["I'll get one.", "Not now."],
             ),
             "I'll get one." => {
                 self.set_side(id, QuestId::Lantern, SideStage::Accepted);
-                self.say_menu(
-                    id,
-                    npc_id,
-                    "Bram",
-                    "Ned's shop in town has the lantern I need.",
-                    &["Goodbye."],
-                );
-            }
-            "Take it." => {
-                if self.items(id, ItemKind::Lantern) == 0 {
-                    self.say_menu(
-                        id,
-                        npc_id,
-                        "Bram",
-                        "Ned's shop in town has the lantern I need.",
-                        &["Goodbye."],
-                    );
+                if ready {
+                    self.talk_bram(id, npc_id);
                     return;
                 }
-                self.finish_side(
-                    id,
-                    QuestId::Lantern,
-                    ItemKind::Lantern,
-                    1,
-                    0,
-                    Line {
-                        npc: npc_id,
-                        name: "Bram",
-                        text: "That lantern will light the camp. Thank you.",
-                    },
-                );
+                let text = if self.items(id, ItemKind::Coin) < LANTERN_PRICE {
+                    "He'll want thirty coins. If you're short, he buys hides. The boars by the mill have those."
+                } else {
+                    "Straight to Ned, then. Thirty coins. Don't let him sell you two."
+                };
+                self.say_menu(id, npc_id, "Bram", text, &["Goodbye."]);
             }
+            "Take it." if ready => self.finish_side(
+                id,
+                QuestId::Lantern,
+                ItemKind::Lantern,
+                1,
+                0,
+                Line {
+                    npc: npc_id,
+                    name: "Bram",
+                    text: "That's better. I can see my own boots. Thank you.",
+                },
+            ),
+            "Take it." => self.talk_bram(id, npc_id),
             _ => self.clear_dialogue(id),
         }
     }
 
     pub(crate) fn talk_willa(&mut self, id: u64, npc_id: u64) {
-        if let Some((text, options)) = self.willa_ward_menu(id) {
-            self.say_menu(id, npc_id, "Willa", &text, &options);
-            return;
-        }
-        let stage = self.side(id, QuestId::Herbs);
-        let herbs = self.items(id, ItemKind::Herb);
-        let (text, options): (&str, &[&str]) = match stage {
-            SideStage::NotStarted => (
-                "This draught is short a few leaves.",
-                &["Which leaves?", "Not now."],
-            ),
-            SideStage::Accepted if herbs >= 2 => (
-                "Those herbs will finish the draught.",
-                &["Take them.", "Not now."],
-            ),
-            SideStage::Accepted => ("I still need two herbs from the rats.", &["Goodbye."]),
-            SideStage::Done => ("The draught is finished. Thank you.", &["Goodbye."]),
+        let (text, options) = self
+            .willa_ward_menu(id)
+            .unwrap_or_else(|| self.willa_herbs_menu(id));
+        self.say_menu(id, npc_id, "Willa", &text, &options);
+    }
+
+    fn willa_herbs_menu(&self, id: u64) -> Menu {
+        let text = match self.side(id, QuestId::Herbs) {
+            SideStage::NotStarted => {
+                return menu(
+                    "Don't touch that bottle. Or that one. I'm a few leaves short of a draught, and shorter on patience.",
+                    &["Which leaves?", "Not now."],
+                )
+            }
+            SideStage::Accepted => match self.stock(id, ItemKind::Herb, DRAUGHT_HERBS) {
+                Stock::Ready => {
+                    return menu(
+                        "Oh, those are good ones. Is that both of them?",
+                        &["Take them.", "Not now."],
+                    )
+                }
+                Stock::Banked => {
+                    "You've put my herbs in the bank? They'll wilt in there. Maren's just over the way, go and ask."
+                }
+                Stock::Short(0) => {
+                    "No herbs? Not every rat has one, so keep at it. They're all round the mill, south of town."
+                }
+                Stock::Short(_) => {
+                    "One's a start. I need the pair of them, or all I've made is hot water. Try the mill rats again."
+                }
+            },
+            SideStage::Done => {
+                "The draught worked, if you were wondering. Nobody ever comes back to say. Oss could use a kind face too, out at the shrine."
+            }
         };
-        self.say_menu(id, npc_id, "Willa", text, options);
+        menu(text, &["Goodbye."])
     }
 
     pub(crate) fn choose_willa(&mut self, id: u64, npc_id: u64, choice: &str) {
         if self.choose_willa_ward(id, choice) {
             return;
         }
+        let ready = self.stock(id, ItemKind::Herb, DRAUGHT_HERBS) == Stock::Ready;
         match choice {
             "Which leaves?" => self.say_menu(
                 id,
                 npc_id,
                 "Willa",
-                "Rats by the mill carry herbs. Bring me two.",
+                "A little grey herb. The mill rats line their nests with it, don't ask me why. Could you find me two?",
                 &["I'll bring them.", "Not now."],
             ),
             "I'll bring them." => {
                 self.set_side(id, QuestId::Herbs, SideStage::Accepted);
+                if ready {
+                    self.talk_willa(id, npc_id);
+                    return;
+                }
                 self.say_menu(
                     id,
                     npc_id,
                     "Willa",
-                    "Two herbs, from the rats by the mill.",
+                    "The mill's down the road, south of town. You'll hear the rats before you see them. Shake the leaves out after, please.",
                     &["Goodbye."],
                 );
             }
-            "Take them." => {
-                if self.items(id, ItemKind::Herb) < 2 {
-                    self.say_menu(
-                        id,
-                        npc_id,
-                        "Willa",
-                        "I still need two herbs from the rats.",
-                        &["Goodbye."],
-                    );
-                    return;
-                }
-                self.finish_side(
-                    id,
-                    QuestId::Herbs,
-                    ItemKind::Herb,
-                    2,
-                    0,
-                    Line {
-                        npc: npc_id,
-                        name: "Willa",
-                        text: "Two herbs. I can finish the draught.",
-                    },
-                );
-            }
+            "Take them." if ready => self.finish_side(
+                id,
+                QuestId::Herbs,
+                ItemKind::Herb,
+                DRAUGHT_HERBS,
+                0,
+                Line {
+                    npc: npc_id,
+                    name: "Willa",
+                    text: "Perfect. This has been going cold since breakfast. Thank you.",
+                },
+            ),
+            "Take them." => self.talk_willa(id, npc_id),
             _ => self.clear_dialogue(id),
         }
     }
 
     pub(crate) fn talk_oss(&mut self, id: u64, npc_id: u64) {
-        let stage = self.side(id, QuestId::Locket);
-        let locket = self.items(id, ItemKind::Locket) > 0;
-        let (text, mut options) = match stage {
-            SideStage::NotStarted => (
-                "The shrine took something of mine.".to_string(),
-                vec!["What was it?", "Not now."],
-            ),
-            SideStage::Accepted if locket => {
-                ("Is that my locket?".to_string(), vec!["Yes.", "Not now."])
-            }
-            SideStage::Accepted => (
-                "The skeletons still have my locket.".to_string(),
-                vec!["Goodbye."],
-            ),
-            SideStage::Done => self.oss_barrow_menu(id),
-        };
+        let (text, mut options) = self.oss_locket_menu(id);
         if let Some(stones) = self.stones_option(id) {
             options.insert(options.len() - 1, stones);
         }
         self.say_menu(id, npc_id, "Oss", &text, &options);
     }
 
+    fn oss_locket_menu(&self, id: u64) -> Menu {
+        let text = match self.side(id, QuestId::Locket) {
+            SideStage::NotStarted => {
+                return menu(
+                    "You're standing where I was robbed. By the dead, if you can believe it.",
+                    &["What was it?", "Not now."],
+                )
+            }
+            SideStage::Done => return self.oss_barrow_menu(id),
+            SideStage::Accepted => match self.stock(id, ItemKind::Locket, 1) {
+                Stock::Ready => {
+                    return menu(
+                        "Wait. Hold that up to the light. Is that my locket?",
+                        &["Yes.", "Not now."],
+                    )
+                }
+                Stock::Banked => {
+                    "You found it, and you gave it to Maren? Go and get it back, would you. I've waited long enough."
+                }
+                Stock::Short(_) if self.item_out(id, ItemKind::Locket) => {
+                    "You knocked it loose and left it lying in the grass. Go back for it, before something else does."
+                }
+                Stock::Short(_) => {
+                    "No locket yet? It's the skeletons, down the slope, south and west. Put one down and look where it falls."
+                }
+            },
+        };
+        menu(text, &["Goodbye."])
+    }
+
     pub(crate) fn choose_oss(&mut self, id: u64, npc_id: u64, choice: &str) {
         if self.choose_stones(id, npc_id, choice) || self.choose_oss_barrow(id, choice) {
             return;
         }
+        let ready = self.stock(id, ItemKind::Locket, 1) == Stock::Ready;
         match choice {
             "What was it?" => self.say_menu(
                 id,
                 npc_id,
                 "Oss",
-                "Skeletons took my locket. Bring it back from the shrine.",
+                "A locket. It's not worth a coin to anyone but me. One of those skeletons has it, down among the graves.",
                 &["I'll bring it back.", "Not now."],
             ),
             "I'll bring it back." => {
                 self.set_side(id, QuestId::Locket, SideStage::Accepted);
-                self.say_menu(
-                    id,
-                    npc_id,
-                    "Oss",
-                    "The skeletons still have my locket.",
-                    &["Goodbye."],
-                );
+                let text = if self.has_food(id) {
+                    "Down the slope, south and west of here. They're slow, but they don't get tired. You do."
+                } else {
+                    "Down the slope, south and west of here. Take some food first. They hit harder than you'd think."
+                };
+                self.say_menu(id, npc_id, "Oss", text, &["Goodbye."]);
             }
-            "Yes." => {
-                if self.items(id, ItemKind::Locket) == 0 {
-                    self.say_menu(
-                        id,
-                        npc_id,
-                        "Oss",
-                        "The skeletons still have my locket.",
-                        &["Goodbye."],
-                    );
-                    return;
-                }
-                self.finish_side(
-                    id,
-                    QuestId::Locket,
-                    ItemKind::Locket,
-                    1,
-                    0,
-                    Line {
-                        npc: npc_id,
-                        name: "Oss",
-                        text: "My locket. You have my thanks.",
-                    },
-                );
-            }
+            "Yes." if ready => self.finish_side(
+                id,
+                QuestId::Locket,
+                ItemKind::Locket,
+                1,
+                0,
+                Line {
+                    npc: npc_id,
+                    name: "Oss",
+                    text: "It still shuts. Thirty years, and it still shuts. You have my thanks, and I don't hand those out.",
+                },
+            ),
+            "Yes." => self.talk_oss(id, npc_id),
             _ => self.clear_dialogue(id),
         }
     }
 
     pub(crate) fn talk_pellin(&mut self, id: u64, npc_id: u64) {
         let progress = self.progress(id, QuestId::Waystone);
-        let seen = progress.step >= WOKEN;
-        if progress.stage == SideStage::Done {
-            if let Some((text, options)) = self.pellin_wake_menu(id) {
-                self.say_menu(id, npc_id, "Pellin", &text, &options);
-                return;
-            }
-        }
-        let (text, options): (&str, &[&str]) = match progress.stage {
-            SideStage::NotStarted => (
-                "The waystone at the shrine has gone quiet.",
+        let woken = match progress.stage {
+            SideStage::Done => self.pellin_wake_menu(id),
+            _ => None,
+        };
+        let (text, options) = woken.unwrap_or_else(|| match progress.stage {
+            SideStage::NotStarted => menu(
+                "I've been listening for the waystone all morning. It used to hum. Now there's nothing.",
                 &["What should I do?", "Not now."],
             ),
-            SideStage::Accepted if seen => (
-                "You stood on the waystone.",
-                &["The road is marked, then.", "Not now."],
+            SideStage::Accepted if progress.step >= WOKEN => menu(
+                "You've been. There's dust from the shrine on your boots. How was it?",
+                &["Cold, and quiet.", "Not now."],
             ),
-            SideStage::Accepted => (
-                "The waystone is east of the barrow, at the shrine. Stand on it.",
+            SideStage::Accepted => menu(
+                "Not been yet? It's at the shrine, east along the road and over the bridge. Stand right on the stone, not beside it.",
                 &["Goodbye."],
             ),
-            SideStage::Done => ("The waystone will remember you.", &["Goodbye."]),
-        };
-        self.say_menu(id, npc_id, "Pellin", text, options);
+            SideStage::Done => menu(
+                "I still don't know how to wake it. Oss thinks he does, out by the shrine, and Willa thinks Oss is half right.",
+                &["Goodbye."],
+            ),
+        });
+        self.say_menu(id, npc_id, "Pellin", &text, &options);
     }
 
     pub(crate) fn choose_pellin(&mut self, id: u64, npc_id: u64, choice: &str) {
@@ -336,7 +380,7 @@ impl World {
                 id,
                 npc_id,
                 "Pellin",
-                "Stand on the waystone at the shrine, east of the barrow.",
+                "Go and stand on it for me. It's at the shrine, over the bridge, and my knees won't make the walk.",
                 &["I'll stand on it.", "Not now."],
             ),
             "I'll stand on it." => {
@@ -345,27 +389,17 @@ impl World {
                     id,
                     npc_id,
                     "Pellin",
-                    "The waystone is east of the barrow, at the shrine. Stand on it.",
+                    "You don't have to say anything to it. Follow the road east, across the river, and you'll see it.",
                     &["Goodbye."],
                 );
             }
-            "The road is marked, then." => {
-                if self.progress(id, QuestId::Waystone).step < WOKEN {
-                    self.say_menu(
-                        id,
-                        npc_id,
-                        "Pellin",
-                        "The waystone is east of the barrow, at the shrine. Stand on it.",
-                        &["Goodbye."],
-                    );
-                    return;
-                }
+            "Cold, and quiet." if self.progress(id, QuestId::Waystone).step >= WOKEN => {
                 self.complete_quest(id, QuestId::Waystone);
                 self.say_menu(
                     id,
                     npc_id,
                     "Pellin",
-                    "You stood on the waystone. The road is marked.",
+                    "Quiet, but there. Then it's asleep, not gone. That's better news than I had this morning.",
                     &["Goodbye."],
                 );
             }

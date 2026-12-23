@@ -32,7 +32,7 @@ const SIDE_QUESTS: [(QuestId, &str, &str); 33] = [
     (
         QuestId::Waystone,
         "waystone",
-        "stand on the waystone east of the barrow",
+        "stand on the waystone by the shrine",
     ),
     (QuestId::Timber, "timber", "six logs for Holt"),
     (QuestId::Quarry, "quarry", "four copper ore for Sela"),

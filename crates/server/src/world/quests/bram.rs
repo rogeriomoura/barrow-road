@@ -41,17 +41,18 @@ impl World {
     fn ledger_topic(&self, id: u64) -> Option<Topic> {
         match self.side(id, QuestId::Ledger) {
             SideStage::NotStarted if self.can_start(id, QuestId::Ledger) => topic(
-                "The captain's dead, but a cart still comes up here at dusk.",
+                "Captain's dead. But a cart still comes up here, most nights, at dusk.",
                 Some("What does it come for?"),
             ),
-            SideStage::Accepted if self.items(id, ItemKind::Ledger) > 0 => {
-                topic("You found his book.", Some("Here is the ledger."))
-            }
+            SideStage::Accepted if self.items(id, ItemKind::Ledger) > 0 => topic(
+                "That's his book. Did anyone see you?",
+                Some("Here is the ledger."),
+            ),
             SideStage::Accepted if self.banked(id, ItemKind::Ledger) > 0 => {
-                topic("You put his book in the bank? I need to read it.", None)
+                topic("You banked it? I need to read it, not save it.", None)
             }
             SideStage::Accepted => topic(
-                "His tent's still standing, east of my fire. He kept a book.",
+                "No book yet? East of my fire, by the tent flap. It's not a big camp.",
                 None,
             ),
             _ => None,
@@ -63,17 +64,20 @@ impl World {
         let held = self.items(id, ItemKind::Letter) > 0;
         match letter.stage {
             SideStage::NotStarted if self.can_start(id, QuestId::Letter) => topic(
-                "Quiet up here with the fire lit. Quiet enough to write.",
+                "Quiet up here, with the light. Quiet enough to write.",
                 Some("Anything you want carried?"),
             ),
             SideStage::Accepted if !held => topic(
-                "You put the letter in the bank? It won't walk out by itself.",
+                "The letter's in the bank? It won't walk out by itself.",
                 None,
             ),
             SideStage::Accepted if letter.step >= LETTER_ANSWERED => {
-                topic("You saw Tam? What did she say?", Some("She wrote back."))
+                topic("You saw her. What did she say?", Some("She wrote back."))
             }
-            SideStage::Accepted => topic("Tam's at the quarry, east past the grove.", None),
+            SideStage::Accepted => topic(
+                "Tam's at the quarry, east past the grove. She'll be the one talking.",
+                None,
+            ),
             _ => None,
         }
     }
@@ -90,7 +94,7 @@ impl World {
             id,
             npc_id,
             "Tam",
-            "I know that hand. Is that for me?",
+            "I know that handwriting. It's terrible. Is that for me?",
             &[BRAM_WROTE, "Not now."],
         );
     }
@@ -109,7 +113,7 @@ impl World {
             id,
             npc_id,
             "Tam",
-            "Three lines. From Bram, that's a speech. Here. Take four back.",
+            "Three lines. From Bram, that's a speech. Wait there. Right, take four back, and tell him to beat that.",
             &["Goodbye."],
         );
     }
@@ -121,7 +125,7 @@ impl World {
                 id,
                 npc_id,
                 "Bram",
-                "It stops, it waits, it goes. His tent's still standing. He kept a book.",
+                "Stops. Waits. Goes. His tent's still standing, and he kept a book. I'd look myself, but I'd be seen.",
                 &["I'll find the book.", "Not now."],
             ),
             "I'll find the book." if self.can_start(id, QuestId::Ledger) => {
@@ -130,7 +134,7 @@ impl World {
                     id,
                     npc_id,
                     "Bram",
-                    "East of my fire. Look by the tent flap.",
+                    "East of my fire. Look by the tent flap. Go quietly.",
                     &["Goodbye."],
                 );
             }
@@ -138,7 +142,7 @@ impl World {
                 id,
                 npc_id,
                 "Bram",
-                "A letter. My sister's at the quarry. She won't write first.",
+                "A letter. My sister's at the quarry. She won't write first, and I've waited two years to be sure.",
                 &["I'll take it to her.", "Not now."],
             ),
             "I'll take it to her." if self.can_start(id, QuestId::Letter) => {
@@ -147,7 +151,7 @@ impl World {
                         id,
                         npc_id,
                         "Bram",
-                        "Make room in your pack. I don't want it creased.",
+                        "Make room in your pack first. I don't want it creased.",
                         &["Goodbye."],
                     );
                     return true;
@@ -157,7 +161,7 @@ impl World {
                     id,
                     npc_id,
                     "Bram",
-                    "It's been written a while. Her name's Tam. East, past the grove.",
+                    "It's been written a while. Her name's Tam. East, past the grove. Don't read it.",
                     &["Goodbye."],
                 );
             }
@@ -175,7 +179,7 @@ impl World {
                     Line {
                         npc: npc_id,
                         name: "Bram",
-                        text: "Four lines. She's well. She says I should visit. Thank you.",
+                        text: "Four lines. She's well. She says I should visit. Maybe I will. Thank you.",
                     },
                 );
             }
@@ -192,7 +196,7 @@ impl World {
                     Line {
                         npc: npc_id,
                         name: "Bram",
-                        text: "Cart days. Every one. Somebody sold them. I'll send word to the Marshal.",
+                        text: "Cart days. Every one of them. Somebody in town sold these. I'll send word to the Marshal.",
                     },
                 );
             }

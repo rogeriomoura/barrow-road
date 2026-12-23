@@ -87,10 +87,10 @@ pub(crate) fn quest_mark_box(
 pub(crate) fn quest_objective(stage: QuestStage) -> &'static str {
     match stage {
         QuestStage::NotStarted | QuestStage::Accepted => {
-            "talk to the marshal / kill the bandit in the barrow"
+            "talk to the marshal / kill the bandit in the old crypt"
         }
         QuestStage::SealFound => "return to the marshal",
-        QuestStage::TurnedIn | QuestStage::KeepAccepted => "kill the captain northeast",
+        QuestStage::TurnedIn | QuestStage::KeepAccepted => "kill the captain in the keep",
         QuestStage::CaptainDown => "tell the marshal",
         QuestStage::Done => "rest",
     }

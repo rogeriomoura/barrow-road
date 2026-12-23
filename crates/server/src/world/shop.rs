@@ -6,6 +6,7 @@ use crate::world::npcs::{ID_HOB, ID_NED};
 use crate::world::World;
 
 pub(crate) const THANE_RING_PRICE: u32 = 150;
+pub(crate) const LANTERN_PRICE: u32 = 30;
 
 type Prices = &'static [(ItemKind, u32)];
 
@@ -21,7 +22,7 @@ pub(crate) struct Shopkeeper {
 pub(crate) const SHOPKEEPERS: [Shopkeeper; 2] = [
     Shopkeeper {
         npc: ID_NED,
-        sells: &[(ItemKind::Meat, 5), (ItemKind::Lantern, 30)],
+        sells: &[(ItemKind::Meat, 5), (ItemKind::Lantern, LANTERN_PRICE)],
         buys: &[
             (ItemKind::Hide, 3),
             (ItemKind::Bone, 1),
@@ -62,9 +63,13 @@ impl World {
         let pointing = self.side(id, QuestId::Lantern) == SideStage::Accepted
             && self.items(id, ItemKind::Lantern) == 0;
         let text = if pointing {
-            "Bram's after a lantern? I've got one."
+            if self.items(id, ItemKind::Coin) < LANTERN_PRICE {
+                "A lantern for Bram? That's thirty coins, and you look a bit light. Sell me some hides or bones, and we'll get you there."
+            } else {
+                "Bram's after a lantern? About time. I've got one. Thirty coins."
+            }
         } else {
-            "Hey there. Got some good goods to sell, and I'll buy what you're carrying."
+            "There you are. Have a look, touching's free. And if that pack's heavy, I'll buy what's in it."
         };
         self.say_menu(
             id,
@@ -86,9 +91,9 @@ impl World {
         let pointing = self.side(id, QuestId::Lantern) == SideStage::Accepted
             && self.items(id, ItemKind::Lantern) == 0;
         let text = if pointing {
-            "The lantern is on the counter. Have a look."
+            "The lantern's right there, by the meat. Careful, it's the good one."
         } else {
-            "Have a look."
+            "Take your time. It all looks better in this light."
         };
         let ring = self.progress(id, QuestId::Thane);
         let takes_ring = ring.stage == SideStage::Done && ring.step == RING_KEPT;

@@ -11,7 +11,7 @@ impl World {
             id,
             npc_id,
             "Maren",
-            "It is all here, as you left it.",
+            "It's all here, just as you left it. I count everything twice.",
             &["Goodbye."],
         );
         if let Some(dialogue) = self

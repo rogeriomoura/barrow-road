@@ -2,6 +2,7 @@ pub(crate) mod barrow;
 pub(crate) mod bram;
 pub(crate) mod carter;
 pub(crate) mod forge;
+pub(crate) mod hints;
 pub(crate) mod marshal;
 pub(crate) mod seal;
 pub(crate) mod square;
@@ -97,30 +98,23 @@ impl World {
         self.say_menu(id, thanks.npc, thanks.name, thanks.text, &["Goodbye."]);
     }
 
-    /// Quest coins go into the pack, or to the ground at the player's feet
-    /// when it is full, so a reward is never lost.
     pub(crate) fn pay(&mut self, id: u64, coins: u32) {
-        if self.can_fit(id, ItemKind::Coin, coins, 0, 0) {
-            self.give(id, ItemKind::Coin, coins);
-        } else if let Some(at) = self.players.get(&id).map(|player| (player.x, player.y)) {
-            self.lay_loot(id, at, ItemKind::Coin, coins);
-            self.log(
-                id,
-                Channel::System,
-                "Your pack is full. The coins are at your feet.",
-            );
-        }
+        self.hand_over(
+            id,
+            ItemKind::Coin,
+            coins,
+            "Your pack is full. The coins are at your feet.",
+        );
     }
 
-    pub(crate) fn lend(&mut self, id: u64, quest: QuestId, tool: ItemKind) -> Lend {
-        self.set_side(id, quest, SideStage::Accepted);
-        if self.items(id, tool) > 0 {
-            return Lend::HadOne;
-        }
-        if self.give(id, tool, 1) {
-            Lend::Given
-        } else {
-            Lend::NoRoom
+    /// Something given goes into the pack, or to the ground at the player's
+    /// feet when it is full, so it is never lost. `dropped` says so.
+    pub(crate) fn hand_over(&mut self, id: u64, kind: ItemKind, count: u32, dropped: &str) {
+        if self.can_fit(id, kind, count, 0, 0) {
+            self.give(id, kind, count);
+        } else if let Some(at) = self.players.get(&id).map(|player| (player.x, player.y)) {
+            self.lay_loot(id, at, kind, count);
+            self.log(id, Channel::System, dropped);
         }
     }
 
@@ -219,12 +213,6 @@ impl World {
             }
         }
     }
-}
-
-pub(crate) enum Lend {
-    Given,
-    HadOne,
-    NoRoom,
 }
 
 pub(crate) fn fresh_journal() -> Vec<QuestProgress> {

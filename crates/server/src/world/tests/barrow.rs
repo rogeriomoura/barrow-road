@@ -66,7 +66,7 @@ fn the_barrow_arc_plays_from_the_bones_to_the_ring() {
         &[QuestId::Locket, QuestId::Herbs, QuestId::Waystone],
     );
     talk_to(&mut world, id, ID_WILLA);
-    assert!(said(&world, id).contains("draught is finished"));
+    assert!(said(&world, id).contains("draught worked"));
 
     talk_to(&mut world, id, ID_OSS);
     pick(&mut world, id, "How many?");
@@ -92,7 +92,7 @@ fn the_barrow_arc_plays_from_the_bones_to_the_ring() {
     assert_eq!(count(&world, id, ItemKind::Bone), 0);
 
     talk_to(&mut world, id, ID_PELLIN);
-    assert!(said(&world, id).contains("Sela needs copper ore"));
+    assert!(said(&world, id).contains("short of copper ore"));
     mark(&mut world, id, QuestId::Quarry, SideStage::Done);
     talk_to(&mut world, id, ID_PELLIN);
     pick(&mut world, id, "Can it be woken?");

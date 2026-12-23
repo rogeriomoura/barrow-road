@@ -20,12 +20,12 @@ impl World {
         }
         let (text, options): (&str, &[&str]) = if carter.stage == SideStage::Accepted {
             (
-                "Vask didn't come home. You have that look about you.",
+                "Vask didn't come home. And here you are, with that look on you.",
                 &[SOLD, "Not now."],
             )
         } else {
             (
-                "Carts in, carts out. Mind the wheels.",
+                "Carts in, carts out. Mind your feet. The wheels don't.",
                 &["Is this your yard?", "Not now."],
             )
         };
@@ -39,7 +39,7 @@ impl World {
             id,
             npc_id,
             "Ansel",
-            "A cart's worth every month until it's square. I keep the tally where Nell can read it.",
+            "A cart's worth every month until it's square. Nell checks my sums. She's found two mistakes already, both in my favour.",
             &["Goodbye."],
         );
     }
@@ -60,28 +60,28 @@ impl World {
                 id,
                 npc_id,
                 "Ansel",
-                "Past the gate, by the fence. I count the loads and chalk the tally.",
+                "The yard's past the gate, by the fence. I count the loads and chalk the tally. It's exactly as exciting as it sounds.",
                 &["Goodbye."],
             ),
             SOLD if self.may_confront(id) => self.say_menu(
                 id,
                 npc_id,
                 "Ansel",
-                "They paid. The carts were going to roll anyway.",
+                "They paid. The carts were going to roll anyway. That's what I told myself. I told myself that a lot.",
                 &[if met_thane { LAMP } else { WANTED }, "Not now."],
             ),
             WANTED if self.may_confront(id) => self.say_menu(
                 id,
                 npc_id,
                 "Ansel",
-                "What's under the mound. A dealer downriver called Teasel buys it by weight. I never went in.",
+                "What's under the mound. A dealer downriver called Teasel buys it by weight. I never went in. I only told them when.",
                 ends,
             ),
             LAMP if self.may_confront(id) && met_thane => self.say_menu(
                 id,
                 npc_id,
                 "Ansel",
-                "Then he was awake. I held the lamp at the door. I never went in. It all went downriver, to a dealer called Teasel.",
+                "Then he was awake. I held the lamp at the door. I never went in, but I heard the spades. It all went downriver, to a dealer called Teasel.",
                 ends,
             ),
             "I'm turning you in." if self.may_confront(id) => {
@@ -99,7 +99,7 @@ impl World {
                     id,
                     npc_id,
                     "Ansel",
-                    "All of it? It'll take years. Then it takes years. Tell the Marshal I said so.",
+                    "All of it? That'll take years. No. You're right. Then it takes years. Tell the Marshal I said so.",
                     &["Goodbye."],
                 );
             }
@@ -117,19 +117,19 @@ impl World {
         let carter = self.progress(id, QuestId::Carter);
         Some(match (carter.stage, carter.step) {
             (SideStage::NotStarted, _) => menu(
-                "Those orders are in Ansel's hand. Somebody has to say it to him.",
+                "Those orders are in Ansel's hand. Somebody ought to say it to his face, and he won't hear it from me.",
                 &["I'll talk to Ansel.", "Not now."],
             ),
             (SideStage::Accepted, TURNED_IN) => menu(
-                "Ansel walked in and sat down. He said you sent him.",
+                "Ansel walked in and sat down. Didn't say much. Said you'd sent him.",
                 &["I did.", "Not now."],
             ),
             (SideStage::Accepted, PAID_BACK) => menu(
-                "Ansel stood in the square and told everyone. That was your doing?",
+                "Ansel stood up in the square and told everyone. It took him three tries. Was that your doing?",
                 &["He's paying it back.", "Not now."],
             ),
             (SideStage::Accepted, _) => menu(
-                "Ansel is by the well. Bring him to me, or don't.",
+                "Have you talked to Ansel? He's out there in the square, pretending to count wheels.",
                 &["Goodbye."],
             ),
             (SideStage::Done, _) => return None,
@@ -144,7 +144,7 @@ impl World {
                 self.set_side(id, QuestId::Carter, SideStage::Accepted);
                 self.marshal_says(
                     id,
-                    "By the well, most days. Hear him out first.",
+                    "He's in the square, most days. Hear him out before you decide anything.",
                     &["Goodbye."],
                 );
             }
@@ -162,7 +162,7 @@ impl World {
         if warden && !self.grant_quiet(id, ItemKind::Mail, 1, WARDEN_TIER, WARDEN_GRADE) {
             self.marshal_says(
                 id,
-                "There's a steel coat here for the warden. Make room in your pack for it.",
+                "There's a steel coat here for the warden, and you've nowhere to put it. Make some room in your pack.",
                 &["Goodbye."],
             );
             return;
@@ -178,9 +178,9 @@ impl World {
             );
         }
         let text = if warden {
-            "The road's clear. Properly, this time. Take the coat, warden. Steel, like the blade."
+            "The road's clear. Properly, this time. And take the coat, warden. Steel, to go with the blade."
         } else {
-            "The road's clear. Properly, this time."
+            "The road's clear. Properly, this time. I might sleep tonight. Here, you've earned this."
         };
         self.marshal_says(id, text, &["Goodbye."]);
     }

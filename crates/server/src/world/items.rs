@@ -851,7 +851,7 @@ fn food_slot(slots: &[Option<Stack>; SLOTS]) -> Option<(usize, ItemKind)> {
     })
 }
 
-fn meal_of(kind: ItemKind) -> i32 {
+pub(crate) fn meal_of(kind: ItemKind) -> i32 {
     match kind {
         ItemKind::Meat => MEAL,
         ItemKind::CookedFish => COOKED,

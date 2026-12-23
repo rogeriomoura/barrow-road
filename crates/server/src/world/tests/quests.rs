@@ -396,7 +396,7 @@ fn sela_pays_more_for_an_iron_blade() {
         .as_ref()
         .unwrap()
         .text
-        .contains("Bronze will not hold"));
+        .contains("Blacksmithing 15"));
     give(&mut world, id, 0, ItemKind::Blade, 1, 1, 2);
     speak(&mut world, id, ID_SELA);
     world.choose(id, 0);
@@ -453,5 +453,5 @@ fn a_full_pack_refuses_the_lesson_materials() {
         .as_ref()
         .unwrap()
         .text
-        .contains("pack is full"));
+        .contains("pack's full"));
 }

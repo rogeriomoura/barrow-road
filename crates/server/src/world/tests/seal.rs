@@ -210,7 +210,7 @@ fn the_seal_arc_plays_from_the_mark_to_the_carter() {
     assert_eq!(count(&world, id, ItemKind::Coin), 155 + 80);
     assert_eq!(count(&world, id, ItemKind::Mail), 0);
     talk_to(&mut world, id, ID_MARSHAL);
-    assert_eq!(said(&world, id), "Rest while you can.");
+    assert!(said(&world, id).contains("Rest while you can."));
     assert!(sees(&mut world, id, ID_ANSEL));
 }
 
@@ -244,7 +244,7 @@ fn a_lost_seal_is_made_good_with_a_rubbing_once_there_is_room() {
 
     bank(&mut world, id, ItemKind::Rubbing);
     talk_to(&mut world, id, ID_MARSHAL);
-    assert!(said(&world, id).contains("strongbox"));
+    assert!(said(&world, id).contains("Maren's bank"));
     assert!(!offers(&world, id, "I don't have the seal."));
     let player = world.players.get_mut(&id).unwrap();
     player.slots[4] = player.bank.pop();
@@ -347,7 +347,7 @@ fn the_ledger_waits_for_its_reader_alone_until_it_is_taken() {
     world.step();
     assert_eq!(ledgers(&world), 0);
     talk_to(&mut world, id, ID_BRAM);
-    assert!(said(&world, id).contains("in the bank"));
+    assert!(said(&world, id).contains("not save it"));
 }
 
 #[test]
@@ -366,7 +366,7 @@ fn the_cart_days_are_asked_once_each_and_kept_in_the_save() {
     talk_to(&mut world, id, ID_MARSHAL);
     assert_eq!(
         said(&world, id),
-        "Somebody knows. Still to ask: Rowan, Ansel."
+        "Somebody knows something. You've still to ask Rowan and Ansel. If it's dark, knock."
     );
 }
 
@@ -525,7 +525,7 @@ fn vask_and_his_men_die_for_good() {
     world.step();
     assert!(dropped(&world, ItemKind::Orders).is_none());
     talk_to(&mut world, id, ID_MARSHAL);
-    assert!(said(&world, id).contains("strongbox"));
+    assert!(said(&world, id).contains("Maren's bank"));
 }
 
 /// One whole ambush fought through the tick, eating when low. Gives the fish
@@ -758,7 +758,7 @@ fn brams_letter_goes_to_tam_and_her_reply_comes_back() {
     assert_eq!(count(&world, id, ItemKind::Letter), 0);
     assert_eq!(count(&world, id, ItemKind::Coin), 15 + 25);
     talk_to(&mut world, id, ID_BRAM);
-    assert!(said(&world, id).contains("stays lit"));
+    assert!(said(&world, id).contains("Still lit"));
 }
 
 #[test]
