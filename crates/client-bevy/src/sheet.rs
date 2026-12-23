@@ -149,13 +149,15 @@ pub(crate) fn take_sheet(plan: SheetPlan) {
     let mut studio = Studio::open((size.x, size.y), |app| {
         app.add_plugins(models_plugin)
             .insert_resource(ClearColor(Color::srgb_u8(112, 128, 132)))
-            .insert_resource(stage::shade());
+            .insert_resource(stage::shade())
+            .insert_resource(stage::shadow_map());
     });
     let target = studio.target();
     let tilt = Quat::from_rotation_x(-0.32);
     let world = studio.world();
     world.spawn((
         Camera3d::default(),
+        IsDefaultUiCamera,
         stage::TONES,
         target,
         Projection::Orthographic(OrthographicProjection {
@@ -167,14 +169,14 @@ pub(crate) fn take_sheet(plan: SheetPlan) {
         }),
         Transform::from_translation(tilt * Vec3::Z * 20.0).with_rotation(tilt),
     ));
-    world.spawn(stage::sun());
+    world.spawn(stage::sun(stage::ONTO_MODELS));
     let mut count = 0;
     for (row, name) in plan.kinds.iter().enumerate() {
         for (column, (clip, moment, turn)) in poses(name).into_iter().enumerate() {
             let (model, outfit) = look_of(name);
             let clip = match clip {
-                "idle" if outfit.armed => "idle_armed",
-                "walk" if outfit.armed => "walk_armed",
+                "idle" => outfit.grip.idle(),
+                "walk" => outfit.grip.walk(),
                 clip => clip,
             };
             let across = (column as f32 + 0.5) * cell - span.x / 2.0;
@@ -204,5 +206,118 @@ pub(crate) fn take_sheet(plan: SheetPlan) {
     if !ready || !studio.save(&plan.path) {
         eprintln!("The models did not load in time.");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    use serde_json::Value;
+
+    use super::*;
+
+    const PLAYERS: [&str; 11] = [
+        "player", "blade", "woman", "elder", "copper", "iron", "steel", "archer", "chopping",
+        "mining", "fishing",
+    ];
+    const KINDS: [&str; 30] = [
+        "marshal",
+        "townsfolk",
+        "miller",
+        "shop",
+        "apothecary",
+        "hermit",
+        "scout",
+        "priest",
+        "woodcutter",
+        "mason",
+        "fisher",
+        "grovehand",
+        "quarryhand",
+        "pondhand",
+        "banker",
+        "wolf",
+        "bandit",
+        "captain",
+        "boar",
+        "rat",
+        "skeleton",
+        "fox",
+        "dire wolf",
+        "bandit brute",
+        "bear",
+        "barrow spider",
+        "barrow wight",
+        "hollow thane",
+        "carter",
+        "lieutenant",
+    ];
+
+    /// The names a model file gives its meshes and its clips.
+    fn names(file: &str) -> (HashSet<String>, HashSet<String>) {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models");
+        let bytes = std::fs::read(folder.join(format!("{file}.glb"))).expect("the model file");
+        let long = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+        let gltf: Value = serde_json::from_slice(&bytes[20..20 + long]).expect("its description");
+        let list = |key: &str| {
+            let all = gltf[key].as_array().into_iter().flatten();
+            all.filter_map(|thing| Some(thing["name"].as_str()?.to_string()))
+                .collect()
+        };
+        (list("meshes"), list("animations"))
+    }
+
+    fn assert_dressed(name: &str, meshes: &HashSet<String>, outfit: &Outfit) {
+        for part in &outfit.parts {
+            let whole = format!("{part}:");
+            assert!(
+                meshes.iter().any(|mesh| mesh.starts_with(&whole)),
+                "{name} wears {part}, which nobody has sculpted"
+            );
+        }
+        for (paint, _) in outfit
+            .paints
+            .iter()
+            .filter(|(paint, _)| paint.contains(':'))
+        {
+            assert!(meshes.contains(*paint), "{name} paints {paint}");
+        }
+    }
+
+    #[test]
+    fn everyone_has_a_model_with_every_part_and_movement() {
+        for name in PLAYERS.into_iter().chain(KINDS) {
+            let (model, outfit) = look_of(name);
+            let (meshes, clips) = names(model.file);
+            assert_dressed(name, &meshes, &outfit);
+            let moves = poses(name).map(|(clip, ..)| match clip {
+                "idle" => outfit.grip.idle(),
+                "walk" => outfit.grip.walk(),
+                other => other,
+            });
+            for clip in moves.into_iter().chain(["hit", "die"]) {
+                assert!(clips.contains(clip), "{name} has no clip {clip}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_player_can_be_dressed() {
+        let (meshes, _) = names("human");
+        for body in [BodyKind::Male, BodyKind::Female] {
+            for hair in HairStyle::ALL {
+                for face in FaceStyle::ALL {
+                    let look = Appearance {
+                        body,
+                        hair,
+                        face,
+                        ..Appearance::default()
+                    };
+                    assert_dressed("a player", &meshes, &player_look(look, Kit::default()));
+                }
+            }
+        }
     }
 }

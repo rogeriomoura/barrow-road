@@ -16,13 +16,28 @@ const WOOD: u32 = 0x7a5a3a;
 const STEEL: u32 = 0x9aa3aa;
 
 /// The models that come in full, one file each.
-pub(crate) const BEASTS: [&str; 1] = ["wolf"];
+pub(crate) const BEASTS: [&str; 7] = ["wolf", "dire_wolf", "fox", "boar", "rat", "bear", "spider"];
 
 /// The model file an actor uses, with how large it stands.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(crate) struct Model {
     pub(crate) file: &'static str,
     pub(crate) size: f32,
+}
+
+impl Model {
+    /// How far its walk carries it in a second at full size, in tiles: twice
+    /// the reach of a step over the time the foot is down (`art/people.py`,
+    /// `art/beasts.py`).
+    pub(crate) fn stride(&self) -> f32 {
+        match self.file {
+            "human" => 1.29,
+            "fox" => 1.24,
+            "boar" => 1.2,
+            "rat" | "spider" => 0.88,
+            _ => 1.33,
+        }
+    }
 }
 
 /// The parts an actor shows and their paints. A model that comes in full,
@@ -32,7 +47,35 @@ pub(crate) struct Outfit {
     pub(crate) parts: Vec<&'static str>,
     pub(crate) paints: Vec<(&'static str, u32)>,
     pub(crate) head: Vec3,
-    pub(crate) armed: bool,
+    pub(crate) grip: Grip,
+}
+
+/// How the right hand carries what it holds. Standing and walking have a
+/// clip for each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Grip {
+    #[default]
+    Empty,
+    Weapon,
+    Tool,
+}
+
+impl Grip {
+    pub(crate) fn idle(self) -> &'static str {
+        match self {
+            Grip::Empty => "idle",
+            Grip::Weapon => "idle_armed",
+            Grip::Tool => "idle_tool",
+        }
+    }
+
+    pub(crate) fn walk(self) -> &'static str {
+        match self {
+            Grip::Empty => "walk",
+            Grip::Weapon => "walk_armed",
+            Grip::Tool => "walk_tool",
+        }
+    }
 }
 
 impl Outfit {
@@ -94,7 +137,14 @@ impl Outfit {
     }
 
     fn mail(&mut self, metal: u32, edge: u32) -> &mut Self {
-        self.wear("mail", &[("mail:metal", metal), ("mail:edge", edge)])
+        self.wear(
+            "mail",
+            &[
+                ("mail:metal", metal),
+                ("mail:plate", metal),
+                ("mail:edge", edge),
+            ],
+        )
     }
 
     fn helm(&mut self, metal: u32, crest: Option<u32>) -> &mut Self {
@@ -107,12 +157,12 @@ impl Outfit {
     }
 
     fn blade(&mut self, part: &'static str, metal: u32, fitting: u32) -> &mut Self {
-        self.armed = true;
+        self.grip = Grip::Weapon;
         self.wear(part, &[("metal", metal), ("fitting", fitting)])
     }
 
     fn hold(&mut self, part: &'static str) -> &mut Self {
-        self.armed = true;
+        self.grip = Grip::Tool;
         self.wear(part, &[])
     }
 

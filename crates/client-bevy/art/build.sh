@@ -7,9 +7,9 @@ cd "$(dirname "$0")"
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 [ $# -gt 0 ] || set -- $(sed -n 's/^    "\([a-z_]*\)": .*# model$/\1/p' build.py)
-printf '%s\n' "$@" | xargs -P 5 -I NAME sh -c '
-    blender -b --factory-startup --python-exit-code 1 -P build.py -- NAME ${PREVIEW:+--preview "$PREVIEW"} >"$0/NAME" 2>&1 || {
-        grep -v "^Saved\|^Fra\|INFO" "$0/NAME" | tail -20
+printf '%s\n' "$@" | xargs -P 5 -n 1 sh -c '
+    blender -b --factory-startup --python-exit-code 1 -P build.py -- "$1" ${PREVIEW:+--preview "$PREVIEW"} >"$0/$1" 2>&1 || {
+        grep -v "^Saved\|^Fra\|INFO" "$0/$1" | tail -20
         exit 255
     }
-    grep "^MODEL\|not valid" "$0/NAME"' "$logs"
+    grep "^MODEL\|not valid" "$0/$1"' "$logs"

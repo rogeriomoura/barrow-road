@@ -387,8 +387,9 @@ def material(name):
     return found
 
 
-def bake(rig, name, clay, mat, h=0.008, tris=1500, bones=None, soft=0.016, sharp=None, shadow=0.5):
-    """Turns clay into a skinned mesh object called `name`."""
+def cast(name, clay, mat, h=0.008, tris=1500, sharp=None, shadow=0.5):
+    """Turns clay into a coloured mesh object called `name`, and returns it
+    with its points."""
     points, faces = clay.surface(h)
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(points.tolist(), [], faces)
@@ -433,8 +434,14 @@ def bake(rig, name, clay, mat, h=0.008, tris=1500, bones=None, soft=0.016, sharp
     mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), dtype=bool))
     if sharp is not None:
         mesh.set_sharp_from_angle(angle=np.radians(sharp))
+    return thing, p
 
-    names, w = rig.weights(p, bones, soft)
+
+def bake(rig, name, clay, mat, h=0.008, tris=1500, bones=None, soft=0.016, sharp=None, shadow=0.5, weigh=None):
+    """Casts clay and hangs it on a rig. Weights come from the nearest
+    `bones`, or from `weigh(points)` as (names, rows)."""
+    thing, p = cast(name, clay, mat, h, tris, sharp, shadow)
+    names, w = weigh(p) if weigh else rig.weights(p, bones, soft)
     for row, bone in enumerate(names):
         group = thing.vertex_groups.new(name=bone)
         for i in np.nonzero(w[row])[0]:

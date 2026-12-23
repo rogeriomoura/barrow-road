@@ -4,8 +4,6 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from clay import linear
-
 
 def light(strength, energy_dir):
     lamp = bpy.data.lights.new("sun", "SUN")
@@ -17,7 +15,7 @@ def light(strength, energy_dir):
     return thing
 
 
-def sheet(path, views, size=(1600, 1000), hide=(), columns=4, tints=None):
+def sheet(path, views, size=(1600, 1000), columns=4):
     """`views` are (clip or None, moment 0..1, yaw degrees). Poses are rendered
     one at a time and tiled left to right."""
     scene = bpy.context.scene
@@ -34,24 +32,9 @@ def sheet(path, views, size=(1600, 1000), hide=(), columns=4, tints=None):
     extra.append(camera)
     scene.camera = camera
     camera.data.lens = 85
-    for thing in bpy.data.objects:
-        if thing.type == "MESH":
-            thing.hide_render = thing.name in hide
-    for name, color in (tints or {}).items():
-        paint = bpy.data.materials.get(name)
-        if paint is None:
-            continue
-        nodes, links = paint.node_tree.nodes, paint.node_tree.links
-        shader = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
-        source = next(node for node in nodes if node.type == "VERTEX_COLOR")
-        mult = nodes.new("ShaderNodeVectorMath")
-        mult.operation = "MULTIPLY"
-        mult.inputs[1].default_value = linear(color)
-        links.new(source.outputs["Color"], mult.inputs[0])
-        links.new(mult.outputs[0], shader.inputs["Base Color"])
     rig = next(thing for thing in bpy.data.objects if thing.type == "ARMATURE")
     corners = np.array([thing.matrix_world @ Vector(c) for thing in bpy.data.objects
-                        if thing.type == "MESH" and not thing.hide_render for c in thing.bound_box])
+                        if thing.type == "MESH" for c in thing.bound_box])
     lo, hi = corners.min(axis=0), corners.max(axis=0)
     centre, reach = Vector((lo + hi) / 2), float(np.linalg.norm(hi - lo))
     rows = -(-len(views) // columns)

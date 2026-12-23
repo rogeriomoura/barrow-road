@@ -1,7 +1,7 @@
 //! Rendering to a picture with no window: the app is stepped by hand, and
 //! every frame is waited for.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bevy::app::SubApps;
@@ -111,8 +111,8 @@ impl Studio {
         let _ = std::fs::remove_file(path);
         self.world()
             .spawn(Screenshot::image(image))
-            .observe(save_to_disk(path.to_string()));
-        let path = path.to_string();
+            .observe(save_to_disk(PathBuf::from(path)));
+        let path = PathBuf::from(path);
         self.run_until(move |_| std::fs::metadata(&path).is_ok_and(|file| file.len() > 0))
     }
 }

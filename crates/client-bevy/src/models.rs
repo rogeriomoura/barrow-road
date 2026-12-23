@@ -66,6 +66,8 @@ pub(crate) struct Body {
 #[derive(Component)]
 struct Awaited;
 
+type Unformed = (Without<Body>, Without<Awaited>);
+
 pub(crate) fn models_plugin(app: &mut App) {
     app.init_resource::<Library>()
         .add_systems(Startup, fetch)
@@ -129,7 +131,7 @@ fn unpack(
 fn embody(
     mut commands: Commands,
     library: Res<Library>,
-    waiting: Query<(Entity, &Model), (Without<Body>, Without<Awaited>)>,
+    waiting: Query<(Entity, &Model), Unformed>,
 ) {
     for (actor, model) in &waiting {
         let Some(loaded) = library.ready.get(model.file) else {
@@ -195,7 +197,7 @@ fn take_shape(
 /// How each paint takes the light, as metalness and roughness.
 fn finish(paint: &str) -> (&'static str, f32, f32) {
     match paint {
-        "metal" | "steel" | "crest" | "brass" | "edge" => ("metal", 0.45, 0.38),
+        "metal" | "plate" | "steel" | "crest" | "brass" | "edge" => ("metal", 0.45, 0.38),
         "eye" | "wet" => ("wet", 0.0, 0.18),
         "skin" => ("skin", 0.0, 0.62),
         "leather" | "belt" | "hide" => ("leather", 0.0, 0.66),
@@ -260,10 +262,10 @@ fn act(
     library: Res<Library>,
 ) {
     for (model, acting, body) in &actors {
-        let found = library.ready.get(model.file).and_then(|loaded| {
-            let plain = acting.clip.trim_end_matches("_armed");
-            loaded.clips.get(acting.clip).or(loaded.clips.get(plain))
-        });
+        let found = library
+            .ready
+            .get(model.file)
+            .and_then(|loaded| loaded.clips.get(acting.clip));
         let (Some(&(node, seconds)), Ok((mut player, mut fades))) =
             (found, players.get_mut(body.player))
         else {
