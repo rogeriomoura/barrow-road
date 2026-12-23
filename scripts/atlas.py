@@ -19,13 +19,13 @@ OUT = ROOT / "target" / "atlas"
 WORLD = ROOT / "crates" / "server" / "src" / "world"
 SPOKEN = [
     *sorted((WORLD / "quests").glob("*.rs")),
-    *(WORLD / name for name in ("dialogue.rs", "shop.rs", "bank.rs", "schedule.rs", "meetings.rs")),
+    *(WORLD / name for name in ("dialogue.rs", "shop.rs", "bank.rs", "schedule.rs", "meetings.rs", "combat.rs")),
 ]
 LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
 HOLE = re.compile(r"\{[^{}]*\}")
 PROSE = re.compile(r"^[A-Z{].*(\s.*|[.?!])$")
 # Files whose other prose is about counters and boxes, not something said.
-PLAIN = {"shop.rs", "bank.rs", "schedule.rs", "meetings.rs"}
+PLAIN = {"shop.rs", "bank.rs", "schedule.rs", "meetings.rs", "combat.rs"}
 SYSTEM = "Channel::System"
 # A format string with less wording than this would match almost any line.
 LEAST = 6
@@ -60,7 +60,7 @@ def literals():
                 continue
             for found in LITERAL.finditer(line):
                 text = found.group(1).replace('\\"', '"')
-                if PROSE.match(text) and " " in text:
+                if PROSE.match(text):
                     yield text, f"{path.relative_to(ROOT)}:{number}", told
 
 
@@ -89,7 +89,7 @@ def locate(server):
     sources, loose = {}, []
     for text, where, told in literals():
         parts = HOLE.split(text)
-        if len("".join(parts).strip()) < LEAST:
+        if len(parts) > 1 and len("".join(parts).strip()) < LEAST:
             continue
         shape = re.compile(".+?".join(re.escape(part) for part in parts) + r"\Z", re.S)
         hits = [text] if len(parts) == 1 and text in lines else [line for line in lines if shape.match(line)]
@@ -97,7 +97,7 @@ def locate(server):
             sources.setdefault(line, [])
             if where not in sources[line]:
                 sources[line].append(where)
-        if not hits and not told:
+        if not hits and not told and " " in text:
             loose.append({"text": text, "at": where})
     return sources, loose
 

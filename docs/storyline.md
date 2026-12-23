@@ -640,6 +640,9 @@ Paths are in the Cargo workspace: the server is `crates/server`, the client is
       someone should buy it, that keeper's `buys` list in `SHOPKEEPERS` (`world/shop.rs`). Foods also need `meal_of`, `food_name`, `food_slot`, and
       the eat arm in `use_slot`. A new `Recipe` needs an arm in `World::make` and a client
       menu entry.
+- [ ] Add its scenes to `tests/scenes.rs`, any step done out in the world to `deeds` in
+      `tests/atlas.rs`, and its id to `ARCS` in `scripts/atlas.py`, so the quest atlas
+      shows it.
 - [ ] Add tests in `tests/` (see `tests/forge.rs`: a playthrough, prerequisite gating, a
       save round trip mid-quest).
 - [ ] Old saves must still load: `tests/forge.rs` loads a real 12-quest save from

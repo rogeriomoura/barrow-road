@@ -491,6 +491,10 @@ fn bandits_seal() -> Vec<Scene> {
         carter(ID_MARSHAL, "You turned Ansel in", TURNED_IN),
         carter(ID_MARSHAL, "You let Ansel pay it back", PAID_BACK),
         warden("You turned Ansel in, and you are the warden", TURNED_IN),
+        warden(
+            "You let Ansel pay it back, and you are the warden",
+            PAID_BACK,
+        ),
         warden("You are the warden, with no room for the coat", TURNED_IN).full_pack(),
         Scene::after(Carter, ID_ANSEL, "Afterwards, if Ansel is paying it back").step(PAID_BACK, 0),
         Scene::offer(Letter, ID_BRAM, "The camp is lit"),

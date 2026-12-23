@@ -147,7 +147,7 @@ kill $SERVER_PID
 
 ## The quest atlas
 
-`python3 scripts/atlas.py --open` builds `target/atlas/index.html`: a map of the valley with every quest's steps on it, the quest lines, and the full script of every conversation with the file and line of each piece of text. Use it to read or review dialogue. Nothing in it is written by hand: the ignored test `write_atlas` in `crates/server/src/world/tests/atlas.rs` talks to everyone through the real dialogue rules and takes every option, and its namesake in the client writes the map colours and tracker lines.
+`python3 scripts/atlas.py --open` builds `target/atlas/index.html`: a map of the valley with every quest's steps on it, the quest lines, and the full script of every conversation with the file and line of each line of dialogue. Use it to read or review dialogue. Nothing in it is written by hand: the ignored test `write_atlas` in `crates/server/src/world/tests/atlas.rs` talks to everyone through the real dialogue rules and takes every option, and its namesake in the client writes the map colours and tracker lines.
 
 - A new quest, or a new thing a person says in a new situation, needs a row in `tests/scenes.rs` (who is spoken to, what the player has done and carries). A step done out in the world is a `deed` in `tests/atlas.rs`. Also place the quest in `ARCS` in `scripts/atlas.py`, which stops if one is missing.
 - `every_quest_can_be_talked_through_from_its_offer_to_its_end` runs with the other tests and fails if any quest has no scenes that take it and finish it.
