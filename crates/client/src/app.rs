@@ -289,8 +289,11 @@ impl App {
         self.saw_shop = trading;
     }
 
+    /// None before there is a window, and while it is minimized.
     pub(crate) fn frame_size(&self) -> Option<FrameSize> {
-        let screen = self.screen?;
+        let screen = self
+            .screen
+            .filter(|screen| screen.width.min(screen.height) > 0)?;
         Some(frame_size(
             screen.width,
             screen.height,

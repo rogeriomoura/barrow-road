@@ -314,6 +314,10 @@ const UPSCALE_THREADS: usize = 4;
 pub(crate) fn upscale(frame: &[u32], size: FrameSize, screen: &mut [u32]) {
     let (scale, wide) = (size.scale as usize, size.screen_w as usize);
     let width = size.width as usize;
+    if width * scale > wide || size.height * size.scale > size.screen_h {
+        screen.fill(BG);
+        return;
+    }
     let (above, below) = screen.split_at_mut(size.height as usize * scale * wide);
     below.fill(BG);
     let lines = (size.height as usize).div_ceil(UPSCALE_THREADS);

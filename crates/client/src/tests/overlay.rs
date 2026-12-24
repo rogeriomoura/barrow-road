@@ -82,3 +82,14 @@ fn upscale_repeats_pixels_and_clears_the_leftover_edge() {
     assert_eq!(&screen[5..10], &[1, 1, 2, 2, BG]);
     assert_eq!(&screen[10..15], &[BG; 5]);
 }
+
+#[test]
+fn a_window_with_no_room_is_painted_without_a_fuss() {
+    for (screen_w, screen_h, density) in [(0, 0, 1.0), (0, 800, 2.0), (1200, 0, 2.0), (1, 1, 2.0)] {
+        let size = frame_size(screen_w, screen_h, density, 0);
+        let frame = vec![1; (size.width * size.height) as usize];
+        let mut screen = vec![7; (screen_w * screen_h) as usize];
+        upscale(&frame, size, &mut screen);
+        assert!(screen.iter().all(|&pixel| pixel != 7));
+    }
+}

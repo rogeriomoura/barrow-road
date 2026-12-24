@@ -22,7 +22,7 @@ run() {
     local dims=${size% *} scale=${size#* }
     echo "== $name $dims scale $scale"
     "$bin/client" "B$name$scale" "127.0.0.1:$port" --shot "$out/$name-$scale.png" --size "$dims" \
-      --scale "$scale" --wait 1000 --bench "$frames" "$@" 2>/dev/null
+      --scale "$scale" "$@" --wait 1500 --bench "$frames" 2>/dev/null
   done
   kill $server
   wait $server 2>/dev/null

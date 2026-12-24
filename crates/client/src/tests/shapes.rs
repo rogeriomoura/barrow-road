@@ -1,5 +1,6 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use barrow_proto::casting::{Element, Shape};
 use barrow_proto::proto::{
     GroundItemView, ItemKind, QuestId, QuestStage, ResourceKind, ResourceView, SideStage,
 };
@@ -10,6 +11,7 @@ use crate::shapes::props::{
 };
 use crate::shapes::{lying, stirring, Finish};
 use crate::tests::{field_with_a_wall, shopper, side, tiny_world};
+use crate::view::Bolt;
 
 #[test]
 fn the_world_changes_only_after_a_quest_is_finished() {
@@ -162,4 +164,36 @@ fn only_what_a_fish_stirs_rides_on_the_water() {
     assert!(rings > 0);
     view.resources[0].tier = 1;
     assert!(afloat(&view) > rings, "an eel shows its back");
+}
+
+#[test]
+fn a_bolt_flies_shining_from_the_caster_to_its_foe_and_is_gone() {
+    let mut view = tiny_world();
+    let born = Instant::now();
+    view.npcs.clear();
+    view.bolts = vec![Bolt {
+        from: (2.0, 3.0),
+        target: Some(9),
+        to: (8.0, 3.0),
+        elements: vec![Element::Flame],
+        landed: true,
+        arc: false,
+        shape: Shape::Bolt,
+        born,
+    }];
+    let middle = |ms: u64| {
+        let pieces = stirring(&view, born + Duration::from_millis(ms), 0.0);
+        let east: Vec<f32> = pieces
+            .iter()
+            .filter(|piece| piece.finish == Finish::Shining)
+            .map(|piece| piece.points[0].0)
+            .collect();
+        (!east.is_empty()).then(|| east.iter().sum::<f32>() / east.len() as f32)
+    };
+    let (early, late) = (middle(60).unwrap(), middle(250).unwrap());
+    assert!(
+        2.0 < early && early + 1.0 < late && late < 9.0,
+        "{early} {late}"
+    );
+    assert_eq!(middle(5000), None);
 }

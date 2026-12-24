@@ -35,8 +35,12 @@ Linux)
 esac
 BARROW_TIME=12:00 BARROW_ADDR=127.0.0.1:$port BARROW_SAVES=$try/saves "./$server" &
 running=$!
+put_back() {
+    [ ! -d "$models.away" ] || mv "$models.away" "$models"
+    kill $running 2>/dev/null || true
+}
+trap put_back EXIT
 mv "$models" "$models.away"
-trap 'kill $running; mv "$models.away" "$models"' EXIT
 sleep 2
 "./$game" Ada 127.0.0.1:$port --size 960x600 --shot start.png
 for _ in $(seq 120); do
