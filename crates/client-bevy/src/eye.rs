@@ -2,7 +2,7 @@
 
 use barrow_proto::ground::foot_z;
 use bevy::camera::{CameraProjection, SubCameraView};
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::math::Vec3A;
 use bevy::prelude::*;
 
@@ -91,7 +91,7 @@ fn steer(
     mut eye: ResMut<Eye>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
-    drag: Res<AccumulatedMouseMotion>,
+    mut pointer: MessageReader<CursorMoved>,
     wheel: Res<AccumulatedMouseScroll>,
     time: Res<Time>,
 ) {
@@ -99,9 +99,10 @@ fn steer(
     let secs = time.delta_secs().min(0.1);
     let mut yaw = (held(KeyCode::ArrowRight) - held(KeyCode::ArrowLeft)) * TURN_PER_SEC * secs;
     let mut pitch = (held(KeyCode::ArrowUp) - held(KeyCode::ArrowDown)) * TILT_PER_SEC * secs;
+    let drag: Vec2 = pointer.read().filter_map(|moved| moved.delta).sum();
     if buttons.pressed(MouseButton::Middle) || buttons.pressed(MouseButton::Right) {
-        yaw += drag.delta.x * 0.006;
-        pitch += drag.delta.y * 0.005;
+        yaw += drag.x * 0.006;
+        pitch += drag.y * 0.005;
     }
     let lines = match wheel.unit {
         MouseScrollUnit::Line => wheel.delta.y,

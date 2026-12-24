@@ -9,6 +9,12 @@ new one can do everything it can.** One check comes first: run the trial on the 
 laptop a friend plays on. Everything below was measured on one Apple M4 Pro, and Bevy needs
 a working graphics card where our renderer needs none.
 
+Speed is not the reason. On this machine every row below, in either client, fits inside a
+60 Hz frame, and ours is faster standing still. The reason is what we would stop writing:
+rigged models, one movement blending into the next, shadows and lamps come with the engine,
+and the cost stays steadier when the view moves. The price is a program eleven times the
+size, a clean build four times as long, and most of the HUD to write again.
+
 ![The software client on the left, Bevy on the right](images/engines.jpg)
 
 Both were taken on one server, one tile apart; people had wandered between the two pictures.
@@ -77,8 +83,8 @@ write and maintain each of those.
   mix book, minimap, world map, right-click menus, quest marks, the start screen.
 - Sound. The mixer in `client/src/sound` does not touch the renderer and should move over.
 - Casting effects, statuses, fires that players light, things that quests change.
-- Doors, and lit windows. Ruins, racks, scaffolds and the barrow door are stand-in boulders,
-  the boat is not drawn, and every dropped item is the same small sack.
+- Doors, and lit windows. Ruins, racks and scaffolds are stand-in boulders, the boat and
+  the barrow door are not drawn, and every dropped item is the same small sack.
 - Fishing spots are not drawn, so there is nothing to see where one can fish.
 
 ## The other outcomes
@@ -91,7 +97,8 @@ write and maintain each of those.
 
 ## If the answer is yes
 
-1. Run the trial on a weak Windows laptop. Stop here if it cannot hold 30 frames a second.
+1. Run the trial on a weak Windows laptop, as below. Stop here if it cannot hold 30 frames a
+   second.
 2. Move the shared, engine-free parts of the client (sound, tracker text, item names) to a
    crate both clients use.
 3. Port the HUD a panel at a time, then casting and the places outside the town.
@@ -110,3 +117,24 @@ BARROW_DEV=1 BARROW_ADDR=127.0.0.1:7171 BARROW_SAVES=target/devsaves ./target/re
 
 Left click walks, fights, talks, mines and picks up. Arrow keys or a right drag turn the
 camera and the wheel zooms. Enter chats, number keys answer.
+
+What was tried by hand in a real window on the Mac: walking, talking, answering, chatting,
+mining, fighting a wolf, picking up a drop, turning by right drag, zooming, and clicking
+after a resize.
+
+## The weak laptop check
+
+The trial has never been compiled for Windows. Its lints cannot run from the Mac, because a
+dependency (`blake3`) needs Microsoft's assembler, so the first build there may turn up
+something to fix.
+
+1. On a Windows machine with Rust and the Visual Studio build tools:
+   `cargo build --release -p barrow-road -p barrow-bevy`.
+2. Copy `barrow-road.exe` and `bevy-client.exe` from `target\release` into one folder on the
+   laptop, and `crates\client-bevy\assets` beside them as `assets`.
+3. In PowerShell in that folder, start the server:
+   `$env:BARROW_ADDR='127.0.0.1:7171'; .\barrow-road.exe`
+4. In a second one: `.\bevy-client.exe Laptop 127.0.0.1:7171 --shot out.png --size 1600x1000 --bench 300`
+5. It passes if both means, `still` and `turning`, are under 33 ms. That leaves out putting
+   the picture on the screen, so also run `.\bevy-client.exe Laptop2 127.0.0.1:7171`, walk
+   about, and see that it feels smooth.
