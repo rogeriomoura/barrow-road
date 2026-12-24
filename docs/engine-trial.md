@@ -35,8 +35,8 @@ Both were taken on one server, one tile apart; people had wandered between the t
 - The interface of the software client, lent by `barrow_client::overlay`. Bevy hands it the
   window's events, and lays the picture it paints over the scene, with clear glass where no
   panel is. A change to a panel shows in both clients at once.
-- What lies about and what moves by itself: dropped items, spells, statuses, puddles and
-  fish are lent the same way, as triangles, and Bevy lights them and lets them cast shadows.
+- What lies about, what moves by itself and what quests change: dropped items, spells,
+  statuses, puddles, fish, the mill wheel, the waystone and the like are lent the same way, as triangles, and Bevy lights them and lets them cast shadows.
   The software client also says which lamps, windows, fires and lanterns burn.
 
 ![Beasts and people, each from four sides, walking, striking and fallen](images/models.jpg)
@@ -89,9 +89,6 @@ write and maintain each of those.
 
 ## What is missing before it could replace the software client
 
-- Things that quests change: the mill wheel, the sluice, the waystone, banners.
-- Ruins, racks and scaffolds are stand-in boulders; the boat and the barrow door are not
-  drawn.
 - The sun, the moon and the stars.
 
 ## The other outcomes

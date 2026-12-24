@@ -72,6 +72,33 @@ pub(crate) fn within_reach(px: i32, py: i32, at: (f32, f32), reach: i32) -> bool
     chebyshev(px, py, at.0.floor() as i32, at.1.floor() as i32) <= reach
 }
 
+/// What quests leave in the world, wherever it is, apart from the windows of
+/// the mill hall.
+pub(crate) fn lend_quest_changes(p: &mut Painter, you: Option<&SelfView>, time_secs: f32) {
+    let anywhere = i32::MAX;
+    draw_mill_wheel(p, you, time_secs, (0, 0), anywhere);
+    draw_sluice(p, SLUICE_AT.0, SLUICE_AT.1);
+    draw_waystone(p, WAYSTONE_AT.0, WAYSTONE_AT.1, false);
+    for change in you.map(world_changes).unwrap_or_default() {
+        draw_change(p, change);
+    }
+}
+
+fn draw_change(p: &mut Painter, change: WorldChange) {
+    let at = change_tile_f(change);
+    match change {
+        WorldChange::Lamp => draw_lamp_post(p, at.0, at.1),
+        WorldChange::Draught => draw_draught(p, at.0, at.1),
+        WorldChange::Locket => draw_locket_home(p, at.0, at.1),
+        WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
+        WorldChange::Ward => draw_waking_stone(p, at.0, at.1),
+        WorldChange::Sluice => draw_sluice_braces(p, at.0, at.1),
+        WorldChange::Banner => draw_town_banner(p, at.0, at.1),
+        WorldChange::Harvest => draw_harvest_yard(p),
+        WorldChange::Mill => {}
+    }
+}
+
 pub(crate) fn draw_quest_changes(p: &mut Painter, view: &View, player: (i32, i32), reach: i32) {
     let Some(you) = view.you.as_ref() else {
         return;
@@ -81,17 +108,10 @@ pub(crate) fn draw_quest_changes(p: &mut Painter, view: &View, player: (i32, i32
         if !within_reach(player.0, player.1, at, reach) {
             continue;
         }
-        match change {
-            WorldChange::Lamp => draw_lamp_post(p, at.0, at.1),
-            WorldChange::Mill => {}
-            WorldChange::Draught => draw_draught(p, at.0, at.1),
-            WorldChange::Locket => draw_locket_home(p, at.0, at.1),
-            WorldChange::Waymark => draw_waystone(p, at.0, at.1, true),
-            WorldChange::Ward => draw_waking_stone(p, at.0, at.1),
-            WorldChange::Sluice => draw_sluice_braces(p, at.0, at.1),
-            WorldChange::Harvest => draw_harvest_hall(p, view),
-            WorldChange::Banner => draw_town_banner(p, at.0, at.1),
+        if change == WorldChange::Harvest {
+            light_windows(p, view, MILL_HALL.0);
         }
+        draw_change(p, change);
     }
 }
 
@@ -447,9 +467,9 @@ fn draw_sluice_braces(p: &mut Painter, x: f32, y: f32) {
     }
 }
 
-/// The mill hall on a harvest night: lamplight in every window, lanterns by
-/// the door and sheaves against the wall.
-fn draw_harvest_hall(p: &mut Painter, view: &View) {
+/// Before the mill hall on a harvest night: lanterns by the door and sheaves
+/// against the wall.
+fn draw_harvest_yard(p: &mut Painter) {
     let ((x0, y0), (x1, y1)) = MILL_HALL;
     let mut z = f32::MIN;
     for x in x0..=x1 + 1 {
@@ -457,7 +477,6 @@ fn draw_harvest_hall(p: &mut Painter, view: &View) {
             z = z.max(corner_z(x, y));
         }
     }
-    light_windows(p, view, (x0, y0));
     let wall = y1 as f32 + 1.0;
     let wood = Paint::of(Material::Timber);
     for x in [x0 as f32 + 0.14, x0 as f32 + 0.86] {

@@ -12,6 +12,7 @@ use crate::render::light::Moment;
 use crate::render::loot::{draw_goods, loot_spots};
 use crate::render::materials::sample;
 use crate::render::painter::{Facet, Painter};
+use crate::render::props::{lend_quest_changes, world_changes, WorldChange, MILL_HALL};
 use crate::render::raster::Material;
 use crate::render::scenery::draw_resource;
 use crate::view::View;
@@ -94,7 +95,7 @@ pub(crate) fn lying(view: &View) -> Vec<Piece> {
     .collect()
 }
 
-/// Everything that moves by itself: spells, puddles, and the rings a
+/// Everything that moves by itself or that quests change: spells, puddles, and the rings a
 /// fish leaves on the water.
 pub(crate) fn stirring(view: &View, now: Instant, time_secs: f32) -> Vec<Piece> {
     let tick = view.tick();
@@ -104,6 +105,7 @@ pub(crate) fn stirring(view: &View, now: Instant, time_secs: f32) -> Vec<Piece> 
         }
     });
     let on_land = traced(false, |p| {
+        lend_quest_changes(p, view.you.as_ref(), time_secs);
         for mark in &view.marks {
             draw_puddle(p, mark.x, mark.y, time_secs);
         }
@@ -139,6 +141,10 @@ pub struct Burning {
 pub(crate) fn burning(view: &View, now: Instant, time_secs: f32) -> Burning {
     let mut lamps = Lamps::default();
     lamps.kindle(&mut recorder(), view, &Moment::of(view, now, time_secs));
+    let harvest = |you| world_changes(you).contains(&WorldChange::Harvest);
+    if view.you.as_ref().is_some_and(harvest) {
+        lamps.homes.push(MILL_HALL.0);
+    }
     Burning {
         flames: lamps.flames,
         homes: lamps.homes,

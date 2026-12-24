@@ -14,6 +14,7 @@ sys.dont_write_bytecode = True
 import beasts
 import clay
 import people
+import places
 import preview
 import props
 
@@ -26,7 +27,7 @@ MODELS = {
     "bear": beasts.bear,  # model
     "spider": beasts.spider,  # model
     "human": people.human,  # model
-    "props": props.everything,  # model
+    "props": lambda: (props.everything(), places.everything()),  # model
 }
 
 VIEWS = [(None, 0, 90), (None, 0, 35), ("walk", 0.2, 60), ("walk", 0.7, 60), ("attack", 0.25, 60), ("attack", 0.45, 60), ("die", 1.0, 60)]

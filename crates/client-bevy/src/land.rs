@@ -98,9 +98,7 @@ impl Shape<'_> {
         let steep = |d: f32, over: f32| (d / over).min(1.0);
         let cliff = steep(depth(x, y, |cx, cy| self.cliff(cx, cy)), 0.38) * (1.7 + rough * 0.8);
         let face = steep(depth(x, y, |cx, cy| valley.tile(cx, cy) == 'Q'), 0.3) * (1.2 + rough);
-        let mound = depth(x, y, |cx, cy| {
-            matches!(valley.tile(cx, cy), 'B' | 'b' | '@')
-        });
+        let mound = depth(x, y, |cx, cy| matches!(valley.tile(cx, cy), 'B' | 'b'));
         let mound = mound * (2.0 - mound) * (1.35 + rough * 0.25);
         let bed = steep(depth(x, y, |cx, cy| wet(valley, cx, cy)), 0.4) * -0.55;
         base + cliff + face + mound + bed
@@ -117,7 +115,8 @@ impl Shape<'_> {
             '#' if outside(valley, tx, ty) => FOREST,
             '#' | 'Q' => ROCK,
             'g' => 0x6b9a3f,
-            'B' | 'b' | '@' => 0x587f38,
+            '@' => 0x7c6648,
+            'B' | 'b' => 0x587f38,
             ',' => 0x94784f,
             '=' => 0xbb9a69,
             '+' => 0x8a8172,
@@ -143,7 +142,11 @@ impl Shape<'_> {
             sum += self.bare(x + dx + sway(salt), y + dy + sway(salt + 40));
         }
         let mut color = sum / 4.0;
-        let rock = ((slope - 0.9) / 0.8).clamp(0.0, 1.0);
+        let turf = matches!(
+            self.valley.tile(x.floor() as i32, y.floor() as i32),
+            'B' | 'b'
+        );
+        let rock = ((slope - 0.9) / 0.8).clamp(0.0, if turf { 0.15 } else { 1.0 });
         color = color.lerp(paint(ROCK), rock);
         let broad = noise(x * 0.35, y * 0.35, 31) - 0.5;
         let close = noise(x * 2.9, y * 2.9, 32) - 0.5;

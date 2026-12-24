@@ -2,6 +2,7 @@
 //! a sculpted prop set down on its tile.
 
 use std::collections::HashMap;
+use std::f32::consts::FRAC_PI_2;
 
 use barrow_proto::ground::{blocks, foot_z, rock_ore, tree_tier, ANVIL};
 use bevy::gltf::GltfMesh;
@@ -9,7 +10,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use crate::lamps::Awake;
-use crate::land::{bridge, ground_height, roll, BEYOND};
+use crate::land::{bridge, ground_height, roll, BEYOND, WATER};
 use crate::models::rgb;
 use crate::stage::{darkness, facing, spot};
 use crate::valley::{Mapped, Placed, Ticked, Valley};
@@ -203,6 +204,47 @@ impl Builder<'_, '_, '_> {
         }
     }
 
+    /// A broken wall, or the stump of a tower where four tiles of it meet.
+    fn ruin(&mut self, x: i32, y: i32) {
+        let ruin = |dx: i32, dy: i32| self.valley.tile(x + dx, y + dy) == 'R';
+        // The watchtower is of the town's own stone, the rest are older.
+        let tower = [(0, 0), (-1, 0), (0, -1), (-1, -1)]
+            .iter()
+            .any(|&(dx, dy)| {
+                ruin(dx, dy) && ruin(dx + 1, dy) && ruin(dx, dy + 1) && ruin(dx + 1, dy + 1)
+            });
+        let along_y = ruin(0, 1) || ruin(0, -1);
+        let along_x = ruin(1, 0) || ruin(-1, 0) || !along_y;
+        let kind = if x >= 40 && y <= 14 { "town" } else { "barrow" };
+        let at = middle(x, y);
+        if tower {
+            let tall = Vec3::new(1.0, 0.85 + roll(x, y, 9) * 0.4, 1.0);
+            self.put(&format!("ruin_tower_{kind}"), at.with_scale(tall));
+            return;
+        }
+        for (runs, turn, salt) in [(along_x, 0.0, 9), (along_y, FRAC_PI_2, 10)] {
+            if runs {
+                let form = (roll(x, y, salt) * 3.0) as i32;
+                let turn = Quat::from_rotation_y(turn);
+                self.put(&format!("ruin_wall_{kind}_{form}"), at.with_rotation(turn));
+            }
+        }
+    }
+
+    /// Reeds on the bank, along each side that meets a pond.
+    fn bank(&mut self, x: i32, y: i32) {
+        for (salt, (dx, dy)) in (60..).zip(SIDES) {
+            let pond = matches!(self.valley.tile(x + dx, y + dy), '~' | 'w');
+            if pond && roll(x, y, salt) < 0.55 {
+                let (dx, dy) = (dx as f32, dy as f32);
+                let at = spot(x as f32 + 0.5 + dx * 0.42, y as f32 + 0.5 + dy * 0.42, 0.0);
+                let ground = foot_z(x as f32 + dx * 0.42, y as f32 + dy * 0.42);
+                let at = Transform::from_translation(at + Vec3::Y * (ground - 0.04));
+                self.lay("reeds", at.with_rotation(front(dx, dy)));
+            }
+        }
+    }
+
     fn station(&self, x: i32, y: i32) -> (i32, i32) {
         let free = |&(dx, dy): &(i32, i32)| !self.valley.blocked(x + dx, y + dy);
         let by_anvil = |&(dx, dy): &(i32, i32)| {
@@ -215,7 +257,7 @@ impl Builder<'_, '_, '_> {
     }
 
     fn floor(&mut self, x: i32, y: i32, ch: char) {
-        let quarter = (roll(x, y, 1) * 4.0) as i32 as f32 * std::f32::consts::FRAC_PI_2;
+        let quarter = (roll(x, y, 1) * 4.0) as i32 as f32 * FRAC_PI_2;
         let pick = (roll(x, y, 2) * 3.0) as i32;
         let (east, south) = (x as f32 + 0.5, y as f32 + 0.5);
         let climb = foot_z(x as f32 + 0.5, y as f32) - foot_z(x as f32 - 0.5, y as f32);
@@ -227,6 +269,7 @@ impl Builder<'_, '_, '_> {
         match ch {
             '+' | 'c' => self.lay(&format!("cobbles_{pick}"), at),
             '.' | 'g' => {
+                self.bank(x, y);
                 let share = if ch == 'g' { 0.9 } else { 0.6 };
                 if chance < share {
                     self.lay(&format!("tufts_{pick}"), at);
@@ -284,7 +327,26 @@ impl Builder<'_, '_, '_> {
             'S' => ("standing_stone", turned(1.2)),
             'G' => ("grave", turned(0.4)),
             'Z' => ("dead_tree", wild),
-            'R' | 'E' | 'x' => ("boulder", wild),
+            'R' => return self.ruin(x, y),
+            'E' => ("scaffold", at),
+            'x' if y >= 50 => ("rack_fish", at),
+            'x' => ("rack_herbs", at),
+            'h' => ("hut", at),
+            'w' => {
+                let mut afloat = turned(1.0);
+                afloat.translation.y += WATER;
+                ("boat", afloat)
+            }
+            '@' => {
+                let mound =
+                    |dx: i32, dy: i32| matches!(self.valley.tile(x + dx, y + dy), 'b' | '@');
+                let inward = |&(dx, dy): &(i32, i32)| mound(dx, dy) && !mound(-dx, -dy);
+                let (dx, dy) = SIDES.into_iter().find(inward).unwrap_or((0, -1));
+                (
+                    "barrow_door",
+                    at.with_rotation(front(-dx as f32, -dy as f32)),
+                )
+            }
             'P' => {
                 let upright = self.valley.tile(x, y - 1) == ch || self.valley.tile(x, y + 1) == ch;
                 let turn = if upright {
@@ -307,14 +369,13 @@ impl Builder<'_, '_, '_> {
                 }
                 ("fence", at)
             }
-            'H' | 'p' | 'N' | 'h' => {
+            'H' | 'p' | 'N' => {
                 let Some((wide, deep)) = self.block(x, y) else {
                     return;
                 };
                 let name = match ch {
                     'p' => "chapel",
                     'N' => "tent",
-                    'h' => "house_stone",
                     _ if self.near(x, y, 3, "s") || self.near(x, y, 3, "KQ") => "house_stone",
                     _ if self.near(x, y, 3, "W+") => "house_town",
                     _ if self.near(x, y, 3, "q") => "house_stone",
