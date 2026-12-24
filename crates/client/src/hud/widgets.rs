@@ -2,7 +2,7 @@ use crate::hud::minimap::BRASS;
 use crate::layout::HitBox;
 use crate::text::{draw_text_bold, hide_text_under, LINE};
 use crate::theme::{
-    hash2, mix_color, shift_color, BEVEL_DARK, BEVEL_LIGHT, GOLD, GOLD_DIM, PANEL_BOTTOM,
+    hash2, lay, mix_color, shift_color, BEVEL_DARK, BEVEL_LIGHT, GOLD, GOLD_DIM, PANEL_BOTTOM,
     PANEL_RIM, PANEL_TOP, WELL, WELL_LIGHT,
 };
 
@@ -49,7 +49,7 @@ pub(crate) fn paint_panel(canvas: &mut Canvas, frame: HitBox, opacity: f32) {
                 }
             } else {
                 for (pixel, &k) in pixels.iter_mut().zip(noise) {
-                    *pixel = mix_color(*pixel, shades[k as usize], opacity);
+                    *pixel = lay(*pixel, shades[k as usize], opacity);
                 }
             }
         }
@@ -204,7 +204,7 @@ pub(crate) fn blend_rect(canvas: &mut Canvas, frame: HitBox, color: u32, alpha: 
     for row in y0..y1 {
         let start = (row as u32 * width) as usize;
         for pixel in &mut buffer[start + x0 as usize..start + x1.max(x0) as usize] {
-            *pixel = mix_color(*pixel, color, alpha);
+            *pixel = lay(*pixel, color, alpha);
         }
     }
 }

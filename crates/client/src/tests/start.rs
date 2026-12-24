@@ -88,7 +88,7 @@ fn a_failed_join_says_why_and_keeps_the_fields() {
     while app.start.joining {
         assert!(begun.elapsed() < Duration::from_secs(12));
         std::thread::sleep(Duration::from_millis(5));
-        app.drain();
+        app.drain(Instant::now(), |_| {});
     }
     assert!(app.at_door);
     assert!(
@@ -112,7 +112,7 @@ fn a_lost_game_comes_back_to_the_start_screen() {
     app.start.name = "Ada".into();
     tell.send(Incoming::Lost("The server stopped answering.".into()))
         .unwrap();
-    app.drain();
+    app.drain(Instant::now(), |_| {});
     assert!(app.at_door && !app.world_map && app.say.is_empty());
     assert!(app.view.you.is_none());
     assert_eq!(app.start.notice, "The server stopped answering.");

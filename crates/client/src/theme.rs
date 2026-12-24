@@ -29,6 +29,25 @@ pub(crate) fn mix_color(a: u32, b: u32, t: f32) -> u32 {
     (r << 16) | (g << 8) | bl
 }
 
+/// Nothing painted. The top byte of a pixel says how clear it is, so every
+/// plain colour is solid; the rest is colour already weighed by its cover.
+pub(crate) const CLEAR: u32 = 0xff00_0000;
+
+/// Lays a solid colour over a pixel at some strength. What is behind a pixel
+/// that is still partly clear shows through that much less.
+#[inline]
+pub(crate) fn lay(under: u32, color: u32, strength: f32) -> u32 {
+    let clear = (under >> 24) as f32 * (1.0 - strength);
+    (clear as u32) << 24 | mix_color(under, color, strength)
+}
+
+/// The same with the strength out of 256.
+#[inline]
+pub(crate) fn lay_256(under: u32, color: u32, strength: u32) -> u32 {
+    let clear = ((under >> 24) * (256 - strength)) >> 8;
+    clear << 24 | lerp_rgb(under & 0xff_ffff, color, strength)
+}
+
 #[inline]
 pub(crate) fn channels(color: u32) -> (f32, f32, f32) {
     (

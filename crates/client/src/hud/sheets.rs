@@ -35,6 +35,21 @@ pub(crate) enum Sheet {
     Mixes,
 }
 
+impl Sheet {
+    /// The panel a shot asks for.
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        match name {
+            "inventory" => Some(Self::Inventory),
+            "equipment" => Some(Self::Equipment),
+            "skills" => Some(Self::Skills),
+            "quests" => Some(Self::Quests),
+            "settings" => Some(Self::Settings),
+            "mixes" => Some(Self::Mixes),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) const SHEET_PAD: i32 = (SHEET_W - INV_COLS * SLOT_PX) / 2;
 const WORN_H: i32 = 20;
 

@@ -18,7 +18,7 @@ use crate::dial::dial;
 const SILENCE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, PartialEq)]
-pub(crate) enum Cmd {
+pub enum Cmd {
     Walk { x: i32, y: i32 },
     Attack { npc: u64 },
     Talk { npc: u64 },

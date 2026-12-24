@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::icons::{flush_icons, flush_overlays, overlaps, ICON_RUNS, OVERLAYS};
 use crate::layout::{FrameSize, HitBox};
+use crate::theme::lay_256;
 
 const TEXT_PX: f32 = 11.0;
 pub(crate) const LINE: i32 = 14;
@@ -250,7 +251,6 @@ fn blit_glyph(
     curve: &[u16; 256],
 ) {
     let (sw, sh) = (size.screen_w as i32, size.screen_h as i32);
-    let (cr, cg, cb) = ((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
     for row in 0..glyph.height {
         let y = gy + row as i32;
         if y < 0 || y >= sh {
@@ -263,14 +263,8 @@ fn blit_glyph(
             if cover == 0 || x < 0 || x >= sw {
                 continue;
             }
-            let a = curve[cover as usize] as u32;
             let pixel = &mut screen[base + x as usize];
-            let dst = *pixel;
-            let mix = |src: u32, dst: u32| (src * a + dst * (256 - a)) >> 8;
-            let r = mix(cr, (dst >> 16) & 0xff);
-            let g = mix(cg, (dst >> 8) & 0xff);
-            let b = mix(cb, dst & 0xff);
-            *pixel = (r << 16) | (g << 8) | b;
+            *pixel = lay_256(*pixel, color, curve[cover as usize] as u32);
         }
     }
 }

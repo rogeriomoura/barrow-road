@@ -1,0 +1,253 @@
+//! The whole interface, lent to a client that draws the valley itself. Such a
+//! client passes on what happens in its window, asks for the interface as a
+//! picture to lay over its scene, and looks at the scene the way `look` says,
+//! so that clicks, name plates and quest marks land where they should.
+
+use std::time::Instant;
+
+use barrow_proto::proto::ServerMsg;
+use winit::dpi::PhysicalPosition;
+use winit::event::{MouseButton, MouseScrollDelta};
+use winit::keyboard::Key;
+
+use crate::app::{App, Screen};
+use crate::camera::{focus_point, Sight};
+use crate::frame::{hovered_tile, paint_over};
+use crate::hud::sheets::Sheet;
+use crate::hud::widgets::Canvas;
+use crate::layout::{layout, scene_viewport, FrameSize};
+pub use crate::net::Cmd;
+use crate::net::{spawn_net, Incoming};
+use crate::render::composite::upscale;
+use crate::sound::volume::config_folder;
+use crate::sound::Sound;
+use crate::text::flush_text;
+use crate::view::{occupied, walk_path, View};
+
+pub struct Overlay {
+    app: App,
+    frame: Vec<u32>,
+    screen: Vec<u32>,
+    born: Instant,
+}
+
+/// What the client that draws the scene may want to know of.
+pub enum News<'a> {
+    Said(&'a ServerMsg),
+    /// The talk with the server is over; the start screen says why.
+    Lost,
+}
+
+/// The camera: it orbits `focus`, in tiles east, south and up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
+    pub focus: (f32, f32, f32),
+    /// How much of the window's height the scene has, from the top. The rest
+    /// is the line one types in.
+    pub share: f32,
+}
+
+/// Tiles to mark on the ground.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Marked {
+    pub hover: Option<(i32, i32)>,
+    pub here: Option<(i32, i32)>,
+    pub goal: Option<(i32, i32)>,
+    /// The tiles of the walk to the goal.
+    pub path: Vec<(i32, i32)>,
+}
+
+/// The interface as a picture the size of the window. A pixel's top byte says
+/// how clear it is (0 is solid), and the rest is `0xRRGGBB`, already weighed
+/// by how solid the pixel is.
+pub struct Picture<'a> {
+    pub pixels: &'a [u32],
+    pub width: u32,
+    pub height: u32,
+    /// Whether there is a scene to see behind it.
+    pub scene: bool,
+}
+
+impl Overlay {
+    /// For a window: at the start screen, with sound.
+    pub fn at_the_door() -> Self {
+        let folder = config_folder(std::env::consts::OS, |name| std::env::var_os(name));
+        Self::of(App::at_the_door(folder, Sound::start()))
+    }
+
+    /// For pictures: joined at once, without a sound.
+    pub fn joined(name: &str, address: &str, password: &str) -> Self {
+        let (cmds, incoming) = spawn_net(name.into(), address.into(), password.into());
+        let silent = Sound::posting(std::sync::mpsc::channel().0, None);
+        let view = View::new(name, address);
+        Self::of(App::new(name.into(), view, cmds, incoming, silent))
+    }
+
+    fn of(app: App) -> Self {
+        Self {
+            app,
+            frame: Vec::new(),
+            screen: Vec::new(),
+            born: Instant::now(),
+        }
+    }
+
+    /// Fills in the start screen and joins from it.
+    pub fn join(&mut self, name: &str, address: &str, password: &str) {
+        self.app.start.name = name.into();
+        self.app.start.address = address.into();
+        self.app.start.password = password.into();
+        self.app.join();
+    }
+
+    /// Takes in what the server has said and moves everything on to `now`.
+    pub fn advance(&mut self, now: Instant, mut tell: impl FnMut(News)) {
+        self.app.advance(now, |incoming| match incoming {
+            Incoming::Packet(message) => tell(News::Said(message)),
+            Incoming::Lost(_) => tell(News::Lost),
+        });
+    }
+
+    pub fn send(&mut self, cmd: Cmd) {
+        self.app.send(cmd);
+    }
+
+    pub fn title(&self) -> String {
+        self.app.title()
+    }
+
+    /// Why there is no scene to see.
+    pub fn status(&self) -> &str {
+        &self.app.view.status
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32, density: f64) {
+        self.app.screen = Some(Screen {
+            width,
+            height,
+            density,
+        });
+    }
+
+    pub fn point(&mut self, x: f64, y: f64) {
+        self.app.point(PhysicalPosition::new(x, y));
+    }
+
+    pub fn press(&mut self, button: MouseButton, down: bool) {
+        self.app.press(button, down);
+    }
+
+    pub fn wheel(&mut self, delta: MouseScrollDelta) {
+        self.app.wheel(delta);
+    }
+
+    pub fn pinch(&mut self, delta: f64) {
+        self.app.pinch(delta);
+    }
+
+    pub fn rotate(&mut self, degrees: f32) {
+        self.app.rotate(degrees);
+    }
+
+    /// Whether Ctrl or Cmd, and Shift, are held.
+    pub fn hold(&mut self, command: bool, shift: bool) {
+        self.app.hold(command, shift);
+    }
+
+    pub fn key(&mut self, key: &Key, pressed: bool, repeat: bool) {
+        self.app.key(key, pressed, repeat);
+    }
+
+    pub fn lose_focus(&mut self) {
+        self.app.lose_focus();
+    }
+
+    pub fn hide(&mut self, hidden: bool) {
+        self.app.sound.hide(hidden);
+    }
+
+    /// Opens a panel by its name, or the world map.
+    pub fn open(&mut self, name: &str) {
+        self.app.world_map = name == "map";
+        self.app.sheet = Sheet::named(name);
+    }
+
+    pub fn turn_to(&mut self, yaw: Option<f32>, pitch: Option<f32>, distance: Option<f32>) {
+        let camera = &mut self.app.camera;
+        camera.yaw = yaw.unwrap_or(camera.yaw);
+        camera.pitch = pitch.unwrap_or(camera.pitch);
+        camera.distance = distance.unwrap_or(camera.distance);
+    }
+
+    pub fn look(&self, now: Instant) -> Look {
+        let camera = self.app.camera;
+        let share = self.app.frame_size().map_or(1.0, |size| {
+            layout(size.width, size.height).view_h as f32 / size.height as f32
+        });
+        Look {
+            yaw: camera.yaw,
+            pitch: camera.pitch,
+            distance: camera.distance,
+            focus: focus_point(&self.app.view, now),
+            share,
+        }
+    }
+
+    pub fn marked(&mut self, now: Instant) -> Marked {
+        let Some(size) = self.app.frame_size() else {
+            return Marked::default();
+        };
+        let (view, camera, hud) = self.app.sitting();
+        let layout = layout(size.width, size.height);
+        let sight = Sight {
+            camera,
+            focus: focus_point(view, now),
+            viewport: scene_viewport(&layout),
+        };
+        let here = view
+            .you_motion
+            .map(|motion| occupied(&motion, now, view.tick()));
+        let goal = view.destination.filter(|&(x, y)| !view.wall_at(x, y));
+        let path = here
+            .zip(goal)
+            .map(|(here, goal)| walk_path(view, here, goal));
+        Marked {
+            hover: hovered_tile(&layout, view, sight, &hud),
+            here,
+            goal,
+            path: path.unwrap_or_default(),
+        }
+    }
+
+    pub fn paint(&mut self, now: Instant) -> Picture<'_> {
+        let size = self.app.frame_size().unwrap_or(FrameSize {
+            width: 1,
+            height: 1,
+            scale: 1,
+            screen_w: 1,
+            screen_h: 1,
+        });
+        self.frame.resize((size.width * size.height) as usize, 0);
+        self.screen
+            .resize((size.screen_w * size.screen_h) as usize, 0);
+        let time_secs = now.saturating_duration_since(self.born).as_secs_f32();
+        let mut canvas = Canvas {
+            buffer: &mut self.frame,
+            width: size.width,
+            height: size.height,
+        };
+        let (view, camera, hud) = self.app.sitting();
+        let scene = paint_over(&mut canvas, view, camera, hud, now, time_secs);
+        upscale(&self.frame, size, &mut self.screen);
+        flush_text(&mut self.screen, size);
+        Picture {
+            pixels: &self.screen,
+            width: size.screen_w,
+            height: size.screen_h,
+            scene,
+        }
+    }
+}

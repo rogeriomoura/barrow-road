@@ -11,7 +11,7 @@ use crate::icons::hud::{hud_layers, HudIcon, GHOST};
 use crate::icons::items::{icon_layers, tint, ICON_OUTLINE};
 use crate::layout::{FrameSize, HitBox};
 use crate::text::{draw_runs, TextRun};
-use crate::theme::mix_color;
+use crate::theme::{lay, mix_color};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Shape {
@@ -377,7 +377,7 @@ pub(crate) fn blit_icon(
                 continue;
             }
             let pixel = &mut screen[(y * sw + x) as usize];
-            *pixel = mix_color(*pixel, color, alpha as f32 / 255.0);
+            *pixel = lay(*pixel, color, alpha as f32 / 255.0);
         }
     }
 }

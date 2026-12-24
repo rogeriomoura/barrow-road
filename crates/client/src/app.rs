@@ -1,22 +1,16 @@
-use std::num::NonZeroU32;
 use std::path::PathBuf;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use barrow_proto::chat::Audience;
 use barrow_proto::proto::{Channel, Message};
 use barrow_proto::settings::SettingKey;
-use softbuffer::{Context, Surface};
 use tokio::sync::mpsc::UnboundedSender;
-use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::dpi::PhysicalPosition;
+use winit::event::{MouseButton, MouseScrollDelta};
 use winit::keyboard::{Key, NamedKey};
-use winit::window::{Window, WindowId};
 
 use crate::camera::{focus_point, Camera};
-use crate::frame::{paint, Hud};
+use crate::frame::Hud;
 use crate::hud::bank::{
     bank_action, bank_menu, bank_window, banking, counter_frame, trading, BankDesk,
 };
@@ -40,28 +34,19 @@ use crate::hud::speaker::{speaker_click, speaker_covers};
 use crate::hud::start::{start_hit, StartDesk, StartHit};
 use crate::hud::stones::{knows_stones, shape_key, stone_hit, stone_key, StoneHit};
 use crate::hud::trade::{leave_act, open_trade, put_act, take_act, trade_action, trade_menu};
-use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::world_map;
 use crate::items::item_title;
 use crate::kept::Kept;
 use crate::keywalk::KeyWalk;
-use crate::layout::{
-    frame_size, layout, scene_mouse, scene_viewport, settle_zoom, window_size, FrameSize,
-};
+use crate::layout::{frame_size, layout, scene_mouse, scene_viewport, settle_zoom, FrameSize};
 use crate::net::{spawn_net, Cmd, Incoming};
 use crate::pick::{actor_at, click_actor, ground_tile, npc_on_tile};
 use crate::render::actors::fall_amount;
-use crate::render::composite::{composite, upscale};
 use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
-use crate::render::raster::{scene_scale, SceneBuffer};
 use crate::render::scenery::{resource_at, resource_on_tile};
 use crate::sound::Sound;
-use crate::text::flush_text;
-use crate::theme::BG;
 use crate::view::View;
 
-pub(crate) const FRAME: Duration = Duration::from_micros(16_667);
-const BACKGROUND_FRAME: Duration = Duration::from_millis(50);
 const QUESTS_PER_NOTCH: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -86,18 +71,22 @@ impl HeldArrows {
     }
 }
 
+/// The window's size in screen pixels, and how many of them make a point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Screen {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) density: f64,
+}
+
 pub(crate) struct App {
     pub(crate) name: String,
-    pub(crate) window: Option<Rc<Window>>,
-    pub(crate) surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+    pub(crate) screen: Option<Screen>,
     pub(crate) cursor: Option<PhysicalPosition<f64>>,
     pub(crate) orbiting: bool,
     pub(crate) arrows: HeldArrows,
     pub(crate) key_walk: KeyWalk,
-    pub(crate) last_frame: Instant,
-    pub(crate) next_frame: Instant,
-    pub(crate) focused: bool,
-    pub(crate) occluded: bool,
+    last_advance: Instant,
     pub(crate) zoom: i32,
     pub(crate) command_held: bool,
     pub(crate) shift_held: bool,
@@ -108,9 +97,6 @@ pub(crate) struct App {
     pub(crate) drag: Option<BagDrag>,
     pub(crate) world_map: bool,
     pub(crate) camera: Camera,
-    pub(crate) epoch: Instant,
-    pub(crate) frame: Vec<u32>,
-    pub(crate) scene: SceneBuffer,
     pub(crate) cmds: UnboundedSender<Cmd>,
     pub(crate) incoming: std::sync::mpsc::Receiver<Incoming>,
     pub(crate) view: View,
@@ -160,16 +146,12 @@ impl App {
     ) -> Self {
         Self {
             name,
-            window: None,
-            surface: None,
+            screen: None,
             cursor: None,
             orbiting: false,
             arrows: HeldArrows::default(),
             key_walk: KeyWalk::default(),
-            last_frame: Instant::now(),
-            next_frame: Instant::now(),
-            focused: true,
-            occluded: false,
+            last_advance: Instant::now(),
             zoom: 0,
             command_held: false,
             shift_held: false,
@@ -180,9 +162,6 @@ impl App {
             drag: None,
             world_map: false,
             camera: Camera::new(),
-            epoch: Instant::now(),
-            frame: Vec::new(),
-            scene: SceneBuffer::new(),
             cmds,
             incoming,
             view,
@@ -225,9 +204,6 @@ impl App {
     pub(crate) fn enter(&mut self) {
         self.at_door = false;
         self.start.joining = false;
-        if let Some(window) = &self.window {
-            window.set_title(&format!("Barrow Road — {}", self.name));
-        }
         if let Some(folder) = self.folder.as_deref().filter(|_| self.keep_join) {
             self.start.to_keep().save(folder);
         }
@@ -287,9 +263,11 @@ impl App {
         }
     }
 
-    pub(crate) fn drain(&mut self) {
-        let now = Instant::now();
+    /// Takes in everything the server has said, and shows each message to
+    /// `witness` first.
+    pub(crate) fn drain(&mut self, now: Instant, mut witness: impl FnMut(&Incoming)) {
         while let Ok(incoming) = self.incoming.try_recv() {
+            witness(&incoming);
             self.sound.hear(&self.view, &incoming);
             let lost = matches!(incoming, Incoming::Lost(_));
             self.view.apply(incoming, now);
@@ -312,12 +290,11 @@ impl App {
     }
 
     pub(crate) fn frame_size(&self) -> Option<FrameSize> {
-        let window = self.window.as_ref()?;
-        let size = window.inner_size();
+        let screen = self.screen?;
         Some(frame_size(
-            size.width,
-            size.height,
-            window.scale_factor(),
+            screen.width,
+            screen.height,
+            screen.density,
             self.zoom,
         ))
     }
@@ -956,12 +933,11 @@ impl App {
                     "0" => -self.zoom,
                     _ => 0,
                 };
-                if let Some(window) = &self.window {
-                    let size = window.inner_size();
+                if let Some(screen) = self.screen {
                     self.zoom = settle_zoom(
-                        size.width,
-                        size.height,
-                        window.scale_factor(),
+                        screen.width,
+                        screen.height,
+                        screen.density,
                         self.zoom + step,
                     );
                 }
@@ -1081,46 +1057,23 @@ impl App {
         }
     }
 
-    fn redraw(&mut self) {
-        self.drain();
+    /// Everything that moves on between two frames.
+    pub(crate) fn advance(&mut self, now: Instant, witness: impl FnMut(&Incoming)) {
+        self.drain(now, witness);
         self.walk_by_keys();
         let turning = if self.arrows_walk() {
             HeldArrows::default()
         } else {
             self.arrows
         };
-        let Some(size) = self.frame_size() else {
-            return;
-        };
-        let Some(surface) = self.surface.as_mut() else {
-            return;
-        };
-        let (Some(width), Some(height)) = (
-            NonZeroU32::new(size.screen_w),
-            NonZeroU32::new(size.screen_h),
-        ) else {
-            return;
-        };
-        if surface.resize(width, height).is_err() {
-            return;
-        }
-        let mut buffer = match surface.buffer_mut() {
-            Ok(buffer) => buffer,
-            Err(_) => return,
-        };
-        let frame_pixels = (size.width * size.height) as usize;
-        if self.frame.len() != frame_pixels {
-            self.frame.resize(frame_pixels, BG);
-        }
-        self.scene.scale = scene_scale(size);
-        let now = Instant::now();
-        self.camera.turn_held(
-            turning,
-            now.saturating_duration_since(self.last_frame).as_secs_f32(),
-        );
-        self.last_frame = now;
+        let secs = now.saturating_duration_since(self.last_advance);
+        self.camera.turn_held(turning, secs.as_secs_f32());
+        self.last_advance = now;
         self.view.settle_destination(now);
-        let time_secs = now.saturating_duration_since(self.epoch).as_secs_f32();
+    }
+
+    /// What a frame is painted from.
+    pub(crate) fn sitting(&mut self) -> (&mut View, &Camera, Hud<'_>) {
         let hud = Hud {
             say: &self.say,
             cursor: self.cursor,
@@ -1131,173 +1084,85 @@ impl App {
             volume: self.sound.volume(),
             start: self.at_door.then_some(&self.start),
         };
-        let mut canvas = Canvas {
-            buffer: &mut self.frame,
-            width: size.width,
-            height: size.height,
-        };
-        paint(
-            &mut canvas,
-            &mut self.scene,
-            &mut self.view,
-            &self.camera,
-            hud,
-            now,
-            time_secs,
-        );
-        if self.scene.live {
-            let layout = layout(size.width, size.height);
-            composite(&self.frame, size, Some((&self.scene, &layout)), &mut buffer);
+        (&mut self.view, &self.camera, hud)
+    }
+
+    pub(crate) fn title(&self) -> String {
+        if self.at_door {
+            "Barrow Road".into()
         } else {
-            upscale(&self.frame, size, &mut buffer);
+            format!("Barrow Road — {}", self.name)
         }
-        flush_text(&mut buffer, size);
-        let _ = buffer.present();
-    }
-}
-
-impl ApplicationHandler for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
-            return;
-        }
-        let monitor = event_loop
-            .primary_monitor()
-            .or_else(|| event_loop.available_monitors().next())
-            .map(|monitor| monitor.size().to_logical::<f64>(monitor.scale_factor()));
-        let (win_w, win_h) = monitor
-            .map(|size| window_size(size.width, size.height))
-            .unwrap_or((1100.0, 760.0));
-        let attributes = Window::default_attributes()
-            .with_title("Barrow Road")
-            .with_inner_size(LogicalSize::new(win_w, win_h))
-            .with_min_inner_size(LogicalSize::new(720.0, 480.0));
-        let window = Rc::new(event_loop.create_window(attributes).expect("open window"));
-        let context = Context::new(window.clone()).expect("graphics context");
-        let surface = Surface::new(&context, window.clone()).expect("graphics surface");
-        self.surface = Some(surface);
-        self.window = Some(window);
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::RedrawRequested => self.redraw(),
-            WindowEvent::CursorMoved { position, .. } => {
-                let scale = self.frame_size().map(|size| size.scale).unwrap_or(1) as f64;
-                let position = PhysicalPosition::new(position.x / scale, position.y / scale);
-                if self.orbiting {
-                    if let Some(previous) = self.cursor {
-                        let dx = ((position.x - previous.x) * scale) as f32;
-                        let dy = ((position.y - previous.y) * scale) as f32;
-                        self.camera.orbit(dx * 0.005, dy * 0.004);
-                    }
-                }
-                self.cursor = Some(position);
+    /// The pointer has moved to a place given in screen pixels.
+    pub(crate) fn point(&mut self, position: PhysicalPosition<f64>) {
+        let scale = self.frame_size().map(|size| size.scale).unwrap_or(1) as f64;
+        let position = PhysicalPosition::new(position.x / scale, position.y / scale);
+        if self.orbiting {
+            if let Some(previous) = self.cursor {
+                let dx = ((position.x - previous.x) * scale) as f32;
+                let dy = ((position.y - previous.y) * scale) as f32;
+                self.camera.orbit(dx * 0.005, dy * 0.004);
             }
-            WindowEvent::MouseWheel { delta, .. } => match delta {
-                MouseScrollDelta::LineDelta(_, y) => {
-                    if !self.scroll_volume(y) && !self.scroll_panel(-y) {
-                        self.camera.zoom(y * 1.15);
-                    }
-                }
-                MouseScrollDelta::PixelDelta(offset) => {
-                    if !self.scroll_volume(offset.y as f32 / 40.0)
-                        && !self.scroll_panel(-offset.y as f32 / 80.0)
-                    {
-                        self.camera
-                            .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
-                    }
-                }
-            },
-            WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => {
-                self.camera.zoom(delta as f32 * 12.0);
-            }
-            WindowEvent::RotationGesture { delta, .. } if delta.is_finite() => {
-                self.camera.orbit(-delta.to_radians(), 0.0);
-            }
-            WindowEvent::MouseInput { state, button, .. } => match (button, state) {
-                (winit::event::MouseButton::Middle, ElementState::Pressed) => self.orbiting = true,
-                (winit::event::MouseButton::Middle, ElementState::Released) => {
-                    self.orbiting = false
-                }
-                (winit::event::MouseButton::Left, ElementState::Pressed) => {
-                    if let Some(position) = self.cursor {
-                        self.click(position);
-                    }
-                }
-                (winit::event::MouseButton::Left, ElementState::Released) => {
-                    if let Some(position) = self.cursor {
-                        self.release(position);
-                    } else {
-                        self.drag = None;
-                    }
-                }
-                (winit::event::MouseButton::Right, ElementState::Pressed) => {
-                    if let Some(position) = self.cursor {
-                        self.right_click(position);
-                    }
-                }
-                _ => {}
-            },
-            WindowEvent::Focused(focused) => {
-                self.focused = focused;
-                if !focused {
-                    self.orbiting = false;
-                    self.arrows = HeldArrows::default();
-                    self.command_held = false;
-                    self.shift_held = false;
-                    self.drag = None;
+        }
+        self.cursor = Some(position);
+    }
+
+    pub(crate) fn wheel(&mut self, delta: MouseScrollDelta) {
+        match delta {
+            MouseScrollDelta::LineDelta(_, y) => {
+                if !self.scroll_volume(y) && !self.scroll_panel(-y) {
+                    self.camera.zoom(y * 1.15);
                 }
             }
-            WindowEvent::Occluded(occluded) => {
-                self.occluded = occluded;
-                self.sound.hide(occluded);
-                self.next_frame = Instant::now();
-            }
-            WindowEvent::ModifiersChanged(modifiers) => {
-                let state = modifiers.state();
-                self.command_held = state.super_key() || state.control_key();
-                self.shift_held = state.shift_key();
-                if self.command_held {
-                    self.arrows = HeldArrows::default();
+            MouseScrollDelta::PixelDelta(offset) => {
+                if !self.scroll_volume(offset.y as f32 / 40.0)
+                    && !self.scroll_panel(-offset.y as f32 / 80.0)
+                {
+                    self.camera
+                        .orbit(offset.x as f32 * 0.005, offset.y as f32 * 0.004);
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } => self.key(
-                &event.logical_key,
-                event.state == ElementState::Pressed,
-                event.repeat,
-            ),
+        }
+    }
+
+    pub(crate) fn pinch(&mut self, delta: f64) {
+        if delta.is_finite() {
+            self.camera.zoom(delta as f32 * 12.0);
+        }
+    }
+
+    pub(crate) fn rotate(&mut self, degrees: f32) {
+        if degrees.is_finite() {
+            self.camera.orbit(-degrees.to_radians(), 0.0);
+        }
+    }
+
+    pub(crate) fn press(&mut self, button: MouseButton, down: bool) {
+        match (button, down, self.cursor) {
+            (MouseButton::Middle, down, _) => self.orbiting = down,
+            (MouseButton::Left, true, Some(position)) => self.click(position),
+            (MouseButton::Left, false, Some(position)) => self.release(position),
+            (MouseButton::Left, false, None) => self.drag = None,
+            (MouseButton::Right, true, Some(position)) => self.right_click(position),
             _ => {}
         }
     }
 
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.occluded {
-            event_loop.set_control_flow(ControlFlow::Wait);
-            return;
-        }
-        let now = Instant::now();
-        if now >= self.next_frame {
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
-            let interval = if self.focused {
-                FRAME
-            } else {
-                BACKGROUND_FRAME
-            };
-            self.next_frame = next_deadline(self.next_frame, now, interval);
-        }
-        event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
+    pub(crate) fn lose_focus(&mut self) {
+        self.orbiting = false;
+        self.arrows = HeldArrows::default();
+        self.command_held = false;
+        self.shift_held = false;
+        self.drag = None;
     }
-}
 
-pub(crate) fn next_deadline(previous: Instant, now: Instant, interval: Duration) -> Instant {
-    let next = previous + interval;
-    if next <= now {
-        now + interval
-    } else {
-        next
+    pub(crate) fn hold(&mut self, command: bool, shift: bool) {
+        self.command_held = command;
+        self.shift_held = shift;
+        if command {
+            self.arrows = HeldArrows::default();
+        }
     }
 }

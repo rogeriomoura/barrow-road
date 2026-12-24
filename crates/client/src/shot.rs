@@ -118,15 +118,7 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
                 }));
             }
             "--sheet" => {
-                plan.sheet = match value().as_str() {
-                    "inventory" => Some(Sheet::Inventory),
-                    "equipment" => Some(Sheet::Equipment),
-                    "skills" => Some(Sheet::Skills),
-                    "quests" => Some(Sheet::Quests),
-                    "settings" => Some(Sheet::Settings),
-                    "mixes" => Some(Sheet::Mixes),
-                    _ => None,
-                }
+                plan.sheet = Sheet::named(&value());
             }
             "--cursor" => {
                 let v = value();

@@ -25,7 +25,7 @@ use crate::hud::trade::paint_trade;
 use crate::hud::widgets::Canvas;
 use crate::hud::worldmap::paint_world_map;
 use crate::icons::{paint_icon, Picture};
-use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, MARGIN, SLOT_PX};
+use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, Layout, MARGIN, SLOT_PX};
 use crate::pick::ground_tile;
 use crate::render::actors::fall_amount;
 use crate::render::composite::{blit_scene, clear_outside_view};
@@ -33,7 +33,7 @@ use crate::render::raster::SceneBuffer;
 use crate::render::render_world;
 use crate::sound::volume::Volume;
 use crate::text::{clear_text, draw_text};
-use crate::theme::{BG, INK};
+use crate::theme::{BG, CLEAR, INK};
 use crate::view::View;
 
 /// What the player is doing with the interface this frame.
@@ -50,6 +50,44 @@ pub(crate) struct Hud<'a> {
     pub(crate) start: Option<&'a StartDesk>,
 }
 
+impl Hud<'_> {
+    fn over_menu(&self) -> bool {
+        self.menu
+            .zip(self.cursor)
+            .is_some_and(|(menu, position)| menu.frame.contains(position))
+    }
+}
+
+/// What fills the whole frame when there is no scene to look at: the start
+/// screen, or the wait for the server's first word. False when there is one.
+fn paint_alone(canvas: &mut Canvas, view: &View, hud: &Hud, time_secs: f32) -> bool {
+    if let Some(desk) = hud.start {
+        paint_start(canvas, desk, hud.cursor, time_secs);
+        return true;
+    }
+    if view.width <= 0 || view.you.is_none() {
+        canvas.buffer.fill(BG);
+        draw_text(MARGIN, MARGIN, &view.status, INK);
+        return true;
+    }
+    false
+}
+
+/// The tile under the pointer, unless a panel or a menu is in the way.
+pub(crate) fn hovered_tile(
+    layout: &Layout,
+    view: &View,
+    sight: Sight,
+    hud: &Hud,
+) -> Option<(i32, i32)> {
+    let position = hud.cursor?;
+    if hud.over_menu() || blocks_ground(layout, hud.sheet, view.you.as_ref(), position) {
+        return None;
+    }
+    let mouse = scene_mouse(layout, position);
+    ground_tile(sight.camera, sight.focus, sight.viewport, mouse)
+}
+
 pub(crate) fn paint(
     canvas: &mut Canvas,
     scene: &mut SceneBuffer,
@@ -59,6 +97,61 @@ pub(crate) fn paint(
     now: Instant,
     time_secs: f32,
 ) {
+    clear_text();
+    scene.live = !paint_alone(canvas, view, &hud, time_secs);
+    if !scene.live {
+        return;
+    }
+    let layout = layout(canvas.width, canvas.height);
+    let sight = Sight {
+        camera,
+        focus: focus_point(view, now),
+        viewport: scene_viewport(&layout),
+    };
+    let hover = hovered_tile(&layout, view, sight, &hud);
+    scene.fit(layout.view_w, layout.view_h);
+    render_world(scene, view, camera, sight.focus, hover, now, time_secs);
+    clear_outside_view(canvas.buffer, canvas.width, &layout);
+    blit_scene(canvas.buffer, canvas.width, &layout, scene);
+    paint_panels(canvas, &layout, view, sight, hud, now, time_secs);
+}
+
+/// Paints the interface with nothing behind it, for a scene drawn elsewhere.
+/// True if there is a scene to look at.
+pub(crate) fn paint_over(
+    canvas: &mut Canvas,
+    view: &View,
+    camera: &Camera,
+    hud: Hud,
+    now: Instant,
+    time_secs: f32,
+) -> bool {
+    clear_text();
+    if paint_alone(canvas, view, &hud, time_secs) {
+        return false;
+    }
+    let layout = layout(canvas.width, canvas.height);
+    let sight = Sight {
+        camera,
+        focus: focus_point(view, now),
+        viewport: scene_viewport(&layout),
+    };
+    canvas.buffer.fill(CLEAR);
+    clear_outside_view(canvas.buffer, canvas.width, &layout);
+    paint_panels(canvas, &layout, view, sight, hud, now, time_secs);
+    true
+}
+
+fn paint_panels(
+    canvas: &mut Canvas,
+    layout: &Layout,
+    view: &View,
+    sight: Sight,
+    hud: Hud,
+    now: Instant,
+    time_secs: f32,
+) {
+    let over_menu = hud.over_menu();
     let Hud {
         say,
         cursor,
@@ -67,65 +160,38 @@ pub(crate) fn paint(
         drag,
         world_map,
         volume,
-        start,
+        start: _,
     } = hud;
-    let (width, height) = (canvas.width, canvas.height);
-    clear_text();
-    if let Some(desk) = start {
-        scene.live = false;
-        paint_start(canvas, desk, cursor, time_secs);
-        return;
-    }
-    if view.width <= 0 || view.you.is_none() {
-        canvas.buffer.fill(BG);
-        scene.live = false;
-        draw_text(MARGIN, MARGIN, &view.status, INK);
-        return;
-    }
-    let layout = layout(width, height);
-    let viewport = scene_viewport(&layout);
-    let focus = focus_point(view, now);
-    let over_menu =
-        menu.is_some_and(|menu| cursor.is_some_and(|position| menu.frame.contains(position)));
-    let hover = cursor
-        .filter(|_| !over_menu)
-        .filter(|position| !blocks_ground(&layout, sheet, view.you.as_ref(), *position))
-        .and_then(|position| ground_tile(camera, focus, viewport, scene_mouse(&layout, position)));
-    scene.fit(layout.view_w, layout.view_h);
-    render_world(scene, view, camera, focus, hover, now, time_secs);
-    scene.live = true;
-    clear_outside_view(canvas.buffer, width, &layout);
-    blit_scene(canvas.buffer, width, &layout, scene);
-    let sight = Sight {
+    let Sight {
         camera,
         focus,
         viewport,
-    };
-    paint_bars(canvas, &layout, view, sight, now);
-    paint_quest_marks(&layout, view, camera, focus, viewport, now, time_secs);
-    paint_popups(canvas, &layout, view, sight, now);
+    } = sight;
+    paint_bars(canvas, layout, view, sight, now);
+    paint_quest_marks(layout, view, camera, focus, viewport, now, time_secs);
+    paint_popups(canvas, layout, view, sight, now);
     let shaping = view.you.as_ref().is_some_and(|you| !you.shaped);
     let dead = view.you.as_ref().is_some_and(|you| you.hp <= 0);
     if drag.is_none() && !over_menu && !shaping && !dead {
-        paint_hover(canvas, &layout, view, sight, cursor, now, sheet);
+        paint_hover(canvas, layout, view, sight, cursor, now, sheet);
     }
-    paint_map(canvas, view, camera, &layout, now);
-    paint_speaker(canvas, &layout, volume, cursor);
-    paint_vitals(canvas, view, &layout);
+    paint_map(canvas, view, camera, layout, now);
+    paint_speaker(canvas, layout, volume, cursor);
+    paint_vitals(canvas, view, layout);
     if let Some(dialogue) = view.you.as_ref().and_then(|you| you.dialogue.as_ref()) {
-        paint_dialogue(canvas, &layout, dialogue, cursor);
+        paint_dialogue(canvas, layout, dialogue, cursor);
     } else {
-        paint_log(canvas, view, &layout);
+        paint_log(canvas, view, layout);
     }
     if let Some(you) = view.you.as_ref() {
         let book_open = sheet == Some(Sheet::Mixes);
-        paint_stones(canvas, &layout, you, cursor, book_open);
-        paint_fight(canvas, &layout, you, cursor);
-        paint_bank(canvas, &layout, you, view.bank_desk);
-        paint_sheet(canvas, &layout, you, sheet, view.journal_scroll);
+        paint_stones(canvas, layout, you, cursor, book_open);
+        paint_fight(canvas, layout, you, cursor);
+        paint_bank(canvas, layout, you, view.bank_desk);
+        paint_sheet(canvas, layout, you, sheet, view.journal_scroll);
     }
-    paint_trade(canvas, &layout, view, cursor);
-    paint_buttons(canvas, &layout, sheet);
+    paint_trade(canvas, layout, view, cursor);
+    paint_buttons(canvas, layout, sheet);
     if let Some(menu) = menu {
         paint_menu(canvas, menu, cursor);
     }
@@ -150,16 +216,16 @@ pub(crate) fn paint(
     }
     if shaping {
         if let Some(you) = view.you.as_ref() {
-            paint_create(canvas, &layout, you, cursor);
+            paint_create(canvas, layout, you, cursor);
         }
     }
     if dead && fall_amount(view.you_down, now) >= 1.0 {
         if let Some(you) = view.you.as_ref() {
-            paint_death(canvas, &layout, you, cursor);
+            paint_death(canvas, layout, you, cursor);
         }
     }
     paint_say_bar(canvas, view, say);
     if world_map {
-        paint_world_map(canvas, &layout, view, now);
+        paint_world_map(canvas, layout, view, now);
     }
 }
