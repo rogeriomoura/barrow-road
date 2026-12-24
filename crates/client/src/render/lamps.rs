@@ -24,22 +24,27 @@ const LANTERN: P3 = (0.66, 0.50, 0.29);
 const TOWN: (i32, i32) = (17, 27);
 const NIGHT_WATCH: &str = "Rowan";
 
-struct Flame {
-    at: P3,
-    reach: f32,
-    color: P3,
+#[derive(Clone, Copy, Debug)]
+pub struct Flame {
+    pub at: P3,
+    /// How far its light goes, in tiles.
+    pub reach: f32,
+    pub color: P3,
     /// How wide the haze round it is, in tiles.
     haze: f32,
 }
 
 #[derive(Default)]
 pub(crate) struct Lamps {
-    flames: Vec<Flame>,
+    pub(crate) flames: Vec<Flame>,
+    /// The north-west tile of every house with a light on.
+    pub(crate) homes: Vec<(i32, i32)>,
 }
 
 impl Lamps {
     pub(crate) fn kindle(&mut self, p: &mut Painter, view: &View, moment: &Moment) {
         self.flames.clear();
+        self.homes.clear();
         let dark = Grade::dark(moment.minute);
         let burn = ((dark - 0.2) / 0.7).clamp(0.0, 1.0);
         if burn <= 0.0 {
@@ -67,6 +72,7 @@ impl Lamps {
                             && someone_up(view, (x, y), moment.minute) =>
                     {
                         light_windows(p, view, (x, y));
+                        self.homes.push((x, y));
                         self.spill(view, (x, y), burn);
                     }
                     _ => {}

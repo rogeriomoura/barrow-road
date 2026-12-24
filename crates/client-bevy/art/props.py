@@ -66,6 +66,7 @@ def window(w, at, out, wide=0.17, tall=0.19, shutters=0x3F6884, frame=TIMBER):
     axes = np.array([side, out, vec(0, 0, 1)])
     if np.linalg.det(axes) < 0:
         axes[0] = -axes[0]
+    w.panes.append((at + out * 0.025, (wide - 0.004, 0.004, tall - 0.004), axes))
     w.box(at + out * 0.012, (wide, 0.012, tall), 0x9FC2CC, axes)
     for s in (-1, 1):
         w.box(at + side * s * wide + out * 0.022, (0.022, 0.03, tall + 0.02), frame, axes)
@@ -74,6 +75,15 @@ def window(w, at, out, wide=0.17, tall=0.19, shutters=0x3F6884, frame=TIMBER):
             w.box(at + side * s * (wide + 0.095) + out * 0.018, (0.07, 0.014, tall), shutters, axes)
     w.box(at + out * 0.022, (0.01, 0.012, tall), frame, axes)
     w.box(at + out * 0.022, (wide, 0.012, 0.01), frame, axes)
+
+
+def raise_house(name, w):
+    """The house, and apart from it the light behind its windows."""
+    raise_up(name, w)
+    lit = Works(1)
+    for at, half, axes in w.panes:
+        lit.box(at, half, 0xFFC65A, axes)
+    raise_up(f"{name}:panes", lit, "glow", 0.0)
 
 
 def door(w, x, y, color=0x5B7040, frame=TIMBER):
@@ -136,7 +146,7 @@ def timber_house(name, tiles, seed, wall=1.12, ridge=1.92, shutters=0x3F6884, ro
         for t in (-1, 1):
             w.beam((x, (deep + 0.18) * t, wall - 0.14), (x, 0, ridge - 0.01), 0.035, 0.09, TIMBER, (1, 0, 0))
     chimney(w, 0.5, -0.32, 1.3, 2.05)
-    raise_up(name, w)
+    raise_house(name, w)
 
 
 def stone_walls(w, half, deep, wall, color, rows=6):
@@ -155,7 +165,7 @@ def stone_house():
         window(w, at, out, 0.15, 0.16, 0, OAK)
     roof(w, half + 0.12, deep + 0.16, wall - 0.1, ridge, SLATE, 6, each=0.23)
     chimney(w, 0.5, -0.3, 1.1, 1.78)
-    raise_up("house_stone", w)
+    raise_house("house_stone", w)
 
 
 def chapel():
@@ -180,7 +190,7 @@ def chapel():
     w.tube((x, 0, 2.44), (x, 0, 3.02), 0.34, 0.0, SLATE, 4, turn=0.79)
     w.beam((x, 0, 2.98), (x, 0, 3.26), 0.035, 0.035, 0xD8B040)
     w.beam((x - 0.09, 0, 3.16), (x + 0.09, 0, 3.16), 0.035, 0.035, 0xD8B040)
-    raise_up("chapel", w)
+    raise_house("chapel", w)
 
 
 def ramparts():

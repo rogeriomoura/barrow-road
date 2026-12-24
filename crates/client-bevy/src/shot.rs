@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use barrow_client::overlay::{Cmd, Key, MouseButton, NamedKey, Overlay};
+use barrow_proto::proto::Recipe;
 use bevy::camera::ShadowLodOrigin;
 use bevy::prelude::*;
 
@@ -61,9 +62,14 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
                 text: value().into(),
             })),
             "--use" => plan.order(value(), |slot| Cmd::Use { slot }),
+            "--drop" => plan.order(value(), |slot| Cmd::Drop { slot }),
             "--talk" => plan.order(value(), |npc| Cmd::Talk { npc }),
             "--attack" => plan.order(value(), |npc| Cmd::Attack { npc }),
             "--choose" => plan.order(value(), |option| Cmd::Choose { option }),
+            "--fire" => plan.steps.push(Step::Send(Cmd::Make {
+                recipe: Recipe::Fire,
+                tier: 0,
+            })),
             "--walk" => {
                 if let Some((x, y)) = pair(value(), ',') {
                     plan.steps.push(Step::Send(Cmd::Walk { x, y }));

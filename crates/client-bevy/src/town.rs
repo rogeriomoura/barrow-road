@@ -8,6 +8,7 @@ use bevy::gltf::GltfMesh;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
+use crate::lamps::Awake;
 use crate::land::{bridge, ground_height, roll, BEYOND};
 use crate::models::rgb;
 use crate::stage::{darkness, facing, spot};
@@ -22,7 +23,10 @@ pub(crate) fn town_plugin(app: &mut App) {
         .add_systems(Startup, fetch)
         .add_systems(
             Update,
-            (unpack, build, work, lay_drops, light_lamps).chain(),
+            (
+                (unpack, build, work, light_fires).chain(),
+                (lick, light_panes, glow),
+            ),
         );
 }
 
@@ -32,6 +36,7 @@ pub(crate) struct Props {
     meshes: HashMap<String, Handle<Mesh>>,
     matte: Handle<StandardMaterial>,
     glow: Handle<StandardMaterial>,
+    panes: Handle<StandardMaterial>,
     built: bool,
 }
 
@@ -50,6 +55,10 @@ fn fetch(
     props.matte = materials.add(StandardMaterial {
         perceptual_roughness: 0.95,
         reflectance: 0.2,
+        ..default()
+    });
+    props.panes = materials.add(StandardMaterial {
+        unlit: true,
         ..default()
     });
     props.glow = materials.add(StandardMaterial {
@@ -84,9 +93,17 @@ struct Node {
     spent: bool,
 }
 
-/// A light that burns after dark.
+/// The lit panes of a house, by its north-west tile.
 #[derive(Component)]
-struct Lamp(f32);
+struct Panes((i32, i32));
+
+/// The flames over a fire's logs.
+#[derive(Component)]
+struct Licks(f32);
+
+/// A fire somebody lit.
+#[derive(Component)]
+struct Lit((i32, i32));
 
 struct Builder<'a, 'w, 's> {
     commands: Commands<'w, 's>,
@@ -105,7 +122,13 @@ impl Builder<'_, '_, '_> {
                 MeshMaterial3d(self.props.glow.clone()),
                 NotShadowCaster,
             );
-            self.commands.entity(thing).with_child(glow);
+            let glow = self.commands.spawn(glow).id();
+            if name == "campfire" {
+                self.commands
+                    .entity(glow)
+                    .insert(Licks(at.translation.x * 7.0));
+            }
+            self.commands.entity(thing).add_child(glow);
         }
         Some(thing)
     }
@@ -130,19 +153,6 @@ impl Builder<'_, '_, '_> {
                     .insert((Node { tile, spent }, seen));
             }
         }
-    }
-
-    fn hang(&mut self, x: i32, y: i32, high: f32, power: f32) {
-        let light = PointLight {
-            color: Color::srgb(1.0, 0.68, 0.34),
-            intensity: 0.0,
-            range: 7.0,
-            radius: 0.05,
-            ..default()
-        };
-        let mut at = middle(x, y);
-        at.translation.y += high;
-        self.commands.spawn((Placed, light, at, Lamp(power)));
     }
 
     /// The tiles of the block that (x, y) belongs to, if it is the first.
@@ -259,10 +269,7 @@ impl Builder<'_, '_, '_> {
             'O' => ("well", at),
             'M' => ("stall", at),
             'X' => ("crates", turned(1.0)),
-            'I' => {
-                self.hang(x, y, 1.4, 1.0);
-                ("lamp", at)
-            }
+            'I' => ("lamp", at),
             'C' => ("cart", turned(2.0)),
             'A' => ("anvil", turned(1.0)),
             'U' => ("signpost", at),
@@ -271,10 +278,7 @@ impl Builder<'_, '_, '_> {
             'l' => ("chopping_block", turned(3.0)),
             'D' => ("dummy", at),
             'v' => ("lookout", at),
-            'V' => {
-                self.hang(x, y, 0.5, 1.3);
-                ("campfire", at)
-            }
+            'V' => ("campfire", at),
             'o' => ("bush", wild),
             'm' => ("haystack", wild),
             'S' => ("standing_stone", turned(1.2)),
@@ -292,7 +296,6 @@ impl Builder<'_, '_, '_> {
             }
             'F' => {
                 let (dx, dy) = self.station(x, y);
-                self.hang(x + dx, y + dy, 0.35, 0.9);
                 ("furnace", at.with_rotation(front(dx as f32, dy as f32)))
             }
             'W' | 'K' => return self.wall(x, y, ch),
@@ -324,6 +327,17 @@ impl Builder<'_, '_, '_> {
                     foot_z(x as f32 + wide * 0.5 - 0.5, y as f32 + deep * 0.5 - 0.5),
                 ));
                 at.scale = Vec3::new(wide * 0.5, (wide.min(deep) * 0.5).max(0.6), deep * 0.5);
+                if let Some(panes) = self.props.meshes.get(&format!("{name}:panes")) {
+                    self.commands.spawn((
+                        Placed,
+                        Panes((x, y)),
+                        Visibility::Hidden,
+                        NotShadowCaster,
+                        Mesh3d(panes.clone()),
+                        MeshMaterial3d(self.props.panes.clone()),
+                        at,
+                    ));
+                }
                 (name, at)
             }
             _ => return,
@@ -420,58 +434,81 @@ fn work(mut ticked: MessageReader<Ticked>, mut nodes: Query<(&Node, &mut Visibil
     }
 }
 
-/// Something lying on the ground, by the server's id for it.
-#[derive(Component)]
-struct Drop(u64);
-
-fn lay_drops(
-    mut commands: Commands,
+/// Sets a small fire where somebody has lit one.
+fn light_fires(
+    commands: Commands,
     mut ticked: MessageReader<Ticked>,
     props: Res<Props>,
-    drops: Query<(Entity, &Drop)>,
+    valley: Res<Valley>,
+    lit: Query<(Entity, &Lit)>,
 ) {
     let Some(Ticked(snapshot)) = ticked.read().last() else {
         return;
     };
-    for (entity, drop) in &drops {
-        if !snapshot.ground.iter().any(|item| item.id == drop.0) {
-            commands.entity(entity).despawn();
+    if props.meshes.is_empty() {
+        return;
+    }
+    let mut builder = Builder {
+        commands,
+        props: &props,
+        valley: &valley,
+    };
+    let burning: Vec<_> = snapshot.fires.iter().map(|fire| (fire.x, fire.y)).collect();
+    for (entity, fire) in &lit {
+        if !burning.contains(&fire.0) {
+            builder.commands.entity(entity).despawn();
         }
     }
-    let Some(mesh) = props.meshes.get("drop") else {
-        return;
-    };
-    for item in &snapshot.ground {
-        if drops.iter().any(|(_, drop)| drop.0 == item.id) {
+    for tile in burning {
+        if lit.iter().any(|(_, fire)| fire.0 == tile) {
             continue;
         }
-        let mut at = middle(item.x, item.y);
-        at.translation.x += (roll(item.id as i32, 0, 1) - 0.5) * 0.4;
-        at.translation.z += (roll(item.id as i32, 0, 2) - 0.5) * 0.4;
-        commands.spawn((
-            Drop(item.id),
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(props.matte.clone()),
-            at,
-        ));
+        let at = middle(tile.0, tile.1).with_scale(Vec3::splat(0.7));
+        if let Some(fire) = builder.put("campfire", at) {
+            builder.commands.entity(fire).insert(Lit(tile));
+        }
     }
 }
 
-fn light_lamps(
-    valley: Res<Valley>,
-    props: Res<Props>,
-    mut lamps: Query<(&mut PointLight, &Lamp)>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut shown: Local<Option<u16>>,
+fn lick(time: Res<Time<Real>>, mut fires: Query<(&Licks, &mut Transform)>) {
+    let secs = time.elapsed_secs();
+    for (seed, mut at) in &mut fires {
+        let up = 1.0 + 0.1 * (secs * 9.0 + seed.0).sin() + 0.07 * (secs * 23.0 + seed.0).sin();
+        let turn = Quat::from_rotation_y(0.25 * (secs * 2.3 + seed.0).sin());
+        *at = Transform::from_rotation(turn).with_scale(Vec3::new(2.0 - up, up, 2.0 - up));
+    }
+}
+
+/// Lights the windows of every house with someone up.
+fn light_panes(
+    awake: Res<Awake>,
+    fresh: Query<(), Added<Panes>>,
+    mut panes: Query<(&Panes, &mut Visibility)>,
 ) {
-    if !props.built || *shown == Some(valley.minute) {
+    if !awake.is_changed() && fresh.is_empty() {
         return;
     }
-    *shown = Some(valley.minute);
-    let dark = darkness(valley.minute);
-    for (mut light, lamp) in &mut lamps {
-        light.intensity = 26000.0 * lamp.0 * dark;
+    for (home, mut seen) in &mut panes {
+        seen.set_if_neq(if awake.0.contains(&home.0) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
+}
+
+/// Flames and lanterns look stronger the darker it is round them.
+fn glow(
+    valley: Res<Valley>,
+    props: Res<Props>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut shown: Local<Option<f32>>,
+) {
+    let dark = darkness(valley.minute);
+    if !props.built || *shown == Some(dark) {
+        return;
+    }
+    *shown = Some(dark);
     if let Some(mut glow) = materials.get_mut(&props.glow) {
         glow.base_color = rgb(0xffffff);
         glow.emissive = LinearRgba::rgb(2.2, 1.5, 0.8) * (0.5 + dark * 1.5);

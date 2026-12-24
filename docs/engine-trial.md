@@ -35,6 +35,9 @@ Both were taken on one server, one tile apart; people had wandered between the t
 - The interface of the software client, lent by `barrow_client::overlay`. Bevy hands it the
   window's events, and lays the picture it paints over the scene, with clear glass where no
   panel is. A change to a panel shows in both clients at once.
+- What lies about and what moves by itself: dropped items, spells, statuses, puddles and
+  fish are lent the same way, as triangles, and Bevy lights them and lets them cast shadows.
+  The software client also says which lamps, windows, fires and lanterns burn.
 
 ![Beasts and people, each from four sides, walking, striking and fallen](images/models.jpg)
 
@@ -86,10 +89,10 @@ write and maintain each of those.
 
 ## What is missing before it could replace the software client
 
-- Casting effects, statuses, fires that players light, things that quests change.
-- Doors, and lit windows. Ruins, racks and scaffolds are stand-in boulders, the boat and
-  the barrow door are not drawn, and every dropped item is the same small sack.
-- Fishing spots are not drawn, so there is nothing to see where one can fish.
+- Things that quests change: the mill wheel, the sluice, the waystone, banners.
+- Ruins, racks and scaffolds are stand-in boulders; the boat and the barrow door are not
+  drawn.
+- The sun, the moon and the stars.
 
 ## The other outcomes
 
@@ -108,7 +111,9 @@ write and maintain each of those.
    a time.
 3. Draw what the valley still lacks, from the list above.
 4. Add the crate to `scripts/check.sh`, CI and the release, then retire the software
-   renderer. The interface stays.
+   renderer. The interface stays, and so do the painters that lend geometry to Bevy
+   (`painter`, `lend`, `loot`, `casting`, `lamps` and what they call). The rasterizer, the
+   ground cache, compositing, scenery and actors go.
 
 Bevy changes its API every few months. Upgrade on purpose, between features, never as part
 of one.

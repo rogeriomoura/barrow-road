@@ -86,6 +86,13 @@ pub(crate) fn loot_on_tile(spots: &[LootSpot], x: i32, y: i32) -> Option<LootSpo
 }
 
 pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
+    let k = |v: f32| v * LOOT_SCALE;
+    soft_shadow(p, spot.x, spot.y, k(0.13), k(0.1));
+    draw_goods(p, spot);
+}
+
+/// The thing itself, without its shadow.
+pub(crate) fn draw_goods(p: &mut Painter, spot: &LootSpot) {
     let (cx, cy) = (spot.x, spot.y);
     let z = surface_at(cx, cy);
     let (sin, cos) = ((spot.id % 7) as f32 * 0.9).sin_cos();
@@ -105,7 +112,6 @@ pub(crate) fn draw_loot(p: &mut Painter, spot: &LootSpot) {
     let k3 = |v: P3| scale(v, LOOT_SCALE);
     let flat = |color: u32| Paint::of(Material::Flat(color));
     let cloth = |color: u32| Paint::of(Material::Cloth(color));
-    soft_shadow(p, cx, cy, k(0.13), k(0.1));
     match spot.kind {
         ItemKind::Coin => {
             let places = [

@@ -54,38 +54,54 @@ const fn hour(minute: f32, sun: (f32, Vec3), sky: (f32, Vec3)) -> Hour {
     Hour { minute, sun, sky }
 }
 
-const MOON: (f32, Vec3) = (520.0, Vec3::new(0.55, 0.68, 1.0));
-const NIGHT_SKY: (f32, Vec3) = (190.0, Vec3::new(0.5, 0.62, 1.0));
+const MOON: (f32, Vec3) = (720.0, Vec3::new(0.55, 0.68, 1.0));
+const NIGHT_SKY: (f32, Vec3) = (250.0, Vec3::new(0.5, 0.62, 1.0));
+const DUSK: (f32, Vec3) = (1000.0, Vec3::new(0.86, 0.72, 1.0));
+const DUSK_SKY: (f32, Vec3) = (330.0, Vec3::new(0.74, 0.68, 1.0));
 const NOON: (f32, Vec3) = (3300.0, Vec3::new(1.0, 0.94, 0.83));
 const DAY_SKY: (f32, Vec3) = (560.0, Vec3::new(0.84, 0.9, 1.0));
 
-const HOURS: [Hour; 8] = [
+/// The hours are the software client's (`Grade::HOURS`): the light rests
+/// only round noon and in the dead of night.
+const HOURS: [Hour; 12] = [
     hour(0.0, MOON, NIGHT_SKY),
-    hour(285.0, MOON, NIGHT_SKY),
+    hour(210.0, MOON, NIGHT_SKY),
+    hour(285.0, DUSK, DUSK_SKY),
     hour(
-        360.0,
-        (1500.0, Vec3::new(1.0, 0.72, 0.5)),
-        (260.0, Vec3::new(0.86, 0.8, 1.0)),
+        336.0,
+        (1900.0, Vec3::new(1.0, 0.76, 0.66)),
+        (420.0, Vec3::new(0.92, 0.82, 0.95)),
     ),
-    hour(450.0, NOON, DAY_SKY),
-    hour(1020.0, NOON, DAY_SKY),
     hour(
-        1185.0,
-        (1700.0, Vec3::new(1.0, 0.66, 0.4)),
-        (280.0, Vec3::new(0.9, 0.78, 0.95)),
+        435.0,
+        (3200.0, Vec3::new(1.0, 0.9, 0.72)),
+        (540.0, Vec3::new(0.9, 0.9, 0.95)),
     ),
-    hour(1300.0, MOON, NIGHT_SKY),
+    hour(690.0, NOON, DAY_SKY),
+    hour(780.0, NOON, DAY_SKY),
+    hour(
+        1065.0,
+        (3200.0, Vec3::new(1.0, 0.82, 0.58)),
+        (520.0, Vec3::new(0.95, 0.87, 0.9)),
+    ),
+    hour(
+        1215.0,
+        (2300.0, Vec3::new(1.0, 0.64, 0.44)),
+        (430.0, Vec3::new(1.0, 0.78, 0.84)),
+    ),
+    hour(1275.0, DUSK, DUSK_SKY),
+    hour(1365.0, MOON, NIGHT_SKY),
     hour(1440.0, MOON, NIGHT_SKY),
 ];
 
 /// How far the light has gone, from 0 by day to 1 at night.
-pub(crate) fn darkness(minute: u16) -> f32 {
+pub(crate) fn darkness(minute: f32) -> f32 {
     let strength = hour_light(minute).sun.0;
-    ((2000.0 - strength) / 1480.0).clamp(0.0, 1.0)
+    ((2600.0 - strength) / (2600.0 - MOON.0)).clamp(0.0, 1.0)
 }
 
-fn hour_light(minute: u16) -> Hour {
-    let minute = f32::from(minute).min(1439.0);
+fn hour_light(minute: f32) -> Hour {
+    let minute = minute.min(1439.0);
     let next = HOURS.iter().position(|hour| hour.minute > minute);
     let next = next.unwrap_or(1).max(1);
     let (a, b) = (HOURS[next - 1], HOURS[next]);
@@ -114,13 +130,18 @@ pub(crate) fn pass_hours(
     mut shade: ResMut<GlobalAmbientLight>,
     mut sky: ResMut<ClearColor>,
     mut hazes: Query<&mut DistanceFog>,
-    mut shown: Local<Option<u16>>,
+    mut shown: Local<Option<(f32, bool)>>,
 ) {
-    if !valley.known || *shown == Some(valley.minute) {
+    let wanted = Some((valley.minute, valley.brighter));
+    if !valley.known || *shown == wanted {
         return;
     }
-    *shown = Some(valley.minute);
-    let light = hour_light(valley.minute);
+    *shown = wanted;
+    let mut light = hour_light(valley.minute);
+    if valley.brighter {
+        light.sun.0 = light.sun.0.max(MOON.0 * 1.6);
+        light.sky.0 = light.sky.0.max(NIGHT_SKY.0 * 1.6);
+    }
     let color = |tint: Vec3| Color::srgb(tint.x, tint.y, tint.z);
     let (open, tint) = (light.sky.0, color(light.sky.1));
     for mut sun in &mut suns {
@@ -164,11 +185,11 @@ mod tests {
 
     #[test]
     fn the_lamps_burn_by_night_and_not_by_day() {
-        assert_eq!(darkness(12 * 60), 0.0);
-        assert_eq!(darkness(23 * 60), 1.0);
-        assert_eq!(darkness(0), 1.0);
-        assert_eq!(darkness(u16::MAX), 1.0);
-        let dusk = darkness(20 * 60);
+        assert_eq!(darkness(12.0 * 60.0), 0.0);
+        assert_eq!(darkness(23.0 * 60.0), 1.0);
+        assert_eq!(darkness(0.0), 1.0);
+        assert_eq!(darkness(9999.0), 1.0);
+        let dusk = darkness(20.0 * 60.0);
         assert!(dusk > 0.0 && dusk < 1.0, "{dusk}");
     }
 

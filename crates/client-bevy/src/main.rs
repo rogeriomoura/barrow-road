@@ -7,7 +7,9 @@
 mod actors;
 mod eye;
 mod glass;
+mod lamps;
 mod land;
+mod lent;
 mod looks;
 mod marks;
 mod models;
@@ -45,6 +47,8 @@ fn game(overlay: Overlay) -> impl FnOnce(&mut App) {
                 land::land_plugin,
                 town::town_plugin,
                 marks::marks_plugin,
+                lent::lent_plugin,
+                lamps::lamps_plugin,
             ))
             .add_systems(Startup, |mut commands: Commands| {
                 commands.spawn(stage::sun(stage::OVER_TOWN));

@@ -6,6 +6,7 @@
 use std::time::Instant;
 
 use barrow_proto::proto::ServerMsg;
+use barrow_proto::settings::SettingKey;
 pub use winit::dpi::PhysicalPosition;
 pub use winit::event::{MouseButton, MouseScrollDelta};
 pub use winit::keyboard::{Key, NamedKey};
@@ -19,6 +20,9 @@ use crate::layout::{layout, scene_viewport, FrameSize};
 pub use crate::net::Cmd;
 use crate::net::{spawn_net, Incoming};
 use crate::render::composite::upscale;
+pub use crate::render::lamps::Flame;
+use crate::render::lend::{burning, lying, stirring};
+pub use crate::render::lend::{Burning, Finish, Piece};
 use crate::sound::volume::config_folder;
 use crate::sound::Sound;
 use crate::text::flush_text;
@@ -244,6 +248,36 @@ impl Overlay {
         }
     }
 
+    /// What lies on the ground to be picked up. It changes with a snapshot.
+    pub fn lying(&self) -> Vec<Piece> {
+        lying(&self.app.view)
+    }
+
+    /// Spells, puddles and fish, as they are at this moment.
+    pub fn stirring(&self, now: Instant) -> Vec<Piece> {
+        stirring(&self.app.view, now, self.seconds(now))
+    }
+
+    /// The lamps, fires, windows and lanterns that burn at this moment.
+    pub fn lamps(&self, now: Instant) -> Burning {
+        burning(&self.app.view, now, self.seconds(now))
+    }
+
+    /// The minute of the day, running smoothly between snapshots.
+    pub fn minute(&self, now: Instant) -> f32 {
+        self.app.view.hour.minute(now)
+    }
+
+    /// Whether the player asked for brighter nights.
+    pub fn brighter_nights(&self) -> bool {
+        let you = self.app.view.you.as_ref();
+        you.is_some_and(|you| you.settings.get(SettingKey::BrighterNights))
+    }
+
+    fn seconds(&self, now: Instant) -> f32 {
+        now.saturating_duration_since(self.born).as_secs_f32()
+    }
+
     pub fn paint(&mut self, now: Instant) -> Picture<'_> {
         let size = self.app.frame_size().unwrap_or(FrameSize {
             width: 1,
@@ -255,7 +289,7 @@ impl Overlay {
         self.frame.resize((size.width * size.height) as usize, 0);
         self.screen
             .resize((size.screen_w * size.screen_h) as usize, 0);
-        let time_secs = now.saturating_duration_since(self.born).as_secs_f32();
+        let time_secs = self.seconds(now);
         let mut canvas = Canvas {
             buffer: &mut self.frame,
             width: size.width,

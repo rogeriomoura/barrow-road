@@ -5,6 +5,7 @@ pub(crate) mod decor;
 pub(crate) mod effects;
 pub(crate) mod horizon;
 pub(crate) mod lamps;
+pub(crate) mod lend;
 pub(crate) mod light;
 pub(crate) mod loot;
 pub(crate) mod materials;

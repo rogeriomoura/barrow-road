@@ -12,7 +12,9 @@ pub(crate) struct Valley {
     pub(crate) width: i32,
     pub(crate) height: i32,
     pub(crate) tick: f32,
-    pub(crate) minute: u16,
+    /// The minute of the day.
+    pub(crate) minute: f32,
+    pub(crate) brighter: bool,
     /// Whether a snapshot has come since we joined.
     pub(crate) known: bool,
     tiles: Vec<char>,
@@ -103,9 +105,10 @@ fn listen(
             }
         }
         News::Said(ServerMsg::Snapshot(snapshot)) => {
-            valley.minute = snapshot.time.minute;
             valley.known = true;
             ticked.write(Ticked(snapshot.clone()));
         }
     });
+    valley.minute = glass.0.minute(moment(&time));
+    valley.brighter = glass.0.brighter_nights();
 }

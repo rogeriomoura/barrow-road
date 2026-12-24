@@ -20,6 +20,7 @@ def tone(color, amount):
 class Works:
     def __init__(self, seed=1):
         self.points, self.faces, self.colors = [], [], []
+        self.panes = []
         self.dice = np.random.default_rng(seed)
 
     def vary(self, color, by=0.1):

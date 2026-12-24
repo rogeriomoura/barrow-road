@@ -15,7 +15,7 @@ use crate::valley::{Mapped, Placed, Valley};
 const FINE: i32 = 5;
 /// How far the ground runs on past the map, in tiles.
 pub(crate) const BEYOND: i32 = 22;
-const WATER: f32 = -0.13;
+pub(crate) const WATER: f32 = -0.13;
 const ROCK: u32 = 0x6f6a62;
 const FOREST: u32 = 0x3f5f2c;
 
