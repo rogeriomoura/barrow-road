@@ -23,9 +23,9 @@ jobs:
         if: github.ref_type == 'tag'
         shell: bash
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-      - name: Window system headers for winit and softbuffer, and ALSA for sound
+      - name: Window system headers, ALSA for sound, and a graphics card made of software
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev pkg-config mesa-vulkan-drivers
       - name: Toolchain from rust-toolchain.toml
         run: rustup show
       - name: Both kinds of Mac
@@ -34,18 +34,9 @@ jobs:
       - name: Build and pack
         shell: bash
         run: scripts/package.sh
-      - name: The packed game starts and paints
+      - name: The packed game joins the packed server and paints
         shell: bash
-        run: |
-          mkdir target/try && cd target/try
-          case "$RUNNER_OS" in
-            macOS) ditto -x -k ../package/barrow-road-mac.zip . && game="Barrow Road.app/Contents/MacOS/barrow-road" ;;
-            Windows) 7z x -bso0 ../package/barrow-road-windows.zip && game="Barrow Road.exe" ;;
-            Linux) tar -xzf ../package/barrow-road-linux.tar.gz && game=barrow-road/barrow-road && ldd "$game" ;;
-          esac
-          "./$game" Ada valley.example.com --start "" --shot start.png
-          for _ in $(seq 20); do [ -s start.png ] && break; sleep 1; done
-          test -s start.png
+        run: scripts/try_package.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ runner.os }}

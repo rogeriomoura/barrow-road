@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
-      - name: Window system headers for winit and softbuffer, and ALSA for sound
+      - name: Window system headers, and ALSA for sound
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev pkg-config
       - name: Toolchain from rust-toolchain.toml

@@ -8,9 +8,16 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 out=target/package
 rm -rf "$out"
 mkdir -p "$out/game" "$out/server"
+# Names for a debugger would be a sixth of the download.
+export CARGO_PROFILE_RELEASE_STRIP=symbols
 papers() {
     cp LICENSE docs/playing.md "$1/"
     cp crates/client/assets/fonts/OFL.txt "$1/Inter-font-license.txt"
+}
+# The game looks for its models beside itself, or in the Mac app's Resources.
+models() {
+    mkdir -p "$1/assets"
+    cp -R crates/client/assets/models "$1/assets/"
 }
 
 case "$(uname -s)" in
@@ -40,6 +47,7 @@ Darwin)
 </plist>
 PLIST
     papers "$app/Resources"
+    models "$app/Resources"
     codesign --force --sign - "$out/game/Barrow Road.app"
     codesign --verify --strict "$out/game/Barrow Road.app"
     ditto -c -k --keepParent "$out/game/Barrow Road.app" "$out/barrow-road-mac.zip"
@@ -53,6 +61,7 @@ Linux)
     install -m 755 target/release/client "$out/game/barrow-road"
     install -m 755 target/release/barrow-road "$out/server/barrow-road-server"
     papers "$out/game"
+    models "$out/game"
     papers "$out/server"
     tar -C "$out/game" --transform 's,^\.,barrow-road,' -czf "$out/barrow-road-linux.tar.gz" .
     tar -C "$out/server" --transform 's,^\.,barrow-road-server,' -czf "$out/barrow-road-server-linux.tar.gz" .
@@ -64,6 +73,7 @@ MINGW* | MSYS*)
     cp target/release/client.exe "$out/game/Barrow Road.exe"
     cp target/release/barrow-road.exe "$out/server/barrow-road-server.exe"
     papers "$out/game"
+    models "$out/game"
     papers "$out/server"
     (cd "$out/game" && 7z a -bso0 ../barrow-road-windows.zip .)
     (cd "$out/server" && 7z a -bso0 ../barrow-road-server-windows.zip .)
