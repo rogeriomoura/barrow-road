@@ -4,6 +4,8 @@ use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
 use bevy::prelude::*;
 
+use crate::glass::{moment, Glass};
+use crate::models::rgb;
 use crate::valley::Valley;
 
 /// Colours are shown as they are painted; the light is kept low enough that
@@ -125,11 +127,12 @@ pub(crate) fn haze() -> DistanceFog {
 pub(crate) const SKY: Color = Color::srgb(0.66, 0.75, 0.8);
 
 pub(crate) fn pass_hours(
+    glass: NonSend<Glass>,
+    time: Res<Time<Real>>,
     valley: Res<Valley>,
     mut suns: Query<&mut DirectionalLight>,
     mut shade: ResMut<GlobalAmbientLight>,
     mut sky: ResMut<ClearColor>,
-    mut hazes: Query<&mut DistanceFog>,
     mut shown: Local<Option<(f32, bool)>>,
 ) {
     let wanted = Some((valley.minute, valley.brighter));
@@ -143,20 +146,13 @@ pub(crate) fn pass_hours(
         light.sky.0 = light.sky.0.max(NIGHT_SKY.0 * 1.6);
     }
     let color = |tint: Vec3| Color::srgb(tint.x, tint.y, tint.z);
-    let (open, tint) = (light.sky.0, color(light.sky.1));
     for mut sun in &mut suns {
         sun.illuminance = light.sun.0;
         sun.color = color(light.sun.1);
     }
-    shade.brightness = open;
-    shade.color = tint;
-    let bright = (open / DAY_SKY.0).powf(0.8);
-    let (sky_color, tint) = (SKY.to_linear().to_vec3(), tint.to_linear().to_vec3());
-    let seen = sky_color * bright * tint / tint.max_element();
-    sky.0 = Color::linear_rgb(seen.x, seen.y, seen.z);
-    for mut haze in &mut hazes {
-        haze.color = sky.0;
-    }
+    shade.brightness = light.sky.0;
+    shade.color = color(light.sky.1);
+    sky.0 = rgb(glass.0.heavens(moment(&time)).mid);
 }
 
 pub(crate) fn shade() -> GlobalAmbientLight {

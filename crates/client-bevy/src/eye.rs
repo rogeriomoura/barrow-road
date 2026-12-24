@@ -71,7 +71,7 @@ pub(crate) fn eye_plugin(app: &mut App) {
     app.add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
 }
 
-fn follow(
+pub(crate) fn follow(
     glass: NonSend<Glass>,
     time: Res<Time<Real>>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<Camera3d>>,

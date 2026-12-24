@@ -17,8 +17,8 @@ size and a clean build four times as long.
 
 **Where it stands.** The owner said to go on with it in December 2026. The Bevy client now
 has the software client's whole interface: the start screen, every panel, menus, the maps,
-quest marks, sound and every key. It is the same code, not a copy. What the valley itself
-still lacks is listed below, and the weak laptop check has not been done.
+quest marks, sound and every key. It is the same code, not a copy. The valley is all there but
+for the small things listed below, and the weak laptop check has not been done.
 
 ![The software client on the left, Bevy on the right](images/engines.jpg)
 
@@ -36,8 +36,11 @@ Both were taken on one server, one tile apart; people had wandered between the t
   window's events, and lays the picture it paints over the scene, with clear glass where no
   panel is. A change to a panel shows in both clients at once.
 - What lies about, what moves by itself and what quests change: dropped items, spells,
-  statuses, puddles, fish, the mill wheel, the waystone and the like are lent the same way, as triangles, and Bevy lights them and lets them cast shadows.
+  statuses, puddles, fish, the mill wheel, the waystone and the like are lent the same way,
+  as triangles, and Bevy lights them and lets them cast shadows.
   The software client also says which lamps, windows, fires and lanterns burn.
+- The sky: clouds, stars, the moon and a low sun, where and in the colours the software client
+  has them at each hour.
 
 ![Beasts and people, each from four sides, walking, striking and fallen](images/models.jpg)
 
@@ -89,7 +92,12 @@ write and maintain each of those.
 
 ## What is missing before it could replace the software client
 
-- The sun, the moon and the stars.
+Nothing that a player has to see in order to play. Side by side, these small things differ:
+
+- The bridges have no rails, the town gate and the keep no banners.
+- The far hills beyond the forest are not drawn.
+- The barrow has no ring of kerb stones, and no light moves on the water.
+- The ground and the cliffs are plainer: colours only, with no painted stone or grass.
 
 ## The other outcomes
 
@@ -106,7 +114,7 @@ write and maintain each of those.
 2. Share the engine-free parts of the client. **Done:** `barrow-client` is a library, and
    its `overlay` lends the whole interface and the sound. Nothing had to be ported a panel at
    a time.
-3. Draw what the valley still lacks, from the list above.
+3. Draw what the valley still lacks. **Done**, but for the small things listed above.
 4. Add the crate to `scripts/check.sh`, CI and the release, then retire the software
    renderer. The interface stays, and so do the painters that lend geometry to Bevy
    (`painter`, `lend`, `loot`, `casting`, `lamps` and what they call). The rasterizer, the

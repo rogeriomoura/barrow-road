@@ -83,11 +83,11 @@ pub(crate) struct Grade {
     pub(crate) tint: P3,
     /// How far colours drain toward grey, as eyes see them in the dark.
     pub(crate) wash: f32,
-    zenith: u32,
-    mid: u32,
-    cloud: (u32, u32),
+    pub(crate) zenith: u32,
+    pub(crate) mid: u32,
+    pub(crate) cloud: (u32, u32),
     /// The colour of the sky around a low sun, and its strength.
-    blush: (u32, f32),
+    pub(crate) blush: (u32, f32),
     pub(crate) stars: f32,
     /// How thick the mist lies in the distance.
     mist: f32,

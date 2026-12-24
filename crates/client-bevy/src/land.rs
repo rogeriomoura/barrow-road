@@ -35,7 +35,7 @@ pub(crate) fn roll(x: i32, y: i32, salt: u32) -> f32 {
 }
 
 /// Smooth noise from 0 to 1, one bump to a unit.
-fn noise(x: f32, y: f32, salt: u32) -> f32 {
+pub(crate) fn noise(x: f32, y: f32, salt: u32) -> f32 {
     let (fx, fy) = (x.floor(), y.floor());
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let (tx, ty) = (ease(x - fx), ease(y - fy));

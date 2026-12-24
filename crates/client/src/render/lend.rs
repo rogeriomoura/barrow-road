@@ -15,6 +15,7 @@ use crate::render::painter::{Facet, Painter};
 use crate::render::props::{lend_quest_changes, world_changes, WorldChange, MILL_HALL};
 use crate::render::raster::Material;
 use crate::render::scenery::draw_resource;
+use crate::render::stars::{moon_at, sun_at};
 use crate::view::View;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,5 +149,37 @@ pub(crate) fn burning(view: &View, now: Instant, time_secs: f32) -> Burning {
     Burning {
         flames: lamps.flames,
         homes: lamps.homes,
+    }
+}
+
+/// How the sky looks at one moment. Colours are `0xRRGGBB`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heavens {
+    pub zenith: u32,
+    /// The sky at the horizon.
+    pub mid: u32,
+    /// Clouds, on their lit side and in their own shade.
+    pub cloud: (u32, u32),
+    /// The colour of the sky round a low sun, and how strong it is.
+    pub blush: (u32, f32),
+    /// How far the stars are out, from 0 to 1.
+    pub stars: f32,
+    /// Where the sun and the moon stand, when they are low enough to see: a
+    /// way east, south and up.
+    pub sun: Option<P3>,
+    pub moon: Option<P3>,
+}
+
+pub(crate) fn heavens(view: &View, now: Instant) -> Heavens {
+    let moment = Moment::of(view, now, 0.0);
+    let grade = moment.grade;
+    Heavens {
+        zenith: grade.zenith,
+        mid: grade.mid,
+        cloud: grade.cloud,
+        blush: grade.blush,
+        stars: grade.stars,
+        sun: sun_at(moment.minute),
+        moon: moon_at(moment.minute),
     }
 }

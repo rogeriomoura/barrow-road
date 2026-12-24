@@ -21,8 +21,9 @@ pub use crate::net::Cmd;
 use crate::net::{spawn_net, Incoming};
 use crate::render::composite::upscale;
 pub use crate::render::lamps::Flame;
-use crate::render::lend::{burning, lying, stirring};
-pub use crate::render::lend::{Burning, Finish, Piece};
+use crate::render::lend::{burning, heavens, lying, stirring};
+pub use crate::render::lend::{Burning, Finish, Heavens, Piece};
+pub use crate::render::stars::moon_face;
 use crate::sound::volume::config_folder;
 use crate::sound::Sound;
 use crate::text::flush_text;
@@ -261,6 +262,10 @@ impl Overlay {
     /// The lamps, fires, windows and lanterns that burn at this moment.
     pub fn lamps(&self, now: Instant) -> Burning {
         burning(&self.app.view, now, self.seconds(now))
+    }
+
+    pub fn heavens(&self, now: Instant) -> Heavens {
+        heavens(&self.app.view, now)
     }
 
     /// The minute of the day, running smoothly between snapshots.

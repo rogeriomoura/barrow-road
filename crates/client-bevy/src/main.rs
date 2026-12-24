@@ -15,6 +15,7 @@ mod marks;
 mod models;
 mod sheet;
 mod shot;
+mod sky;
 mod stage;
 mod studio;
 mod town;
@@ -45,6 +46,7 @@ fn game(overlay: Overlay) -> impl FnOnce(&mut App) {
                 actors::actors_plugin,
                 eye::eye_plugin,
                 land::land_plugin,
+                sky::sky_plugin,
                 town::town_plugin,
                 marks::marks_plugin,
                 lent::lent_plugin,

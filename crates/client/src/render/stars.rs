@@ -24,7 +24,7 @@ fn bearing(east: f32, up: f32) -> P3 {
 
 /// Where the sun is near its rise and set. The camera never looks high enough
 /// to see it at other hours.
-fn sun_at(minute: f32) -> Option<P3> {
+pub(crate) fn sun_at(minute: f32) -> Option<P3> {
     let low = |past: f32| past / 60.0 * 0.15;
     if minute < 12.0 * 60.0 {
         let up = low(minute - SUNRISE);
@@ -36,7 +36,7 @@ fn sun_at(minute: f32) -> Option<P3> {
 }
 
 /// The moon keeps low over the northern hills, where the camera can see it.
-fn moon_at(minute: f32) -> Option<P3> {
+pub(crate) fn moon_at(minute: f32) -> Option<P3> {
     let hours = (minute - MOONRISE).rem_euclid(24.0 * 60.0) / 60.0;
     if hours > MOON_HOURS {
         return None;
@@ -159,8 +159,9 @@ impl Orb {
     }
 }
 
-/// The colour of the moon's face, with its dark seas and a shaded limb.
-fn moon_face(x: f32, y: f32) -> u32 {
+/// The colour of the moon's face, with its dark seas and a shaded limb, at a
+/// point of a disc one unit in radius with y down.
+pub fn moon_face(x: f32, y: f32) -> u32 {
     const SEAS: [(f32, f32, f32); 6] = [
         (-0.38, -0.30, 0.34),
         (0.10, -0.42, 0.22),
