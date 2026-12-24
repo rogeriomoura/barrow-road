@@ -313,15 +313,16 @@ type Afloat<'a> = (&'a Tag, &'a mut Node, &'a mut Visibility, &'a ComputedNode);
 
 fn float_tags(
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-    actors: Query<&GlobalTransform, With<Actor>>,
+    actors: Query<(&GlobalTransform, &Actor)>,
     mut tags: Query<Afloat>,
 ) {
     let Ok((camera, eye)) = cameras.single() else {
         return;
     };
     for (tag, mut node, mut seen, size) in &mut tags {
-        let place = actors.get(tag.over).ok().and_then(|actor| {
-            let top = actor.transform_point(Vec3::Y * tag.lift);
+        let living = actors.get(tag.over).ok().filter(|(_, actor)| actor.hp > 0);
+        let place = living.and_then(|(body, _)| {
+            let top = body.transform_point(Vec3::Y * tag.lift);
             camera.world_to_viewport(eye, top).ok()
         });
         seen.set_if_neq(if place.is_some() {

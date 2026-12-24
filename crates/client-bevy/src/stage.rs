@@ -56,8 +56,8 @@ const fn hour(minute: f32, sun: (f32, Vec3), sky: (f32, Vec3)) -> Hour {
 
 const MOON: (f32, Vec3) = (520.0, Vec3::new(0.55, 0.68, 1.0));
 const NIGHT_SKY: (f32, Vec3) = (190.0, Vec3::new(0.5, 0.62, 1.0));
-const NOON: (f32, Vec3) = (2700.0, Vec3::new(1.0, 0.94, 0.83));
-const DAY_SKY: (f32, Vec3) = (430.0, Vec3::new(0.84, 0.9, 1.0));
+const NOON: (f32, Vec3) = (3300.0, Vec3::new(1.0, 0.94, 0.83));
+const DAY_SKY: (f32, Vec3) = (560.0, Vec3::new(0.84, 0.9, 1.0));
 
 const HOURS: [Hour; 8] = [
     hour(0.0, MOON, NIGHT_SKY),
@@ -129,7 +129,7 @@ pub(crate) fn pass_hours(
     }
     shade.brightness = open;
     shade.color = tint;
-    let bright = (open / 430.0).powf(0.8);
+    let bright = (open / DAY_SKY.0).powf(0.8);
     let (sky_color, tint) = (SKY.to_linear().to_vec3(), tint.to_linear().to_vec3());
     let seen = sky_color * bright * tint / tint.max_element();
     sky.0 = Color::linear_rgb(seen.x, seen.y, seen.z);

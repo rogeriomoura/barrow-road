@@ -2,7 +2,7 @@
 
 Instructions for any coding agent (Claude Code, Grok, Codex, or others) working in this repo. Everything you need is in this file; no agent-specific tools are assumed beyond a shell, a file editor, and a way to view a PNG image.
 
-Barrow Road is a Rust game in a Cargo workspace of three crates. The server (`crates/server`) owns the world; the client (`crates/client`) draws it; `crates/proto` holds what both share.
+Barrow Road is a Rust game in a Cargo workspace of three crates, plus a trial client on the Bevy engine. The server (`crates/server`) owns the world; the client (`crates/client`) draws it; `crates/proto` holds what both share.
 
 ## Rules
 
@@ -66,6 +66,15 @@ A software rasterizer (no GPU).
 - `sound/`: everything heard. `cues.rs`: `cues(view, snapshot)`, the pure function that turns one tick's changes into sounds; a new trigger goes here. `effects.rs`: the `Effect` list and the recipe for each. `ambience.rs`: the four place loops (`Bed`) and `blend_at`, which reads the place from the tiles around the player. `synth.rs`: the synthesis tools. `mixer.rs`: voices and loops, run inside the device callback. `desk.rs`: the sound thread. `device.rs`: the only file that touches the audio device. `volume.rs`: volume and mute, kept in `sound.json` in the user's config folder. Only `main.rs` calls `Sound::start`, after the shot plan has returned, so shots, benches and tests never open a device; keep it so (a test's `App` takes `Sound::posting(channel().0, None)`).
 - `icons/`: `mod.rs` rasterizes and queues pictures; `items.rs` holds `icon_layers`, `ALL_ITEMS` and the tier tints; `hud.rs` holds `HudIcon` (tab, skill, splat and empty-slot pictures, drawn as `Picture::Hud` or greyed as `Picture::Ghost`).
 - `tests/`: one file per area; shared helpers (`tiny_world`, `traveler`, ...) in `tests/mod.rs`.
+
+### `crates/client-bevy` (package `barrow-bevy`, binary `bevy-client`)
+
+A trial client on the Bevy engine (pinned; read its source in `~/.cargo/registry` before using an API, and never upgrade it as part of other work). `docs/engine-trial.md` holds the results. It is left out of `default-members`, so `scripts/check.sh`, CI and the release do not build it: after a change run `cargo clippy --release -p barrow-bevy --all-targets` and `cargo test --release -p barrow-bevy`.
+
+- `src/`: `wire.rs` and `dial.rs` (the server link), `valley.rs` (the map and last snapshot; `Mapped` and `Ticked` messages), `actors.rs` (who is where and which clip plays), `looks.rs` (which parts and colours each person wears), `models.rs` (loads, dresses and animates models), `land.rs` (ground and water), `town.rs` (a prop for each tile), `stage.rs` (axes and the hour's light), `eye.rs` (camera), `hand.rs` (clicks), `hud.rs`, `shot.rs` and `sheet.rs` (pictures with no window, by way of `studio.rs`).
+- `art/`: Python that sculpts every model in Blender 5.3 and writes `assets/models/*.glb`. `clay.py` is the sculpting kit for soft shapes, `works.py` the one for houses and tools, `motion.py` the animation kit. `people.py` and `armour.py` make the person, `beasts.py` the animals, `props.py` everything else. Rebuild with `crates/client-bevy/art/build.sh [names...]` (about 20 s for all) and commit the `.glb` files with the script.
+- Look at models with `./target/release/bevy-client --models OUT.png LOOK...` (`--heads` for close-ups), where a look is an NPC kind or one of the players in `dressed` (`sheet.rs`). Shots take `--shot`, `--size`, `--say`, `--use`, `--talk`, `--choose`, `--wait`, `--yaw`, `--pitch`, `--distance` and `--bench` like the software client's, plus `--walk X,Y` and `--attack NPC_ID`, all played in the order given.
+- `scripts/crowd.py PORT COUNT SECONDS` fills a dev server's town with armoured players, to time either client in a crowd.
 
 ### Other
 

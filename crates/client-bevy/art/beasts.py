@@ -110,7 +110,7 @@ def gait(rig, reach, lift, offsets, bounce):
 TROT = {("fore", "L"): 0.0, ("hind", "R"): 0.04, ("fore", "R"): 0.5, ("hind", "L"): 0.54}
 
 
-def beast_clips(rig, gait_of, lunge=0.3, rear=30, pace=0.6):
+def beast_clips(rig, gait_of, lunge=0.3, rear=30, pace=0.6, lie=0.05):
     leg = stride(rig, 0, 0)
     feet = [(label, side) for label in ("fore", "hind") for side in "LR"]
 
@@ -169,7 +169,7 @@ def beast_clips(rig, gait_of, lunge=0.3, rear=30, pace=0.6):
             curl = 1 if label == "fore" else -1
             turns[f"{label}_upper.{side}"] = fore(16 * curl * k + (9 if side == "L" else -7) * k)
             turns[f"{label}_lower.{side}"] = fore(-24 * curl * k)
-        return turns, {"root": (-height * 0.75 * k, 0, 0.075 * k)}
+        return turns, {"root": (height * 0.9 * k, 0, lie * k)}
 
     clip(rig, "idle", 3.0, idle)
     clip(rig, "walk", pace, gait_of)
@@ -322,7 +322,7 @@ def boar():
     tusks = Clay(0xE9DDBE).both(chain([(0.035, -0.515, 0.275), (0.062, -0.54, 0.285), (0.066, -0.555, 0.325), (0.054, -0.56, 0.355)], [0.0125, 0.0115, 0.0085, 0.002]), 0.004)
     bake(rig, "tusks:bone", tusks, "bone", h=0.004, tris=500, bones=["snout"])
     eyes(rig, (0.0575, -0.426, 0.392), 0.0092, 0x5A2A14, (0.75, -0.6, 0.15))
-    beast_clips(rig, gait(rig, 0.15, 0.055, TROT, 0.01), 0.34, 14, 0.5)
+    beast_clips(rig, gait(rig, 0.15, 0.055, TROT, 0.01), 0.34, 14, 0.5, 0.09)
     return rig
 
 
@@ -405,7 +405,7 @@ def bear():
     nose = Clay(0x15110F).add(ball((0, -0.846, 0.676), (0.028, 0.017, 0.02)))
     bake(rig, "nose:wet", nose, "wet", h=0.0045, tris=200, bones=["snout"])
     eyes(rig, (0.056, -0.707, 0.739), 0.0135, 0x4A2810)
-    beast_clips(rig, gait(rig, 0.24, 0.09, WALK, 0.012), 0.32, 34, 0.72)
+    beast_clips(rig, gait(rig, 0.24, 0.09, WALK, 0.012), 0.32, 34, 0.72, 0.15)
     return rig
 
 

@@ -83,6 +83,28 @@ impl ShotPlan {
     }
 }
 
+/// Times frames end to end. A frame is drawn while the next is prepared, so
+/// the mean over them all is the honest number, and one frame alone is not.
+fn time_frames(studio: &mut Studio, frames: usize, turn: f32) -> String {
+    let start = Instant::now();
+    let mut times: Vec<f32> = (0..frames)
+        .map(|_| {
+            studio.world().resource_mut::<Eye>().yaw += turn;
+            let start = Instant::now();
+            studio.step();
+            start.elapsed().as_secs_f32() * 1000.0
+        })
+        .collect();
+    let mean = start.elapsed().as_secs_f32() * 1000.0 / frames as f32;
+    times.sort_by(f32::total_cmp);
+    let at = |share: f32| times[((frames - 1) as f32 * share) as usize];
+    format!(
+        "mean {mean:.2}  median {:.2}  p95 {:.2} ms",
+        at(0.5),
+        at(0.95)
+    )
+}
+
 /// Plays the steps in order and saves the picture. The game must already be
 /// built into the studio.
 pub(crate) fn take_shot(plan: ShotPlan, build: impl FnOnce(&mut App)) -> Result<(), String> {
@@ -123,21 +145,9 @@ pub(crate) fn take_shot(plan: ShotPlan, build: impl FnOnce(&mut App)) -> Result<
     }
     studio.run_for(Duration::from_millis(700));
     if plan.frames > 0 {
-        let mut times: Vec<f32> = (0..plan.frames)
-            .map(|_| {
-                let start = Instant::now();
-                studio.step();
-                start.elapsed().as_secs_f32() * 1000.0
-            })
-            .collect();
-        times.sort_by(f32::total_cmp);
-        let at = |share: f32| times[((times.len() - 1) as f32 * share) as usize];
-        println!(
-            "frame ms: min {:.2}  median {:.2}  p95 {:.2}",
-            at(0.0),
-            at(0.5),
-            at(0.95)
-        );
+        for (label, turn) in [("still", 0.0), ("turning", 0.01)] {
+            println!("{label:8} {}", time_frames(&mut studio, plan.frames, turn));
+        }
     }
     if studio.save(&plan.path) {
         Ok(())
