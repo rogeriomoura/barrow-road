@@ -34,6 +34,7 @@ pub(crate) mod water;
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
@@ -62,13 +63,11 @@ thread_local! {
 }
 
 pub(crate) fn world(label: &str) -> World {
+    static MADE: AtomicU32 = AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!(
         "barrow-{label}-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        MADE.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = fs::remove_dir_all(&dir);
     SCRATCH.with_borrow_mut(|made| made.push(Scratch(dir.clone())));
