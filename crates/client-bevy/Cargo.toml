@@ -2,7 +2,7 @@
 name = "barrow-bevy"
 version.workspace = true
 edition.workspace = true
-description = "Trial client for The Barrow Road on the Bevy engine, with modelled people and creatures"
+description = "Client for The Barrow Road on the Bevy engine, with modelled people and creatures"
 
 [[bin]]
 name = "bevy-client"
@@ -10,10 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 barrow-proto.workspace = true
-serde_json.workspace = true
-tokio.workspace = true
-tokio-rustls.workspace = true
-webpki-roots.workspace = true
+barrow-client = { path = "../client" }
 # Pinned: Bevy breaks its API with every minor release.
 bevy = { version = "=0.20.1", default-features = false, features = [
     "default_app",
@@ -27,6 +24,9 @@ bevy = { version = "=0.20.1", default-features = false, features = [
     "ui_bevy_render",
     "scene",
 ] }
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

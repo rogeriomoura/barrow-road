@@ -629,8 +629,9 @@ fight its own space: something very hard for one player alone, and fair for a pa
 whether bosses can be repeated for loot after the quest is done.
 
 ### 23. Engine trial: a Bevy client for the town scene
-**Done (December 2026):** the trial recommends adopting Bevy in stages, once it has run on a
-weak laptop. Numbers, pictures and what is missing: [engine-trial.md](engine-trial.md).
+**Trial done, adoption under way (December 2026).** The Bevy client has the whole interface;
+parts of the valley and the weak laptop check are left. Numbers, pictures and the stages:
+[engine-trial.md](engine-trial.md).
 
 **Why:** The client is a CPU software rasterizer we wrote ourselves. It works and is
 easy for agents to change, but it caps resolution, frame rate, shadows, and scene

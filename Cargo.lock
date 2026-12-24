@@ -461,12 +461,10 @@ dependencies = [
 name = "barrow-bevy"
 version = "0.1.0"
 dependencies = [
+ "barrow-client",
  "barrow-proto",
  "bevy",
  "serde_json",
- "tokio",
- "tokio-rustls",
- "webpki-roots",
 ]
 
 [[package]]

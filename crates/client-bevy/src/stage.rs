@@ -116,7 +116,7 @@ pub(crate) fn pass_hours(
     mut hazes: Query<&mut DistanceFog>,
     mut shown: Local<Option<u16>>,
 ) {
-    if valley.you.is_none() || *shown == Some(valley.minute) {
+    if !valley.known || *shown == Some(valley.minute) {
         return;
     }
     *shown = Some(valley.minute);

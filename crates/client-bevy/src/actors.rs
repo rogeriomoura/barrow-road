@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use crate::looks::{npc_look, player_look, Grip, Kit, Model, Outfit, PERSON};
 use crate::models::Acting;
 use crate::stage::{facing, spot};
-use crate::valley::{Listen, Ticked, Valley};
+use crate::valley::{Gone, Listen, Ticked, Valley};
 
 const SWING_SECS: f32 = 0.6;
 const FLINCH_SECS: f32 = 0.35;
@@ -132,8 +132,16 @@ struct Roster(HashMap<Who, Entity>);
 
 pub(crate) fn actors_plugin(app: &mut App) {
     app.init_resource::<Roster>()
-        .add_systems(PreUpdate, (follow, strike).chain().after(Listen))
+        .add_systems(PreUpdate, (leave, follow, strike).chain().after(Listen))
         .add_systems(Update, play);
+}
+
+fn leave(mut commands: Commands, mut gone: MessageReader<Gone>, mut roster: ResMut<Roster>) {
+    if gone.read().next().is_some() {
+        for (_, entity) in roster.0.drain() {
+            commands.entity(entity).despawn();
+        }
+    }
 }
 
 /// What a snapshot says of one actor, the player included.

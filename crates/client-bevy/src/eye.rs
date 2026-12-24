@@ -1,139 +1,95 @@
-//! The camera: it orbits the player the way the software client's does.
+//! The camera: it looks at the scene just as the interface believes it does,
+//! so a click lands on what is under the pointer.
 
-use barrow_proto::ground::foot_z;
 use bevy::camera::{CameraProjection, SubCameraView};
-use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::math::Vec3A;
 use bevy::prelude::*;
 
-use crate::actors::{Motion, You};
+use crate::glass::{moment, Glass};
 use crate::stage::spot;
-use crate::valley::Valley;
 
-const TURN_PER_SEC: f32 = 1.6;
-const TILT_PER_SEC: f32 = 0.8;
-/// The player stands this far below the middle of the view, as a share of
-/// its half height.
-const SINK: f32 = 0.16;
-
-#[derive(Resource, Clone, Copy)]
-pub(crate) struct Eye {
-    pub(crate) yaw: f32,
-    pub(crate) pitch: f32,
-    pub(crate) distance: f32,
-}
-
-impl Default for Eye {
-    fn default() -> Self {
-        Self {
-            yaw: 0.7,
-            pitch: 0.72,
-            distance: 13.0,
-        }
-    }
-}
+/// The software client's focal length and the height of its centre, as
+/// shares of the height the scene has.
+const FOCAL: f32 = 0.95;
+const CENTRE: f32 = 0.58;
 
 /// A perspective whose centre is not the middle of the picture.
 #[derive(Clone, Debug)]
-struct Sunken(PerspectiveProjection);
+struct Sunken {
+    lens: PerspectiveProjection,
+    /// How far below the middle the centre is, as a share of half the height.
+    sink: f32,
+}
 
 impl Sunken {
-    fn sink(mut clip: Mat4) -> Mat4 {
-        clip.col_mut(2)[1] += SINK;
+    fn lower(&self, mut clip: Mat4) -> Mat4 {
+        clip.col_mut(2)[1] += self.sink;
         clip
     }
 }
 
 impl CameraProjection for Sunken {
     fn get_clip_from_view(&self) -> Mat4 {
-        Self::sink(self.0.get_clip_from_view())
+        self.lower(self.lens.get_clip_from_view())
     }
 
     fn get_clip_from_view_for_sub(&self, sub: &SubCameraView) -> Mat4 {
-        Self::sink(self.0.get_clip_from_view_for_sub(sub))
+        self.lower(self.lens.get_clip_from_view_for_sub(sub))
     }
 
     fn update(&mut self, width: f32, height: f32) {
-        self.0.update(width, height);
+        self.lens.update(width, height);
     }
 
     fn far(&self) -> f32 {
-        self.0.far
+        self.lens.far
     }
 
     fn get_frustum_corners(&self, near: f32, far: f32) -> [Vec3A; 8] {
-        let sink = |mut corner: Vec3A| {
-            corner.y -= SINK * corner.z * (self.0.fov * 0.5).tan();
+        let lower = |mut corner: Vec3A| {
+            corner.y -= self.sink * corner.z * (self.lens.fov * 0.5).tan();
             corner
         };
-        self.0.get_frustum_corners(near, far).map(sink)
+        self.lens.get_frustum_corners(near, far).map(lower)
     }
 }
 
-/// The same angle of view as the software client, whose focal length is 0.95
-/// of the picture's height.
-pub(crate) fn lens() -> Projection {
-    Projection::custom(Sunken(PerspectiveProjection {
-        fov: 2.0 * (0.5f32 / 0.95).atan(),
-        near: 0.2,
-        far: 160.0,
-        ..default()
-    }))
+/// The lens for a scene that fills this share of the window from its top.
+pub(crate) fn lens(share: f32) -> Projection {
+    Projection::custom(Sunken {
+        lens: PerspectiveProjection {
+            fov: 2.0 * (0.5 / (FOCAL * share)).atan(),
+            near: 0.2,
+            far: 160.0,
+            ..default()
+        },
+        sink: 2.0 * CENTRE * share - 1.0,
+    })
 }
 
 pub(crate) fn eye_plugin(app: &mut App) {
-    app.init_resource::<Eye>()
-        .add_systems(Update, steer)
-        .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
+    app.add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
 }
-
-fn steer(
-    mut eye: ResMut<Eye>,
-    keys: Res<ButtonInput<KeyCode>>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    mut pointer: MessageReader<CursorMoved>,
-    wheel: Res<AccumulatedMouseScroll>,
-    time: Res<Time>,
-) {
-    let held = |key| f32::from(u8::from(keys.pressed(key)));
-    let secs = time.delta_secs().min(0.1);
-    let mut yaw = (held(KeyCode::ArrowRight) - held(KeyCode::ArrowLeft)) * TURN_PER_SEC * secs;
-    let mut pitch = (held(KeyCode::ArrowUp) - held(KeyCode::ArrowDown)) * TILT_PER_SEC * secs;
-    let drag: Vec2 = pointer.read().filter_map(|moved| moved.delta).sum();
-    if buttons.pressed(MouseButton::Middle) || buttons.pressed(MouseButton::Right) {
-        yaw += drag.x * 0.006;
-        pitch += drag.y * 0.005;
-    }
-    let lines = match wheel.unit {
-        MouseScrollUnit::Line => wheel.delta.y,
-        MouseScrollUnit::Pixel => wheel.delta.y / 40.0,
-    };
-    if yaw != 0.0 || pitch != 0.0 || lines != 0.0 {
-        eye.yaw += yaw;
-        eye.pitch = (eye.pitch + pitch).clamp(0.30, 1.15);
-        eye.distance = (eye.distance - lines).clamp(4.0, 24.0);
-    }
-}
-
-type Lens = (With<Camera3d>, Without<You>);
 
 fn follow(
-    eye: Res<Eye>,
-    valley: Res<Valley>,
-    time: Res<Time>,
-    you: Query<&Motion, With<You>>,
-    mut cameras: Query<&mut Transform, Lens>,
+    glass: NonSend<Glass>,
+    time: Res<Time<Real>>,
+    mut cameras: Query<(&mut Transform, &mut Projection), With<Camera3d>>,
+    mut shares: Local<f32>,
 ) {
-    let Ok(motion) = you.single() else { return };
-    let at = motion.at(time.elapsed_secs(), valley.tick);
-    let focus = spot(at.x + 0.5, at.y + 0.5, foot_z(at.x, at.y) + 0.45);
-    let flat = eye.distance * eye.pitch.cos();
+    let look = glass.0.look(moment(&time));
+    let focus = spot(look.focus.0, look.focus.1, look.focus.2);
+    let flat = look.distance * look.pitch.cos();
     let back = spot(
-        eye.yaw.sin() * flat,
-        eye.yaw.cos() * flat,
-        eye.distance * eye.pitch.sin(),
+        look.yaw.sin() * flat,
+        look.yaw.cos() * flat,
+        look.distance * look.pitch.sin(),
     );
-    for mut camera in &mut cameras {
+    for (mut camera, mut projection) in &mut cameras {
         *camera = Transform::from_translation(focus + back).looking_at(focus, Vec3::Y);
+        if *shares != look.share {
+            *projection = lens(look.share);
+            *shares = look.share;
+        }
     }
 }

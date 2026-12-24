@@ -12,8 +12,13 @@ a working graphics card where our renderer needs none.
 Speed is not the reason. On this machine every row below, in either client, fits inside a
 60 Hz frame, and ours is faster standing still. The reason is what we would stop writing:
 rigged models, one movement blending into the next, shadows and lamps come with the engine,
-and the cost stays steadier when the view moves. The price is a program eleven times the
-size, a clean build four times as long, and most of the HUD to write again.
+and the cost stays steadier when the view moves. The price is a program twelve times the
+size and a clean build four times as long.
+
+**Where it stands.** The owner said to go on with it in December 2026. The Bevy client now
+has the software client's whole interface: the start screen, every panel, menus, the maps,
+quest marks, sound and every key. It is the same code, not a copy. What the valley itself
+still lacks is listed below, and the weak laptop check has not been done.
 
 ![The software client on the left, Bevy on the right](images/engines.jpg)
 
@@ -27,8 +32,9 @@ Both were taken on one server, one tile apart; people had wandered between the t
   are covered, and a test fails if a look names a part that does not exist.
 - The valley: ground, river, cliffs, houses, town walls, trees, rocks, forest, lamps that
   light at dusk, shadows, haze.
-- Click to walk, fight, talk, mine and pick up; chat; dialogue with number keys; names,
-  health bars, hits; a camera that turns and zooms.
+- The interface of the software client, lent by `barrow_client::overlay`. Bevy hands it the
+  window's events, and lays the picture it paints over the scene, with clear glass where no
+  panel is. A change to a panel shows in both clients at once.
 
 ![Beasts and people, each from four sides, walking, striking and fallen](images/models.jpg)
 
@@ -39,17 +45,18 @@ noon. Neither includes putting the picture on the screen. A 60 Hz screen allows 
 
 | Scene | Size | Bevy still | Bevy turning | Software still | Software turning | Software new tile |
 | --- | --- | --- | --- | --- | --- | --- |
-| Town | 1600x1000 | 2.9 | 3.2 | 0.9 | 3.8 | 6.3 |
-| Town | 3024x1964 | 4.1 | 4.8 | 3.4 | 8.7 | 11.3 |
-| 25 armoured players | 1600x1000 | 4.3 | 4.7 | 2.2 | 5.1 | 7.8 |
-| 25 armoured players | 3024x1964 | 6.2 | 6.9 | 5.3 | 10.7 | 13.3 |
+| Town | 1600x1000 | 3.7 | 3.9 | 0.9 | 3.8 | 6.3 |
+| Town | 3024x1964 | 5.3 | 5.7 | 3.4 | 8.7 | 11.3 |
+| 25 armoured players | 1600x1000 | 5.0 | 5.1 | 2.2 | 5.1 | 7.8 |
+| 25 armoured players | 3024x1964 | 7.0 | 7.3 | 5.3 | 10.7 | 13.3 |
 
 - The software client is faster standing still, because it keeps the scenery as a picture.
-  Bevy is faster whenever the view moves at Retina size, about 1.5 to 2.4 times.
+  Bevy is faster whenever the view moves at Retina size, about 1.5 times, and twice when
+  the player steps onto a new tile.
 - The two do not draw the same thing. Bevy draws more geometry, real shadows and the land
-  to the edge of the map; the software client draws a full HUD, which costs it 0.3 to 0.7 ms.
+  to the edge of the map. Both draw the same interface. In the trial, with a small HUD of its
+  own, Bevy took 2.9 and 3.2 ms at 1600x1000 and 4.1 and 4.8 at 3024x1964.
 - The software client draws the 3024x1964 scene at 2528x1582 and stretches it.
-- After noon was brightened, frames were not timed again: only two light strengths changed.
 
 | | Software | Bevy |
 | --- | --- | --- |
@@ -57,7 +64,7 @@ noon. Neither includes putting the picture on the screen. A 60 Hz screen allows 
 | Processor time for it | 90 s | 1188 s |
 | Build after an edit | 4.6 s | 4.6 s |
 | Build folder | 312 MB | 1.8 GB |
-| Program, stripped | 6.6 MB | 75 MB (27 MB zipped), and 12 MB of models |
+| Program, stripped | 6.6 MB | 80 MB (28 MB zipped), and 12 MB of models |
 | Packages in `Cargo.lock` | 269 | 578 (both clients) |
 
 A clean build uses every core for 104 seconds here, so expect far longer in CI, on three
@@ -79,9 +86,6 @@ write and maintain each of those.
 
 ## What is missing before it could replace the software client
 
-- About 8,600 lines of HUD: bag, equipment, skills, quests, shop, bank, trade, settings,
-  mix book, minimap, world map, right-click menus, quest marks, the start screen.
-- Sound. The mixer in `client/src/sound` does not touch the renderer and should move over.
 - Casting effects, statuses, fires that players light, things that quests change.
 - Doors, and lit windows. Ruins, racks and scaffolds are stand-in boulders, the boat and
   the barrow door are not drawn, and every dropped item is the same small sack.
@@ -95,14 +99,16 @@ write and maintain each of those.
 - **Fyrox** answers a problem the trial did not have, a Bevy API that agents get wrong. It
   was not tried.
 
-## If the answer is yes
+## The stages
 
-1. Run the trial on a weak Windows laptop, as below. Stop here if it cannot hold 30 frames a
-   second.
-2. Move the shared, engine-free parts of the client (sound, tracker text, item names) to a
-   crate both clients use.
-3. Port the HUD a panel at a time, then casting and the places outside the town.
-4. Add the crate to `scripts/check.sh`, CI and the release, then retire the software client.
+1. Run the trial on a weak Windows laptop, as below. **Not done yet.** Nothing is merged,
+   released or retired before it holds 30 frames a second there.
+2. Share the engine-free parts of the client. **Done:** `barrow-client` is a library, and
+   its `overlay` lends the whole interface and the sound. Nothing had to be ported a panel at
+   a time.
+3. Draw what the valley still lacks, from the list above.
+4. Add the crate to `scripts/check.sh`, CI and the release, then retire the software
+   renderer. The interface stays.
 
 Bevy changes its API every few months. Upgrade on purpose, between features, never as part
 of one.
@@ -115,12 +121,14 @@ BARROW_DEV=1 BARROW_ADDR=127.0.0.1:7171 BARROW_SAVES=target/devsaves ./target/re
 ./target/release/bevy-client YourName 127.0.0.1:7171      # in a second terminal
 ```
 
-Left click walks, fights, talks, mines and picks up. Arrow keys or a right drag turn the
-camera and the wheel zooms. Enter chats, number keys answer.
+With no name it opens the start screen. The controls are the software client's, listed in the
+README: left click acts, right click opens a menu, a middle drag or the arrow keys turn the
+camera, the wheel zooms.
 
-What was tried by hand in a real window on the Mac: walking, talking, answering, chatting,
-mining, fighting a wolf, picking up a drop, turning by right drag, zooming, and clicking
-after a resize.
+What was tried by hand in a real window on the Mac: joining from the start screen, being told
+a password is missing, making a character, chatting, the right-click menu, opening the bag and
+dragging an item in it, turning by middle drag, zooming, resizing, and losing the server and
+joining again.
 
 ## The weak laptop check
 

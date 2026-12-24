@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use crate::land::{bridge, ground_height, roll, BEYOND};
 use crate::models::rgb;
 use crate::stage::{darkness, facing, spot};
-use crate::valley::{Mapped, Ticked, Valley};
+use crate::valley::{Mapped, Placed, Ticked, Valley};
 
 const TREES: [&str; 3] = ["pale", "thorn", "iron"];
 const ORES: [&str; 4] = ["copper", "tin", "iron", "coal"];
@@ -98,7 +98,7 @@ impl Builder<'_, '_, '_> {
     fn put(&mut self, name: &str, at: Transform) -> Option<Entity> {
         let mesh = self.props.meshes.get(name)?.clone();
         let matte = MeshMaterial3d(self.props.matte.clone());
-        let thing = self.commands.spawn((Mesh3d(mesh), matte, at)).id();
+        let thing = self.commands.spawn((Placed, Mesh3d(mesh), matte, at)).id();
         if let Some(glow) = self.props.meshes.get(&format!("{name}:glow")) {
             let glow = (
                 Mesh3d(glow.clone()),
@@ -142,7 +142,7 @@ impl Builder<'_, '_, '_> {
         };
         let mut at = middle(x, y);
         at.translation.y += high;
-        self.commands.spawn((light, at, Lamp(power)));
+        self.commands.spawn((Placed, light, at, Lamp(power)));
     }
 
     /// The tiles of the block that (x, y) belongs to, if it is the first.
@@ -377,7 +377,10 @@ fn build(
     mut props: ResMut<Props>,
     valley: Res<Valley>,
 ) {
-    *arrived |= mapped.read().next().is_some();
+    if mapped.read().next().is_some() {
+        *arrived = true;
+        props.built = false;
+    }
     if props.built || !*arrived || props.meshes.is_empty() {
         return;
     }

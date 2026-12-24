@@ -2,38 +2,52 @@
 
 use std::time::{Duration, Instant};
 
-use barrow_proto::proto::ClientMsg;
+use barrow_client::overlay::{Cmd, Key, MouseButton, NamedKey, Overlay};
 use bevy::camera::ShadowLodOrigin;
 use bevy::prelude::*;
 
-use crate::eye::{lens, Eye};
+use crate::eye::lens;
+use crate::glass::Glass;
 use crate::models::Library;
 use crate::stage;
 use crate::studio::Studio;
 use crate::town::Props;
 use crate::valley::Valley;
-use crate::wire::Wire;
 
-/// Something for the player to do before the picture.
+/// Something to do before the picture is taken.
 enum Step {
-    Send(ClientMsg),
+    Send(Cmd),
     Wait(Duration),
+    Open(String),
+    Point(f64, f64),
+    Click(MouseButton),
+    Key(String),
 }
 
 pub(crate) struct ShotPlan {
     path: String,
     size: (u32, u32),
+    density: f64,
     steps: Vec<Step>,
-    eye: Eye,
+    turn: [Option<f32>; 3],
+    /// Leave a new player on the screen where they choose their looks.
+    unshaped: bool,
     frames: usize,
+}
+
+fn pair<T: std::str::FromStr>(text: &str, between: char) -> Option<(T, T)> {
+    let (a, b) = text.split_once(between)?;
+    Some((a.parse().ok()?, b.parse().ok()?))
 }
 
 pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
     let mut plan = ShotPlan {
         path: String::new(),
         size: (1600, 1000),
+        density: 1.0,
         steps: Vec::new(),
-        eye: Eye::default(),
+        turn: [None; 3],
+        unshaped: false,
         frames: 0,
     };
     let mut args = args.iter();
@@ -41,33 +55,34 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
         let mut value = || args.next().map(String::as_str).unwrap_or_default();
         match flag.as_str() {
             "--shot" => plan.path = value().into(),
-            "--size" => {
-                let size = value().split_once('x');
-                let size = size.and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-                plan.size = size.unwrap_or(plan.size);
-            }
-            "--say" => {
-                let text = value().into();
-                plan.steps.push(Step::Send(ClientMsg::Say { text }));
-            }
-            "--use" => plan.order(value(), |slot| ClientMsg::Use { slot }),
-            "--talk" => plan.order(value(), |npc| ClientMsg::Talk { npc }),
-            "--attack" => plan.order(value(), |npc| ClientMsg::Attack { npc }),
-            "--choose" => plan.order(value(), |option| ClientMsg::Choose { option }),
+            "--size" => plan.size = pair(value(), 'x').unwrap_or(plan.size),
+            "--scale" => plan.density = value().parse().unwrap_or(1.0),
+            "--say" => plan.steps.push(Step::Send(Cmd::Say {
+                text: value().into(),
+            })),
+            "--use" => plan.order(value(), |slot| Cmd::Use { slot }),
+            "--talk" => plan.order(value(), |npc| Cmd::Talk { npc }),
+            "--attack" => plan.order(value(), |npc| Cmd::Attack { npc }),
+            "--choose" => plan.order(value(), |option| Cmd::Choose { option }),
             "--walk" => {
-                let place = value().split_once(',');
-                let place = place.and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
-                if let Some((x, y)) = place {
-                    plan.steps.push(Step::Send(ClientMsg::Walk { x, y }));
+                if let Some((x, y)) = pair(value(), ',') {
+                    plan.steps.push(Step::Send(Cmd::Walk { x, y }));
                 }
             }
             "--wait" => {
                 let ms = value().parse().unwrap_or(1000);
                 plan.steps.push(Step::Wait(Duration::from_millis(ms)));
             }
-            "--yaw" => plan.eye.yaw = value().parse().unwrap_or(plan.eye.yaw),
-            "--pitch" => plan.eye.pitch = value().parse().unwrap_or(plan.eye.pitch),
-            "--distance" => plan.eye.distance = value().parse().unwrap_or(plan.eye.distance),
+            "--sheet" => plan.steps.push(Step::Open(value().into())),
+            "--map" => plan.steps.push(Step::Open("map".into())),
+            "--key" => plan.steps.push(Step::Key(value().into())),
+            "--cursor" => plan.reach(value(), None),
+            "--click" => plan.reach(value(), Some(MouseButton::Left)),
+            "--right-click" => plan.reach(value(), Some(MouseButton::Right)),
+            "--unshaped" => plan.unshaped = true,
+            "--yaw" => plan.turn[0] = value().parse().ok(),
+            "--pitch" => plan.turn[1] = value().parse().ok(),
+            "--distance" => plan.turn[2] = value().parse().ok(),
             "--bench" => plan.frames = value().parse().unwrap_or(0),
             _ => {}
         }
@@ -76,9 +91,17 @@ pub(crate) fn shot_plan(args: &[String]) -> Option<ShotPlan> {
 }
 
 impl ShotPlan {
-    fn order<T: std::str::FromStr>(&mut self, value: &str, make: impl Fn(T) -> ClientMsg) {
+    fn order<T: std::str::FromStr>(&mut self, value: &str, make: impl Fn(T) -> Cmd) {
         if let Ok(value) = value.parse() {
             self.steps.push(Step::Send(make(value)));
+        }
+    }
+
+    /// Moves the pointer, and clicks there if asked to.
+    fn reach(&mut self, place: &str, button: Option<MouseButton>) {
+        if let Some((x, y)) = pair(place, ',') {
+            self.steps.push(Step::Point(x, y));
+            self.steps.extend(button.map(Step::Click));
         }
     }
 }
@@ -89,7 +112,7 @@ fn time_frames(studio: &mut Studio, frames: usize, turn: f32) -> String {
     let start = Instant::now();
     let mut times: Vec<f32> = (0..frames)
         .map(|_| {
-            studio.world().resource_mut::<Eye>().yaw += turn;
+            glass(studio).turn_by(turn);
             let start = Instant::now();
             studio.step();
             start.elapsed().as_secs_f32() * 1000.0
@@ -105,43 +128,76 @@ fn time_frames(studio: &mut Studio, frames: usize, turn: f32) -> String {
     )
 }
 
+fn glass(studio: &mut Studio) -> &mut Overlay {
+    &mut studio.world().non_send_mut::<Glass>().into_inner().0
+}
+
+fn press(glass: &mut Overlay, name: &str) {
+    let named = match name {
+        "enter" => Some(NamedKey::Enter),
+        "escape" => Some(NamedKey::Escape),
+        "tab" => Some(NamedKey::Tab),
+        _ => None,
+    };
+    if let Some(key) = named {
+        glass.key(&Key::Named(key), true, false);
+        return;
+    }
+    for letter in name.chars() {
+        let key = match letter {
+            ' ' => Key::Named(NamedKey::Space),
+            letter => Key::Character(letter.to_string().as_str().into()),
+        };
+        glass.key(&key, true, false);
+    }
+}
+
 /// Plays the steps in order and saves the picture. The game must already be
 /// built into the studio.
 pub(crate) fn take_shot(plan: ShotPlan, build: impl FnOnce(&mut App)) -> Result<(), String> {
     let mut studio = Studio::open(plan.size, build);
     let target = studio.target();
-    let world = studio.world();
-    world.insert_resource(plan.eye);
-    world.spawn((
+    let [yaw, pitch, distance] = plan.turn;
+    glass(&mut studio).resize(plan.size.0, plan.size.1, plan.density);
+    glass(&mut studio).turn_to(yaw, pitch, distance);
+    studio.world().spawn((
         Camera3d::default(),
         IsDefaultUiCamera,
         ShadowLodOrigin,
         stage::TONES,
         stage::haze(),
         target,
-        lens(),
+        lens(1.0),
     ));
     let joined = studio.run_until(|world| {
-        let valley = world.resource::<Valley>();
-        let known = valley.you.is_some()
+        let ready = world.resource::<Valley>().known
             && world.resource::<Library>().complete()
             && world.resource::<Props>().complete();
-        known || valley.lost.is_some()
+        ready || world.non_send::<Glass>().0.refused().is_some()
     });
-    if let Some(why) = studio.world().resource::<Valley>().lost.clone() {
-        return Err(why);
+    if let Some(why) = glass(&mut studio).refused() {
+        return Err(why.into());
     }
     if !joined {
         return Err("The game did not start in time.".into());
     }
+    if !plan.unshaped {
+        glass(&mut studio).accept_looks();
+        studio.run_for(Duration::from_millis(100));
+    }
     for step in plan.steps {
         match step {
-            Step::Send(message) => {
-                studio.world().resource::<Wire>().send(message);
-                studio.run_for(Duration::from_millis(60));
-            }
+            Step::Send(cmd) => glass(&mut studio).send(cmd),
             Step::Wait(time) => studio.run_for(time),
+            Step::Open(name) => glass(&mut studio).open(&name),
+            Step::Point(x, y) => glass(&mut studio).point(x, y),
+            Step::Click(button) => {
+                glass(&mut studio).press(button, true);
+                glass(&mut studio).press(button, false);
+            }
+            Step::Key(name) => press(glass(&mut studio), &name),
         }
+        studio.run_for(Duration::from_millis(60));
     }
     studio.run_for(Duration::from_millis(700));
     if plan.frames > 0 {

@@ -9,7 +9,7 @@ use bevy::render::render_resource::PrimitiveTopology;
 
 use crate::models::rgb;
 use crate::stage::spot;
-use crate::valley::{Mapped, Valley};
+use crate::valley::{Mapped, Placed, Valley};
 
 /// Grid lines to a tile inside the map.
 const FINE: i32 = 5;
@@ -254,7 +254,7 @@ fn lay_ground(
             let size = (PATCH.min(width - x) * FINE, PATCH.min(height - y) * FINE);
             sheet.lay(&shape, (x as f32, y as f32), size, 1.0 / FINE as f32);
             let mesh = meshes.add(sheet.mesh());
-            commands.spawn((Mesh3d(mesh), MeshMaterial3d(earth.clone())));
+            commands.spawn((Placed, Mesh3d(mesh), MeshMaterial3d(earth.clone())));
         }
     }
     let far = BEYOND;
@@ -267,7 +267,7 @@ fn lay_ground(
         let mut sheet = Sheet::default();
         sheet.lay(&shape, (from.0 as f32, from.1 as f32), size, 1.0);
         let mesh = meshes.add(sheet.mesh());
-        commands.spawn((Mesh3d(mesh), MeshMaterial3d(earth.clone())));
+        commands.spawn((Placed, Mesh3d(mesh), MeshMaterial3d(earth.clone())));
     }
 
     let mut water = Sheet::default();
@@ -298,6 +298,6 @@ fn lay_ground(
             reflectance: 0.6,
             ..default()
         });
-        commands.spawn((Mesh3d(mesh), MeshMaterial3d(river)));
+        commands.spawn((Placed, Mesh3d(mesh), MeshMaterial3d(river)));
     }
 }

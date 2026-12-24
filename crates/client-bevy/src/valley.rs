@@ -1,15 +1,11 @@
-//! What the server has told us: the map, and the last snapshot.
+//! What the server has told us: the map, and each tick's snapshot.
 
+use barrow_client::overlay::News;
 use barrow_proto::ground;
-use barrow_proto::proto::{
-    ClientMsg, Dialogue, GroundItemView, Message as Line, ResourceView, SelfView, ServerMsg,
-    Snapshot,
-};
+use barrow_proto::proto::{ServerMsg, Snapshot};
 use bevy::prelude::*;
 
-use crate::wire::{Incoming, Wire};
-
-const KEPT_LINES: usize = 60;
+use crate::glass::{moment, Glass};
 
 #[derive(Resource, Default)]
 pub(crate) struct Valley {
@@ -17,12 +13,8 @@ pub(crate) struct Valley {
     pub(crate) height: i32,
     pub(crate) tick: f32,
     pub(crate) minute: u16,
-    pub(crate) you: Option<SelfView>,
-    pub(crate) resources: Vec<ResourceView>,
-    pub(crate) ground: Vec<GroundItemView>,
-    pub(crate) log: Vec<Line>,
-    /// Why the talk with the server ended, once it has.
-    pub(crate) lost: Option<String>,
+    /// Whether a snapshot has come since we joined.
+    pub(crate) known: bool,
     tiles: Vec<char>,
 }
 
@@ -37,16 +29,6 @@ impl Valley {
     pub(crate) fn blocked(&self, x: i32, y: i32) -> bool {
         ground::blocks(self.tile(x, y))
     }
-
-    pub(crate) fn dialogue(&self) -> Option<&Dialogue> {
-        self.you.as_ref()?.dialogue.as_ref()
-    }
-
-    fn note(&mut self, line: Line) {
-        self.log.push(line);
-        let extra = self.log.len().saturating_sub(KEPT_LINES);
-        self.log.drain(..extra);
-    }
 }
 
 /// The map has arrived.
@@ -57,6 +39,14 @@ pub(crate) struct Mapped;
 #[derive(Message)]
 pub(crate) struct Ticked(pub(crate) Box<Snapshot>);
 
+/// Something that stands or lies where the map says, and goes with the map.
+#[derive(Component)]
+pub(crate) struct Placed;
+
+/// The talk with the server is over.
+#[derive(Message)]
+pub(crate) struct Gone;
+
 /// Reads everything the server has said since the last frame.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Listen;
@@ -65,53 +55,57 @@ pub(crate) fn valley_plugin(app: &mut App) {
     app.init_resource::<Valley>()
         .add_message::<Mapped>()
         .add_message::<Ticked>()
-        .add_systems(PreUpdate, listen.in_set(Listen));
+        .add_message::<Gone>()
+        .add_systems(PreUpdate, (listen, clear).chain().in_set(Listen));
+}
+
+fn clear(
+    mut commands: Commands,
+    mut mapped: MessageReader<Mapped>,
+    old: Query<Entity, With<Placed>>,
+) {
+    if mapped.read().next().is_some() {
+        for thing in &old {
+            commands.entity(thing).despawn();
+        }
+    }
 }
 
 fn listen(
-    wire: Res<Wire>,
+    mut glass: NonSendMut<Glass>,
     mut valley: ResMut<Valley>,
     mut mapped: MessageWriter<Mapped>,
     mut ticked: MessageWriter<Ticked>,
+    mut gone: MessageWriter<Gone>,
+    time: Res<Time<Real>>,
 ) {
-    while let Some(heard) = wire.next() {
-        match heard {
-            Incoming::Lost(text) => valley.lost = Some(text),
-            Incoming::Said(ServerMsg::Error { text }) => valley.note(Line::notice(text)),
-            Incoming::Said(ServerMsg::Welcome {
-                width,
-                height,
-                tiles,
-                tick_ms,
-                ..
-            }) => {
-                let cells: Vec<char> = tiles.chars().filter(|ch| !ch.is_whitespace()).collect();
-                if cells.len() != (width * height) as usize {
-                    valley.lost = Some("The server sent a map this client could not read.".into());
-                    continue;
-                }
-                valley.width = width;
-                valley.height = height;
+    glass.0.advance(moment(&time), |news| match news {
+        News::Lost => {
+            valley.known = false;
+            gone.write(Gone);
+        }
+        News::Said(ServerMsg::Error { .. }) => {}
+        News::Said(ServerMsg::Welcome {
+            width,
+            height,
+            tiles,
+            tick_ms,
+            ..
+        }) => {
+            let cells: Vec<char> = tiles.chars().filter(|ch| !ch.is_whitespace()).collect();
+            valley.tick = *tick_ms as f32 / 1000.0;
+            // Joining the same valley again leaves it standing.
+            if cells.len() == (width * height) as usize && cells != valley.tiles {
+                valley.width = *width;
+                valley.height = *height;
                 valley.tiles = cells;
-                valley.tick = tick_ms as f32 / 1000.0;
                 mapped.write(Mapped);
             }
-            Incoming::Said(ServerMsg::Snapshot(snapshot)) => {
-                if !snapshot.you.shaped {
-                    wire.send(ClientMsg::Appear {
-                        appearance: snapshot.you.appearance,
-                        done: true,
-                    });
-                }
-                for line in &snapshot.messages {
-                    valley.note(line.clone());
-                }
-                valley.minute = snapshot.time.minute;
-                valley.resources.clone_from(&snapshot.resources);
-                valley.ground.clone_from(&snapshot.ground);
-                valley.you = Some(snapshot.you.clone());
-                ticked.write(Ticked(snapshot));
-            }
         }
-    }
+        News::Said(ServerMsg::Snapshot(snapshot)) => {
+            valley.minute = snapshot.time.minute;
+            valley.known = true;
+            ticked.write(Ticked(snapshot.clone()));
+        }
+    });
 }

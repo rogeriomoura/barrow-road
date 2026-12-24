@@ -6,9 +6,9 @@
 use std::time::Instant;
 
 use barrow_proto::proto::ServerMsg;
-use winit::dpi::PhysicalPosition;
-use winit::event::{MouseButton, MouseScrollDelta};
-use winit::keyboard::Key;
+pub use winit::dpi::PhysicalPosition;
+pub use winit::event::{MouseButton, MouseScrollDelta};
+pub use winit::keyboard::{Key, NamedKey};
 
 use crate::app::{App, Screen};
 use crate::camera::{focus_point, Sight};
@@ -119,9 +119,21 @@ impl Overlay {
         self.app.title()
     }
 
-    /// Why there is no scene to see.
-    pub fn status(&self) -> &str {
-        &self.app.view.status
+    /// Why the server would not have us, or let us go.
+    pub fn refused(&self) -> Option<&str> {
+        let notice = &self.app.start.notice;
+        (self.app.at_door && !notice.is_empty()).then_some(notice)
+    }
+
+    /// Settles for the looks a new player is given.
+    pub fn accept_looks(&mut self) {
+        let you = self.app.view.you.as_ref().filter(|you| !you.shaped);
+        if let Some(appearance) = you.map(|you| you.appearance) {
+            self.app.send(Cmd::Appear {
+                appearance,
+                done: true,
+            });
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32, density: f64) {
@@ -130,6 +142,12 @@ impl Overlay {
             height,
             density,
         });
+    }
+
+    /// The size `paint` will give its picture.
+    pub fn size(&self) -> (u32, u32) {
+        let screen = self.app.screen;
+        screen.map_or((0, 0), |screen| (screen.width, screen.height))
     }
 
     pub fn point(&mut self, x: f64, y: f64) {
@@ -180,6 +198,10 @@ impl Overlay {
         camera.yaw = yaw.unwrap_or(camera.yaw);
         camera.pitch = pitch.unwrap_or(camera.pitch);
         camera.distance = distance.unwrap_or(camera.distance);
+    }
+
+    pub fn turn_by(&mut self, yaw: f32) {
+        self.app.camera.orbit(yaw, 0.0);
     }
 
     pub fn look(&self, now: Instant) -> Look {
