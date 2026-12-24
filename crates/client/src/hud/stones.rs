@@ -12,7 +12,7 @@ use crate::hud::widgets::{fill_rect, inset, paint_chrome, paint_raised, paint_we
 use crate::icons::hud::HudIcon;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{message_panel, HitBox, Layout};
-use crate::render::casting::element_colors;
+use crate::shapes::casting::element_colors;
 use crate::text::{draw_text, draw_text_bold, hide_text_under, text_width_bold};
 use crate::theme::{DIM, GOLD, INK, PARCHMENT};
 

@@ -92,12 +92,6 @@ pub(crate) fn settle_zoom(screen_w: u32, screen_h: u32, scale_factor: f64, zoom:
     frame_size(screen_w, screen_h, scale_factor, zoom).scale as i32 - auto
 }
 
-pub(crate) fn window_size(monitor_w: f64, monitor_h: f64) -> (f64, f64) {
-    let h = (monitor_h * 0.8).max(480.0);
-    let w = (monitor_w * 0.8).min(h * 1.6).max(720.0);
-    (w, h)
-}
-
 pub(crate) fn scene_viewport(layout: &Layout) -> Viewport {
     Viewport {
         x: 0.0,

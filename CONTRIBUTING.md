@@ -23,7 +23,7 @@ Thanks for helping. This guide covers how to set up, what a good change looks li
 
 ## Where things live
 
-The repository is a Cargo workspace: `crates/proto` holds shared types, `crates/server` the game rules and map, and `crates/client` the renderer and HUD. Each crate is split into small modules by responsibility. The ownership table in [AGENTS.md](AGENTS.md#ownership-where-a-change-goes) says which files a given change belongs in: for example, a new quest goes in `crates/server/src/world/quests/`, and a new mob model in `crates/client/src/render/actors.rs`.
+The repository is a Cargo workspace: `crates/proto` holds shared types, `crates/server` the game rules and map, and `crates/client` the scene, on the Bevy engine, and the interface. Each crate is split into small modules by responsibility. The ownership table in [AGENTS.md](AGENTS.md#ownership-where-a-change-goes) says which files a given change belongs in: for example, a new quest goes in `crates/server/src/world/quests/`, and a new mob's model in `crates/client/art/beasts.py` and `crates/client/src/scene/looks.rs`.
 
 Read [docs/storyline.md](docs/storyline.md) before writing quests or placing NPCs, and [docs/roadmap.md](docs/roadmap.md) to see what is planned. Its section 8 lists every place a new quest touches.
 
@@ -44,12 +44,11 @@ Read [docs/storyline.md](docs/storyline.md) before writing quests or placing NPC
    - The client's headless shot mode writes a PNG of one frame. Attach before and after images to your pull request.
    - [AGENTS.md](AGENTS.md#checking-your-work-by-eye) lists the flags and the developer chat commands that set up a scene: teleport, give items, set levels and quest stages.
    - `cargo test --release -p barrow-client icon_sheet -- --ignored` renders every item icon.
-   - `cargo test --release -p barrow-client actor_sheet -- --ignored --nocapture` renders every character and mob from several angles.
-6. **Check speed for renderer or server changes.**
+   - `./target/release/client --models OUT.png wolf bandit player` renders characters and mobs from several angles.
+6. **Check speed for scene or server changes.**
    - `scripts/bench.sh` times client frames per scene.
    - The ignored `tick_bench` test times a server tick with 200 players.
    - Include before and after numbers in the pull request.
-   - To prove a refactor changed nothing on screen, compare builds with `scripts/shots.sh` and `scripts/compare_shots.py`.
 
 ## Code style
 
@@ -58,8 +57,9 @@ Read [docs/storyline.md](docs/storyline.md) before writing quests or placing NPC
 - Install the pre-commit hook once: `git config core.hooksPath .githooks`. It runs `scripts/check.sh --quick` (fmt and clippy) before each commit.
 - No comments unless the code is unclear without one: no narration, banners, or comments that restate the code.
 - Keep items `pub(crate)` only when another module uses them, and import by name rather than with globs.
-- Keep edits to widely shared files (`proto.rs`, `world/mod.rs`, `render/mod.rs`, `frame.rs`, `app.rs`) small; put the logic in your own module.
-- The client is a CPU software rasterizer. Keep models low-poly: the `models_stay_within_their_triangle_budget` test caps every character and mob.
+- Keep edits to widely shared files (`proto.rs`, `world/mod.rs`, `scene/mod.rs`, `frame.rs`, `app.rs`) small; put the logic in your own module.
+- Models are sculpted by scripts that run in Blender (`crates/client/art`). Change the script, rebuild with `crates/client/art/build.sh`, and commit the `.glb` with it.
+- Bevy is pinned. Read its source for the pinned version before using an API, and upgrade it only as a change of its own.
 
 ## Commits and pull requests
 

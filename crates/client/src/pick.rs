@@ -2,10 +2,12 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use barrow_proto::ground;
+use barrow_proto::proto::{ResourceKind, ResourceView};
 
 use crate::camera::Camera;
 use crate::layout::Viewport;
 use crate::net::Cmd;
+use crate::surface::surface_at;
 use crate::view::Sprite;
 
 pub(crate) fn interact(id: u64, kind: &str) -> Cmd {
@@ -158,4 +160,47 @@ pub(crate) fn ground_tile(
         plane_z = height;
     }
     hit
+}
+
+fn resource_point(node: &ResourceView) -> (f32, f32, f32) {
+    let x = node.x as f32 + 0.5;
+    let y = node.y as f32 + 0.5;
+    let lift = match node.kind {
+        ResourceKind::Tree => 0.7,
+        ResourceKind::Rock => 0.18,
+        ResourceKind::Fishing => 0.04,
+    };
+    (x, y, surface_at(x, y) + lift)
+}
+
+pub(crate) fn resource_at<'a>(
+    nodes: &'a [ResourceView],
+    camera: &Camera,
+    focus: (f32, f32, f32),
+    viewport: Viewport,
+    mouse: (f32, f32),
+) -> Option<&'a ResourceView> {
+    let mut best: Option<(f32, usize)> = None;
+    for (index, node) in nodes.iter().enumerate() {
+        if node.down {
+            continue;
+        }
+        let point = resource_point(node);
+        let Some(screen) = camera.project(point, focus, viewport) else {
+            continue;
+        };
+        let (dx, dy) = (screen.x - mouse.0, screen.y - mouse.1);
+        let dist2 = dx * dx + dy * dy;
+        let radius = (280.0 / screen.z.max(1.0)).clamp(22.0, 56.0);
+        if dist2 <= radius * radius && best.is_none_or(|(near, _)| dist2 < near) {
+            best = Some((dist2, index));
+        }
+    }
+    best.map(|(_, index)| &nodes[index])
+}
+
+pub(crate) fn resource_on_tile(nodes: &[ResourceView], x: i32, y: i32) -> Option<&ResourceView> {
+    nodes
+        .iter()
+        .find(|node| node.x == x && node.y == y && !node.down)
 }

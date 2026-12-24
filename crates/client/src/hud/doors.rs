@@ -7,7 +7,7 @@ use crate::hud::menus::{MenuAct, MenuRow};
 use crate::hud::quest_marks::{giver, quest_mark, QuestMark};
 use crate::layout::Viewport;
 use crate::pick::ground_tile;
-use crate::render::terrain::surface_at;
+use crate::surface::surface_at;
 use crate::theme::{kind_color, DIM, INK};
 use crate::view::View;
 

@@ -18,8 +18,7 @@ use crate::hud::sheets::{skill_name, xp_color};
 use crate::hud::trade::TradeStep;
 use crate::net::Incoming;
 use crate::pick::peaceful;
-use crate::render::actors::step_delta;
-use crate::render::light::Hour;
+use crate::shapes::hours::Hour;
 
 const COMBAT_HOLD: Duration = Duration::from_millis(3500);
 pub(crate) const BOLT_LIFE: Duration = Duration::from_millis(1100);
@@ -676,4 +675,24 @@ pub(crate) fn walk_path(view: &View, start: (i32, i32), goal: (i32, i32)) -> Vec
 
 pub(crate) fn chebyshev(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
     (ax - bx).abs().max((ay - by).abs())
+}
+
+pub(crate) fn step_delta(motion: &Motion, now: Instant, tick: Duration) -> (f32, f32) {
+    let dx = motion.to_x - motion.from_x;
+    let dy = motion.to_y - motion.from_y;
+    if dx.abs() < 0.05 && dy.abs() < 0.05 {
+        return (0.0, 0.0);
+    }
+    if tick.is_zero() || now.saturating_duration_since(motion.started) >= tick {
+        return (0.0, 0.0);
+    }
+    (dx, dy)
+}
+
+/// How far someone has fallen, from 0 to 1.
+pub(crate) fn fall_amount(started: Option<Instant>, now: Instant) -> f32 {
+    let Some(start) = started else {
+        return 0.0;
+    };
+    (now.saturating_duration_since(start).as_secs_f32() / 0.85).clamp(0.0, 1.0)
 }

@@ -6,7 +6,7 @@ use crate::icons::{
     blit_icon, paint_item_icon, quad, rasterize_icon, rasterize_picture, tri, Picture, Shape,
 };
 use crate::layout::{FrameSize, HitBox};
-use crate::shot::encode_png;
+use crate::tests::save_picture;
 use crate::text::{clear_text, flush_text, hide_text_under};
 
 #[test]
@@ -38,11 +38,7 @@ fn icon_sheet() {
             blit_icon(&mut sheet, size, at, &icon);
         }
     }
-    std::fs::write(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/icon_sheet.png"),
-        encode_png(&sheet, w as u32, h as u32),
-    )
-    .unwrap();
+    save_picture("icon_sheet.png", &sheet, (w as u32, h as u32));
 }
 
 #[test]

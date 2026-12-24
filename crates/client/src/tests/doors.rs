@@ -9,7 +9,7 @@ use crate::hud::menus::{tile_menu, MenuAct, MenuRow};
 use crate::hud::quest_marks::QuestMark;
 use crate::hud::worldmap::{giver_marks, world_map};
 use crate::layout::{layout, scene_viewport};
-use crate::render::terrain::surface_at;
+use crate::surface::surface_at;
 use crate::tests::{tiny_world, traveler};
 use crate::view::View;
 

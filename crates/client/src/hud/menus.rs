@@ -20,8 +20,8 @@ use crate::items::{
 };
 use crate::layout::{HitBox, Viewport, SAY_BAND};
 use crate::pick::{peaceful, sprite_covers_tile};
-use crate::render::props::{change_tile_f, world_changes, WorldChange};
-use crate::render::terrain::surface_at;
+use crate::shapes::props::{change_tile_f, world_changes, WorldChange};
+use crate::surface::surface_at;
 use crate::text::{draw_text, draw_text_bold, text_width, text_width_bold, LINE};
 use crate::theme::{kind_color, DIM, GOLD, HOVER, INK};
 use crate::view::{Sprite, View};

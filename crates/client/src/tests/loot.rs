@@ -1,90 +1,10 @@
-use std::time::Instant;
-
 use barrow_proto::proto::{GroundItemView, ItemKind};
 
 use crate::camera::Camera;
 use crate::hud::hover::{loot_label, HoverLabel};
 use crate::layout::Viewport;
-use crate::render::loot::{draw_loot, loot_at, loot_on_tile, loot_spots, LootSpot};
-use crate::render::painter::Painter;
-use crate::render::raster::SceneBuffer;
-use crate::render::terrain::surface_at;
-use crate::tests::{render_tiny, tiny_world};
-
-#[test]
-fn loot_is_drawn_on_top_of_the_cached_static_layer() {
-    let mut view = tiny_world();
-    let camera = Camera::new();
-    let now = Instant::now();
-    let mut scene = SceneBuffer::new();
-    for _ in 0..3 {
-        render_tiny(&mut scene, &mut view, &camera, now);
-    }
-    let key = scene.base_key;
-    assert!(key.is_some());
-    let bare = scene.color[..160 * 120].to_vec();
-    view.ground = vec![GroundItemView {
-        id: 1,
-        kind: ItemKind::Coin,
-        count: 4,
-        tier: 0,
-        grade: 0,
-        x: 6,
-        y: 4,
-    }];
-    render_tiny(&mut scene, &mut view, &camera, now);
-    assert!(scene.base_key == key);
-    assert_ne!(scene.color[..160 * 120], bare[..]);
-    view.ground.clear();
-    render_tiny(&mut scene, &mut view, &camera, now);
-    assert_eq!(scene.color[..160 * 120], bare[..]);
-}
-
-#[test]
-fn every_loot_kind_has_a_model_in_the_dynamic_layer() {
-    let lens = Camera::new().lens(
-        (10.0, 10.0, 0.0),
-        Viewport {
-            x: 0.0,
-            y: 0.0,
-            w: 200.0,
-            h: 150.0,
-        },
-    );
-    for kind in [
-        ItemKind::Coin,
-        ItemKind::Meat,
-        ItemKind::Hide,
-        ItemKind::Herb,
-        ItemKind::Bone,
-        ItemKind::Locket,
-        ItemKind::Seal,
-        ItemKind::Lantern,
-    ] {
-        let mut p = Painter {
-            lens,
-            width: 200,
-            height: 150,
-            tris: Vec::new(),
-            dynamic: Vec::new(),
-            glow: Vec::new(),
-            live: true,
-            record: None,
-        };
-        let spot = loot_spots(&[GroundItemView {
-            id: 3,
-            kind,
-            count: 2,
-            tier: 0,
-            grade: 0,
-            x: 10,
-            y: 10,
-        }])[0];
-        draw_loot(&mut p, &spot);
-        assert!(p.dynamic.len() > 8, "{kind:?}");
-        assert!(p.tris.is_empty(), "{kind:?}");
-    }
-}
+use crate::shapes::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
+use crate::surface::surface_at;
 
 #[test]
 fn loot_on_one_tile_spreads_out_and_stays_inside_it() {

@@ -10,13 +10,15 @@ Download the file for your computer from the [releases page](https://github.com/
 
 The files with `server` in their name are only for running a server of your own.
 
+It needs a graphics card that has Metal, Vulkan or DirectX 12. Any from the last ten years should do.
+
 ## Opening it the first time
 
 The game is not signed with a paid certificate, so your computer warns you once.
 
 - **Mac:** unzip it, move Barrow Road to Applications, and open it. When macOS says it cannot check the app, click Done. Then open System Settings, Privacy & Security, scroll down, and click Open Anyway beside Barrow Road.
-- **Windows:** unzip the whole file first, then open `Barrow Road.exe`. If a blue window says Windows protected your PC, click More info, then Run anyway.
-- **Linux:** unpack it and run `./barrow-road`. It needs the ALSA sound library (`libasound2`), which most desktops have.
+- **Windows:** unzip the whole file first and keep what is in it together, then open `Barrow Road.exe`. If a blue window says Windows protected your PC, click More info, then Run anyway.
+- **Linux:** unpack it, keep what is in it together, and run `./barrow-road`. It needs the ALSA sound library (`libasound2`) and a Vulkan driver (`mesa-vulkan-drivers`), which most desktops have.
 
 ## Joining
 

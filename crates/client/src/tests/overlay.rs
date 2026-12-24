@@ -1,12 +1,18 @@
 use std::time::Instant;
 
 use crate::camera::Camera;
-use crate::frame::{paint_over, Hud};
+use crate::frame::{paint, Hud};
 use crate::hud::widgets::Canvas;
-use crate::layout::{frame_size, SAY_BAND};
+use crate::layout::{frame_size, FrameSize, SAY_BAND};
+use crate::overlay::upscale;
 use crate::tests::tiny_world;
 use crate::text::flush_text;
-use crate::theme::{channels, lay, lay_256, CLEAR};
+use crate::theme::{lay, lay_256, BG, CLEAR};
+
+fn channels(color: u32) -> (f32, f32, f32) {
+    let part = |shift: u32| ((color >> shift) & 0xff) as f32;
+    (part(16), part(8), part(0))
+}
 
 /// What the screen shows once `pixel` is laid over the scene.
 fn seen(pixel: u32, scene: u32) -> (f32, f32, f32) {
@@ -30,11 +36,7 @@ fn paint_on_clear_glass_looks_like_paint_on_the_scene() {
             })
         };
         let (glass, solid) = (seen(on(CLEAR), scene), channels(on(scene)));
-        for (a, b) in [
-            (glass.0, solid.0),
-            (glass.1, solid.1),
-            (glass.2, solid.2),
-        ] {
+        for (a, b) in [(glass.0, solid.0), (glass.1, solid.1), (glass.2, solid.2)] {
             assert!((a - b).abs() < 6.0, "{glass:?} is not {solid:?}");
         }
     }
@@ -56,12 +58,27 @@ fn the_interface_leaves_the_scene_clear_and_the_typing_line_solid() {
     };
     let view = tiny_world();
     let now = Instant::now();
-    let scene = paint_over(&mut canvas, &view, &Camera::new(), Hud::default(), now, 0.0);
+    paint(&mut canvas, &view, &Camera::new(), Hud::default(), now, 0.0);
     flush_text(&mut buffer, frame_size(width, height, 1.0, 0));
-    assert!(scene);
     let at = |x: u32, y: u32| buffer[(y * width + x) as usize];
     assert_eq!(at(width * 2 / 3, height / 8), CLEAR);
     assert_eq!(at(width / 2, height - SAY_BAND as u32 / 2) >> 24, 0);
     let clear = buffer.iter().filter(|&&pixel| pixel == CLEAR).count();
     assert!(clear * 2 > buffer.len(), "the panels cover the valley");
+}
+
+#[test]
+fn upscale_repeats_pixels_and_clears_the_leftover_edge() {
+    let size = FrameSize {
+        width: 2,
+        height: 1,
+        scale: 2,
+        screen_w: 5,
+        screen_h: 3,
+    };
+    let mut screen = vec![7u32; 15];
+    upscale(&[1, 2], size, &mut screen);
+    assert_eq!(&screen[0..5], &[1, 1, 2, 2, BG]);
+    assert_eq!(&screen[5..10], &[1, 1, 2, 2, BG]);
+    assert_eq!(&screen[10..15], &[BG; 5]);
 }

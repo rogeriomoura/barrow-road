@@ -4,8 +4,7 @@ use barrow_proto::ground;
 
 use crate::app::HeldArrows;
 use crate::layout::Viewport;
-use crate::math::{cross, normalize, sub};
-use crate::render::raster::{Lens, Vert};
+use crate::math::{cross, dot, normalize, sub};
 use crate::view::View;
 
 #[derive(Clone, Copy)]
@@ -15,6 +14,10 @@ pub(crate) struct Camera {
     pub(crate) distance: f32,
 }
 
+/// The focal length and the height of the centre, as shares of the height the
+/// scene has.
+pub(crate) const FOCAL: f32 = 0.95;
+pub(crate) const CENTRE: f32 = 0.58;
 const PITCH_MIN: f32 = 0.30;
 pub(crate) const PITCH_MAX: f32 = 1.15;
 pub(crate) const KEY_YAW_PER_SEC: f32 = 1.6;
@@ -54,6 +57,14 @@ impl Camera {
     }
 }
 
+/// A place on the screen, and how far off what is there stands.
+#[derive(Clone, Copy)]
+pub(crate) struct Vert {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) z: f32,
+}
+
 /// How the scene is looked at this frame: the camera, the point it orbits,
 /// and the viewport it fills.
 #[derive(Clone, Copy)]
@@ -77,6 +88,16 @@ pub(crate) fn focus_point(view: &View, now: Instant) -> (f32, f32, f32) {
     };
     let (x, y) = motion.at(now, view.tick());
     (x + 0.5, y + 0.5, ground::foot_z(x, y) + 0.45)
+}
+
+/// The focal length in pixels and the centre of the picture. The scene sets its
+/// own camera by the same shares.
+fn lens(viewport: Viewport) -> (f32, f32, f32) {
+    (
+        viewport.h * FOCAL,
+        viewport.x + viewport.w * 0.5,
+        viewport.y + viewport.h * CENTRE,
+    )
 }
 
 impl Camera {
@@ -104,21 +125,15 @@ impl Camera {
         focus: (f32, f32, f32),
         viewport: Viewport,
     ) -> Option<Vert> {
-        let (x, y, z) = self.lens(focus, viewport).project(point)?;
-        Some(Vert { x, y, z })
-    }
-
-    pub(crate) fn lens(self, focus: (f32, f32, f32), viewport: Viewport) -> Lens {
         let (eye, right, up, forward) = self.axes(focus);
-        Lens {
-            eye,
-            right,
-            up,
-            forward,
-            focal: viewport.h * 0.95,
-            cx: viewport.x + viewport.w * 0.5,
-            cy: viewport.y + viewport.h * 0.58,
-        }
+        let (focal, cx, cy) = lens(viewport);
+        let rel = sub(point, eye);
+        let z = dot(rel, forward);
+        (z >= 0.5).then(|| Vert {
+            x: cx + dot(rel, right) * focal / z,
+            y: cy - dot(rel, up) * focal / z,
+            z,
+        })
     }
 
     pub(crate) fn ray(
@@ -129,9 +144,7 @@ impl Camera {
         sy: f32,
     ) -> ((f32, f32, f32), (f32, f32, f32)) {
         let (eye, right, up, forward) = self.axes(focus);
-        let focal = viewport.h * 0.95;
-        let cx = viewport.x + viewport.w * 0.5;
-        let cy = viewport.y + viewport.h * 0.58;
+        let (focal, cx, cy) = lens(viewport);
         let x = (sx - cx) / focal;
         let y = (cy - sy) / focal;
         let dir = normalize((

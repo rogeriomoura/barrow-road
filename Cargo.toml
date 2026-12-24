@@ -1,7 +1,5 @@
 [workspace]
-members = ["crates/proto", "crates/server", "crates/client", "crates/client-bevy"]
-# The Bevy trial is built only when asked for with `-p barrow-bevy`.
-default-members = ["crates/proto", "crates/server", "crates/client"]
+members = ["crates/proto", "crates/server", "crates/client"]
 resolver = "2"
 
 [workspace.package]
@@ -15,7 +13,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 winit = "0.30"
-softbuffer = "0.4"
 fontdue = "0.9.5"
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 webpki-roots = "1"

@@ -32,9 +32,9 @@ These facts shape every item below.
   `Vec<QuestProgress>` indexed by `QuestId::index()`, with `stage`, `step`, and
   `count`. Quest order, prerequisites, and reward xp live in `crates/proto/src/quests.rs`,
   which both sides read.
-- **Client.** `crates/client` is a software rasterizer on `softbuffer` and `winit`,
-  with no GPU. Long raster work runs on a pool of workers. Static scenery is cached
-  as pixels while the camera holds still, and as a world-space mesh while it moves.
+- **Client.** `crates/client` draws the valley with the Bevy engine (`scene/`) and lays
+  an interface of our own over it (`hud/`, painted as a picture). Models are sculpted by
+  scripts that run in Blender (`art/`).
 - **Skills.** There are 13 (`SKILL_COUNT`). Ranged is index 10, Crafting is 11, and
   Casting is 12.
   Adding one means updating `SKILL_NAMES`, `Skill`, `skills()`, `starting_xp`, the
@@ -75,7 +75,7 @@ These facts shape every item below.
 | 21 | Content editor and hot reload | long | M | non-programmer content |
 | 22 | More regions and instancing | long | L | world growth |
 | 22a | Dungeons: instanced maps off the world map, each arc ending in a boss built for a party | long | L | endgame, a reason to group up |
-| 23 | Engine trial: a Bevy client for the town scene | long | M | GPU rendering, glTF models, sound, a decision on the client's future |
+| 23 | The Bevy engine (done), then what the valley still lacks | mid | S–M | a richer valley |
 
 Sizes are rough. S is about a day. M is several days. L is one to two weeks of
 focused work.
@@ -162,7 +162,7 @@ those tests are why refactors have been safe. Items 2 and 5 are large refactors.
 - Add one test per quest that plays it start to finish.
 - Turn the headless screenshot mode on main (`client --shot`, `::tp`, `::give`) into
   golden-frame checks for the HUD, dialogue, and equipment sheets. Compare at a low
-  resolution with a tolerance, because the rasterizer is deterministic but threaded.
+  resolution with a tolerance, because people move and graphics cards differ.
 - Done: `scripts/check.sh` runs in CI on every push.
 
 ### 4. Banking
@@ -197,18 +197,15 @@ That costs nothing with 3 players. At 64 (`MAX_PLAYERS`) it is the main server c
 - Measure first: log the bytes per tick per player under `BARROW_DEV`.
 
 ### 6. Client performance pass
-**Why:** The rasterizer is the frame-time ceiling. The polish pass is adding more detailed
-models, worn gear, and denser POIs, which raises the triangle count.
+**Why:** The client has only been timed on a fast Mac, where a frame takes 4 to 6 ms. A
+friend's old laptop may be ten times slower.
 
-**Already in:** static scenery is cached as pixels while the camera holds still, and
-as a mesh while it moves. `scripts/bench.sh` times the phases on fixed scenes.
+**Already in:** `scripts/bench.sh` times fixed scenes.
 
 **Still open:**
-- Distance LOD in `draw_figure` and `draw_beast`.
-- Skip triangles that fall entirely outside the scissor before setup.
+- Time it on a weak laptop. The aim is 30 frames a second there.
+- A setting that turns shadows and far scenery down.
 - A frame-time overlay under a dev flag.
-- Profile with `sample` or `cargo flamegraph` against `--shot` scenes, and put the
-  before and after medians in the commit.
 
 ### 7. Accessibility basics
 **Why:** It is cheap now and expensive to retrofit.
@@ -309,7 +306,7 @@ queue turns a click on a foe into a bolt with a 6-tile reach (`world/casting.rs`
 which goes through the same guards and kill path as melee. Flame burns for 3 ticks
 a stone, tide soaks for 10 a stone and puts out burns, a spark doubles on the
 soaked, and flame on the soaked only steams. The client has a stone bar
-(`hud/stones.rs`), bolts in flight and status drips and flames (`render/casting.rs`).
+(`hud/stones.rs`), bolts in flight and status drips and flames (`shapes/casting.rs`).
 
 **Done (statuses, step 2):** a fourth stone, frost (flame cancels it too). Five
 statuses: soaked, burning, chilled (acts every other tick), frozen (frost on the
@@ -410,7 +407,7 @@ counter it needs is in `quests/square.rs` (`quarry`, `note_kill`).
 
 ### 14. Day and night, then weather
 **Done:** step 1, the clock (`proto/clock.rs`, `world/clock.rs`, `hud/clock.rs`), and steps
-2 and 3, the light and the lamps (`render/light.rs`, `render/lamps.rs`, `render/stars.rs`):
+2 and 3, the light and the lamps (`scene/stage.rs`, `scene/sky.rs`, `shapes/hours.rs`, `shapes/lamps.rs`):
 four looks (morning, midday, evening, night) with dawn and dusk between them, each drifting
 into the next all day long.
 
@@ -628,37 +625,23 @@ fight its own space: something very hard for one player alone, and fair for a pa
 **Open:** whether a party can bring a friend who has not reached the finale, and
 whether bosses can be repeated for loot after the quest is done.
 
-### 23. Engine trial: a Bevy client for the town scene
-**Trial done, adoption under way (December 2026).** The Bevy client has the whole interface;
-parts of the valley and the weak laptop check are left. Numbers, pictures and the stages:
-[engine-trial.md](engine-trial.md).
+### 23. The Bevy engine
+**Done (December 2026).** Bevy draws the valley and the client we wrote ourselves is gone.
+It gives us rigged models, blended movement, shadows and lamps that we would otherwise
+write and maintain. The price is a graphics card, a bigger download and a slower first
+build. The interface stayed ours: it is painted as a picture and laid over the scene.
 
-**Why:** The client is a CPU software rasterizer we wrote ourselves. It works and is
-easy for agents to change, but it caps resolution, frame rate, shadows, and scene
-density, and it has no model loading, animation rigs, or sound. A real engine would
-replace only the client; `world.rs`, quests, saves, and the tick server stay as they are.
-Bevy is the trial candidate: the largest Rust engine community, a modern GPU renderer,
-and an ECS that suits many actors. Its costs are API breakage every few months (AI
-agents often write code for older versions), heavy builds, and no mature editor.
-Fyrox (1.0, stable API, visual editor, smaller community) is the fallback candidate.
+**Still open**, small things the valley lacks:
+- Rails on the bridges, and banners on the town gate and the keep.
+- Far hills beyond the forest.
+- A ring of kerb stones round the barrow, and light moving on the water.
+- Painted stone and grass on the cliffs and the ground, which are plain colours now.
 
-**Scope:**
-- Do this after the client performance pass (item 6) has measured the current ceiling.
-- Add a separate `crates/client-bevy` that depends only on the shared proto crate and
-  connects to the same server. Pin the Bevy version.
-- Port only the town scene: terrain, houses, the player and townsfolk, the minimap-free
-  HUD basics, and click-to-walk.
-- Compare against the software client: screenshots of the same scene, frame time,
-  clean and incremental build times, and how often agents produce code that fails to
-  compile against the pinned API.
-- Outcome is a written decision: adopt Bevy, try Fyrox, or keep our renderer and move
-  rasterizing to the GPU with `wgpu` (the layer Bevy itself uses), which keeps all
-  existing procedural models.
+Bevy changes its API every few months. Upgrade on purpose, between features, never as
+part of one.
 
 ## Not planned
 
-- A GPU renderer rewrite. The software rasterizer is part of the look, and items 6 and 22
-  cover the scaling need.
 - Real-time (non-tick) combat. The 600 ms tick is the design.
 - Copying any Jagex names, quests, item stats, or assets. Mechanics are borrowed only in
   general shape, per `AGENTS.md`.

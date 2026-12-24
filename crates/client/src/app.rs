@@ -41,10 +41,10 @@ use crate::keywalk::KeyWalk;
 use crate::layout::{frame_size, layout, scene_mouse, scene_viewport, settle_zoom, FrameSize};
 use crate::net::{spawn_net, Cmd, Incoming};
 use crate::pick::{actor_at, click_actor, ground_tile, npc_on_tile};
-use crate::render::actors::fall_amount;
-use crate::render::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
-use crate::render::scenery::{resource_at, resource_on_tile};
+use crate::pick::{resource_at, resource_on_tile};
+use crate::shapes::loot::{loot_at, loot_on_tile, loot_spots, LootSpot};
 use crate::sound::Sound;
+use crate::view::fall_amount;
 use crate::view::View;
 
 const QUESTS_PER_NOTCH: f32 = 3.0;

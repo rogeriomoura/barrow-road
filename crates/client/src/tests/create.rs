@@ -9,8 +9,7 @@ use crate::frame::{paint, Hud};
 use crate::hud::create::{apply_choice, create_frame, create_hit, CreateChoice};
 use crate::hud::widgets::Canvas;
 use crate::layout::layout;
-use crate::render::raster::SceneBuffer;
-use crate::shot::encode_png;
+use crate::tests::save_picture;
 use crate::tests::tiny_world;
 use crate::text::flush_text;
 use crate::theme::BG;
@@ -68,7 +67,6 @@ fn death_notice() {
     view.you_down = Some(Instant::now() - std::time::Duration::from_secs(2));
     let width = 1280u32;
     let height = 800u32;
-    let mut scene = SceneBuffer::new();
     let mut buffer = vec![BG; (width * height) as usize];
     let mut canvas = Canvas {
         buffer: &mut buffer,
@@ -79,21 +77,12 @@ fn death_notice() {
         cursor: Some(PhysicalPosition::new(640.0, 430.0)),
         ..Hud::default()
     };
-    paint(
-        &mut canvas,
-        &mut scene,
-        &mut view,
-        &Camera::new(),
-        hud,
-        Instant::now(),
-        4.0,
-    );
+    paint(&mut canvas, &view, &Camera::new(), hud, Instant::now(), 4.0);
     flush_text(
         &mut buffer,
         crate::layout::frame_size(width, height, 1.0, 0),
     );
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/death_notice.png");
-    std::fs::write(path, encode_png(&buffer, width, height)).unwrap();
+    save_picture("death_notice.png", &buffer, (width, height));
 }
 
 #[test]
@@ -111,7 +100,6 @@ fn creator_panel() {
     };
     let width = 1280u32;
     let height = 800u32;
-    let mut scene = SceneBuffer::new();
     let mut buffer = vec![BG; (width * height) as usize];
     let mut canvas = Canvas {
         buffer: &mut buffer,
@@ -122,19 +110,10 @@ fn creator_panel() {
         cursor: Some(PhysicalPosition::new(180.0, 160.0)),
         ..Hud::default()
     };
-    paint(
-        &mut canvas,
-        &mut scene,
-        &mut view,
-        &Camera::new(),
-        hud,
-        Instant::now(),
-        4.0,
-    );
+    paint(&mut canvas, &view, &Camera::new(), hud, Instant::now(), 4.0);
     flush_text(
         &mut buffer,
         crate::layout::frame_size(width, height, 1.0, 0),
     );
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/creator.png");
-    std::fs::write(path, encode_png(&buffer, width, height)).unwrap();
+    save_picture("creator.png", &buffer, (width, height));
 }

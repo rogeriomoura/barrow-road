@@ -27,14 +27,10 @@ use crate::hud::worldmap::paint_world_map;
 use crate::icons::{paint_icon, Picture};
 use crate::layout::{layout, scene_mouse, scene_viewport, HitBox, Layout, MARGIN, SLOT_PX};
 use crate::pick::ground_tile;
-use crate::render::actors::fall_amount;
-use crate::render::composite::{blit_scene, clear_outside_view};
-use crate::render::raster::SceneBuffer;
-use crate::render::render_world;
 use crate::sound::volume::Volume;
 use crate::text::{clear_text, draw_text};
 use crate::theme::{BG, CLEAR, INK};
-use crate::view::View;
+use crate::view::{fall_amount, View};
 
 /// What the player is doing with the interface this frame.
 #[derive(Clone, Copy, Default)]
@@ -88,18 +84,17 @@ pub(crate) fn hovered_tile(
     ground_tile(sight.camera, sight.focus, sight.viewport, mouse)
 }
 
+/// Paints the interface on clear glass, to lie over the scene.
 pub(crate) fn paint(
     canvas: &mut Canvas,
-    scene: &mut SceneBuffer,
-    view: &mut View,
+    view: &View,
     camera: &Camera,
     hud: Hud,
     now: Instant,
     time_secs: f32,
 ) {
     clear_text();
-    scene.live = !paint_alone(canvas, view, &hud, time_secs);
-    if !scene.live {
+    if paint_alone(canvas, view, &hud, time_secs) {
         return;
     }
     let layout = layout(canvas.width, canvas.height);
@@ -108,38 +103,12 @@ pub(crate) fn paint(
         focus: focus_point(view, now),
         viewport: scene_viewport(&layout),
     };
-    let hover = hovered_tile(&layout, view, sight, &hud);
-    scene.fit(layout.view_w, layout.view_h);
-    render_world(scene, view, camera, sight.focus, hover, now, time_secs);
-    clear_outside_view(canvas.buffer, canvas.width, &layout);
-    blit_scene(canvas.buffer, canvas.width, &layout, scene);
+    let (scene, below) = canvas
+        .buffer
+        .split_at_mut((layout.view_h as u32 * canvas.width) as usize);
+    scene.fill(CLEAR);
+    below.fill(BG);
     paint_panels(canvas, &layout, view, sight, hud, now, time_secs);
-}
-
-/// Paints the interface with nothing behind it, for a scene drawn elsewhere.
-/// True if there is a scene to look at.
-pub(crate) fn paint_over(
-    canvas: &mut Canvas,
-    view: &View,
-    camera: &Camera,
-    hud: Hud,
-    now: Instant,
-    time_secs: f32,
-) -> bool {
-    clear_text();
-    if paint_alone(canvas, view, &hud, time_secs) {
-        return false;
-    }
-    let layout = layout(canvas.width, canvas.height);
-    let sight = Sight {
-        camera,
-        focus: focus_point(view, now),
-        viewport: scene_viewport(&layout),
-    };
-    canvas.buffer.fill(CLEAR);
-    clear_outside_view(canvas.buffer, canvas.width, &layout);
-    paint_panels(canvas, &layout, view, sight, hud, now, time_secs);
-    true
 }
 
 fn paint_panels(

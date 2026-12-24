@@ -1,29 +1,29 @@
 # Barrow Road
 
-A small multiplayer role-playing game in Rust. One server holds a hand-built valley. The client draws it in software, with no GPU. Click a tile to walk there. The world answers on a 600 ms tick.
+A small multiplayer role-playing game in Rust. One server holds a hand-built valley. The client draws it with the [Bevy](https://bevyengine.org) engine. Click a tile to walk there. The world answers on a 600 ms tick.
 
 <p align="center">
-  <img src="docs/images/valley.jpg" width="100%" alt="A timber farmstead and fenced fields in a green valley, with a pond, blue mountains, and a cloudy sky">
+  <img src="docs/images/valley.jpg" width="100%" alt="Two thatched farmhouses and fenced wheat in a green valley, with a pond, a barrow mound, and forest in the haze">
   <br>
-  <em>The farm, on the south road. The ridge sits behind it.</em>
+  <em>The farm, on the south road. The barrow is behind it.</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/town.jpg" width="100%" alt="The walled market and chapel, framed by pines, with quest marks over the townsfolk">
+  <img src="docs/images/town.jpg" width="100%" alt="Red-roofed houses, market stalls, and a chapel inside a town wall, with pines behind and quest marks over the townsfolk">
   <br>
-  <em>The market, through the pines. A gold mark means a quest.</em>
+  <em>The town. A gold mark means a quest.</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/keep.jpg" width="100%" alt="A crenellated stone keep beside a pine wood, with the river in front and hills behind">
+  <img src="docs/images/keep.jpg" width="100%" alt="A crenellated stone keep beside a pine wood, with the river in front and the town down the road">
   <br>
   <em>The keep, over the river.</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/forge.jpg" width="100%" alt="A quarry forge: two cottages, a lit furnace, an anvil, and ore rocks, with pines and hills behind">
+  <img src="docs/images/forge.jpg" width="100%" alt="A quarry forge at dusk: two cottages with lit windows, a glowing furnace, an anvil, and ore rocks">
   <br>
-  <em>The quarry forge. Ore in the rock, a fire in the furnace, an anvil in the yard.</em>
+  <em>The quarry forge. Ore in the rock, a fire in the furnace, and someone home.</em>
 </p>
 
 Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to that game: the click to walk, the unhurried tick, the skills you train by doing the work. The valley, the people, and the story are original. It is not affiliated with or endorsed by Jagex or the makers of RuneScape or RuneLite, and it uses none of their code, art, names, or lore.
@@ -55,7 +55,7 @@ Barrow Road is heavily inspired by Old School RuneScape. It is a love letter to 
 - **Eat well.** Eels in the east pond, a smoke rack to cure them, and a harvest supper that opens Hob's bread counter at the mill.
 - **Trade with other players.** Right-click a player to ask. Both of you put goods up, then read and accept twice. If anything changes, you are told and must accept again.
 - **Listen.** Soft effects for work, fights, the element stones and quests, and a quiet background for town, river, forest and barrow. All of it is made in code when the client starts.
-- **Watch the light change.** It drifts all day, never in steps: pale, misty mornings, clear middays, golden evenings, and blue nights under a moon and stars. After dusk the lamp posts, campfires, and furnaces light what is near them, and a window glows only while someone in the house is up. A lantern in your pack lights your own way. "Brighter nights" in the settings tab keeps more light after dusk.
+- **Watch the light change.** It drifts all day, never in steps: pale mornings, clear middays, golden evenings, and blue nights under a moon and stars. After dusk the lamp posts, campfires, and furnaces light what is near them, and a window glows only while someone in the house is up. A lantern in your pack lights your own way. "Brighter nights" in the settings tab keeps more light after dusk.
 - **Keep their hours.** A day lasts 48 minutes. The townspeople work, stroll, pray, stop to talk and go home to bed, and no two days are quite the same. Knock on a door at any hour: the bank, the shop and every quest stay open to you.
 - **Meet the valley.** A walled town with a market, well, and chapel. A crenellated keep. The barrow mound and its crypt. A graveyard, a quarry forge, a watermill, a pond with a jetty, a bandit hideout, a ruined watchtower, and the farm. Higher-tier ore is guarded: copper and tin in a pit by town, iron by the ruined watchtower, coal on the barrow mound.
 - **Fight things that fight back.** Hitsplats, from level-3 rats up to level-27 barrow wights. Some hunt you. Foxes and bears only fight back. A killing blow drops the body. A mob lies there, then is gone. When you fall, a notice names what killed you, and Respawn wakes you in town. Kill loot is visible to the killer first. Items you drop are visible to everyone at once and vanish after 60 seconds.
@@ -69,7 +69,8 @@ To play on a friend's server you need no tools: download the game and follow [do
 ## Requirements
 
 - Rust (stable, 2021 edition) and Cargo. Install with [rustup](https://rustup.rs).
-- macOS, Linux, or Windows. The client opens a window through `winit` and draws with `softbuffer`. Development happens mostly on macOS. On Linux, sound needs the ALSA headers: `sudo apt-get install libasound2-dev`.
+- macOS, Linux, or Windows, with a graphics card that has Metal, Vulkan, or DirectX 12. Any from the last ten years should do. Development happens mostly on macOS. On Linux, install the headers for sound and windows first: `sudo apt-get install libasound2-dev libwayland-dev libxkbcommon-dev libx11-dev pkg-config`.
+- About 2 GB of disk. The first build compiles the engine and takes a few minutes; later ones take seconds.
 
 ## Quick start
 
@@ -155,9 +156,9 @@ The repository is a Cargo workspace:
 
 | Crate | Package | What it holds |
 | --- | --- | --- |
-| `crates/proto` | `barrow-proto` | Types shared by both sides: the wire protocol, items, skills and xp, the tile legend, animation poses, and the quest table |
+| `crates/proto` | `barrow-proto` | Types shared by both sides: the wire protocol, items, skills and xp, the tile legend, and the quest table |
 | `crates/server` | `barrow-road` | The server binary and all game rules (`world/`: NPCs, combat, movement, items, skills, gathering, crafting, quests, saves) and the map |
-| `crates/client` | `barrow-client` | The `client` binary: input, the software rasterizer (`render/`), the HUD (`hud/`), and item icons (`icons/`) |
+| `crates/client` | `barrow-client` | The `client` binary: the valley on the Bevy engine (`scene/`), the interface (`hud/`, `icons/`), sound (`sound/`), and the models (`assets/models`) with the Blender scripts that sculpt them (`art/`) |
 
 [AGENTS.md](AGENTS.md) has a module-by-module map and says which files to touch for which kind of change.
 
@@ -176,7 +177,7 @@ BARROW_DEV=1 BARROW_ADDR=127.0.0.1:7171 BARROW_SAVES=target/devsaves ./target/re
 ./target/release/client Shot 127.0.0.1:7171 --shot target/town.png --wait 1500
 ```
 
-`scripts/bench.sh` measures frame times, and `scripts/shots.sh` with `scripts/compare_shots.py` compare two builds pixel by pixel. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+`scripts/bench.sh` measures frame times. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 

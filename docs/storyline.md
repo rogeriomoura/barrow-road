@@ -654,7 +654,7 @@ Paths are in the Cargo workspace: the server is `crates/server`, the client is
 - [ ] Add a `quest_mark` arm in `hud/quest_marks.rs`, keyed by the giver's kind string
       (townsfolk share a kind, so they are keyed by lowercase name; see `giver`), using
       `can_start` from `barrow_proto::quests` so "!" respects prerequisites.
-- [ ] Add a `world_changes` entry if the quest changes scenery (`render/props.rs`).
+- [ ] Add a `world_changes` entry if the quest changes scenery (`shapes/props.rs`).
 - [ ] Add an icon in `icons/items.rs` (`icon_layers`, `ALL_ITEMS`) for every new `ItemKind`.
 - [ ] Check it by eye: `::quest <id> <stage> [step] [count]` and `::quest main done` set
       up any state, then `--talk` and `--choose` in shot mode.

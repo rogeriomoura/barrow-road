@@ -1,4 +1,3 @@
-pub(crate) mod actors;
 mod atlas;
 pub(crate) mod bank;
 pub(crate) mod chat;
@@ -7,16 +6,18 @@ mod dial;
 pub(crate) mod dialogue;
 pub(crate) mod doors;
 pub(crate) mod fight;
+mod hours;
 pub(crate) mod hud;
 pub(crate) mod icons;
 pub(crate) mod keys;
-pub(crate) mod light;
 pub(crate) mod loot;
 pub(crate) mod menus;
 pub(crate) mod minimap;
+mod overlay;
 pub(crate) mod panels;
+mod pick;
 pub(crate) mod quests;
-pub(crate) mod render;
+mod shapes;
 pub(crate) mod sheets;
 pub(crate) mod shop;
 pub(crate) mod sound;
@@ -35,9 +36,11 @@ use barrow_proto::proto::{
     ServerMsg, SideStage, Skill, SkillState, SlotState, Snapshot,
 };
 use barrow_proto::version::PROTOCOL;
+use bevy::asset::RenderAssetUsages;
+use bevy::image::Image;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use winit::dpi::PhysicalPosition;
 
-use crate::camera::{focus_point, Camera};
 use crate::hud::inventory::{bag_cell, bag_menu, ItemHover};
 use crate::hud::menus::MenuAct;
 use crate::hud::quest_marks::{quest_mark, QuestMark};
@@ -45,8 +48,6 @@ use crate::hud::sheets::bag_chrome;
 use crate::icons::{Picture, ICON_RUNS};
 use crate::layout::{HitBox, Layout};
 use crate::net::Incoming;
-use crate::render::raster::SceneBuffer;
-use crate::render::render_world;
 use crate::view::{Motion, Sprite, View};
 
 pub(crate) fn offers_quest(you: &SelfView, kind: &str) -> bool {
@@ -130,12 +131,6 @@ pub(crate) fn tiny_world() -> View {
         Instant::now(),
     );
     view
-}
-
-pub(crate) fn render_tiny(scene: &mut SceneBuffer, view: &mut View, camera: &Camera, now: Instant) {
-    scene.fit(160, 120);
-    let focus = focus_point(view, now);
-    render_world(scene, view, camera, focus, None, now, 0.0);
 }
 
 pub(crate) const NPC_KINDS: [&str; 30] = [
@@ -417,4 +412,25 @@ pub(crate) fn shopping_hides_craft(you: &SelfView) {
     assert!(!rows
         .iter()
         .any(|row| matches!(row.act, MenuAct::Make { .. })));
+}
+
+/// Writes a painted frame to a file in `target/`, to be looked at.
+pub(crate) fn save_picture(name: &str, pixels: &[u32], (width, height): (u32, u32)) {
+    let bytes = pixels
+        .iter()
+        .flat_map(|&pixel| [(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8, 255]);
+    let image = Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        bytes.collect(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD,
+    );
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/");
+    let picture = image.try_into_dynamic().expect("a picture").to_rgb8();
+    picture.save(format!("{path}{name}")).expect("a file");
 }

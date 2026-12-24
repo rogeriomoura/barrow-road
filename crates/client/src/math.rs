@@ -1,6 +1,6 @@
-use crate::render::raster::UP;
-
 pub(crate) type P3 = (f32, f32, f32);
+
+pub(crate) const UP: P3 = (0.0, 0.0, 1.0);
 
 pub(crate) fn add(a: P3, b: P3) -> P3 {
     (a.0 + b.0, a.1 + b.1, a.2 + b.2)
@@ -8,10 +8,6 @@ pub(crate) fn add(a: P3, b: P3) -> P3 {
 
 pub(crate) fn scale(a: P3, s: f32) -> P3 {
     (a.0 * s, a.1 * s, a.2 * s)
-}
-
-pub(crate) fn lerp3(a: P3, b: P3, t: f32) -> P3 {
-    add(a, scale(sub(b, a), t))
 }
 
 pub(crate) fn length(a: P3) -> f32 {

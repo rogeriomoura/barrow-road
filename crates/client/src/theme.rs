@@ -10,9 +10,6 @@ pub(crate) const HP_BACK: u32 = 0x3a2220;
 pub(crate) const HP_FILL: u32 = 0x63c46c;
 pub(crate) const SUN: u32 = 0xfff1c4;
 pub(crate) const HOVER: u32 = 0xf0d78a;
-pub(crate) const SKIN: u32 = 0xd7a67a;
-pub(crate) const BOOT: u32 = 0x4a3424;
-pub(crate) const FUR: u32 = 0x6b5134;
 
 #[inline]
 pub(crate) fn lerp_rgb(a: u32, b: u32, t: u32) -> u32 {
@@ -46,21 +43,6 @@ pub(crate) fn lay(under: u32, color: u32, strength: f32) -> u32 {
 pub(crate) fn lay_256(under: u32, color: u32, strength: u32) -> u32 {
     let clear = ((under >> 24) * (256 - strength)) >> 8;
     clear << 24 | lerp_rgb(under & 0xff_ffff, color, strength)
-}
-
-#[inline]
-pub(crate) fn channels(color: u32) -> (f32, f32, f32) {
-    (
-        ((color >> 16) & 0xff) as f32,
-        ((color >> 8) & 0xff) as f32,
-        (color & 0xff) as f32,
-    )
-}
-
-/// The inverse of [`channels`], for channels already within 0 and 255.
-#[inline]
-pub(crate) fn pack((r, g, b): (f32, f32, f32)) -> u32 {
-    ((r as u32) << 16) | ((g as u32) << 8) | b as u32
 }
 
 pub(crate) const fn hash2(x: i32, y: i32) -> u32 {

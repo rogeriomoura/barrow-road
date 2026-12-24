@@ -5,12 +5,11 @@ use winit::keyboard::{Key, NamedKey};
 
 use crate::app::HeldArrows;
 use crate::camera::{Camera, KEY_YAW_PER_SEC, PITCH_MAX};
-use crate::layout::{frame_size, settle_zoom, window_size, Viewport};
+use crate::layout::{frame_size, settle_zoom, Viewport};
 use crate::net::Incoming;
 use crate::pick::sprite_covers_tile;
 use crate::tests::tiny_world;
 use crate::view::{parse_tiles, Motion, Sprite, View};
-use crate::window::{next_deadline, FRAME};
 
 #[test]
 fn a_retina_window_draws_at_half_size_and_large_screens_scale_up() {
@@ -36,17 +35,6 @@ fn zoom_steps_the_scale_but_never_below_one() {
     assert_eq!(frame_size(2200, 1520, 2.0, zoom).scale, 3);
     zoom = settle_zoom(2200, 1520, 2.0, zoom - 1);
     assert_eq!(frame_size(2200, 1520, 2.0, zoom).scale, 2);
-}
-
-#[test]
-fn the_window_takes_most_of_the_monitor_without_going_ultrawide() {
-    let (w, h) = window_size(1512.0, 982.0);
-    assert!((h - 785.6).abs() < 0.1);
-    assert!((w - 1209.6).abs() < 0.1);
-    let (w, h) = window_size(3440.0, 1440.0);
-    assert!(w <= h * 1.6 + 0.1);
-    let (w, h) = window_size(640.0, 400.0);
-    assert!(w >= 720.0 && h >= 480.0);
 }
 
 #[test]
@@ -80,16 +68,6 @@ fn zoom_stays_inside_its_range() {
     assert_eq!(camera.distance, 8.0);
     camera.zoom(-100.0);
     assert_eq!(camera.distance, 24.0);
-}
-
-#[test]
-fn frames_keep_a_steady_beat_and_do_not_burst_after_a_stall() {
-    let start = Instant::now();
-    assert_eq!(next_deadline(start, start, FRAME), start + FRAME);
-    let late = start + Duration::from_millis(5);
-    assert_eq!(next_deadline(start, late, FRAME), start + FRAME);
-    let stalled = start + Duration::from_millis(200);
-    assert_eq!(next_deadline(start, stalled, FRAME), stalled + FRAME);
 }
 
 #[test]
